@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591 (missing XML comment on a public member) is an error, not just a warning. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Package metadata. Version is deliberately unset: the first release version is a human decision. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>EccentricWare.Web3.Auditing</PackageId>
+    <Authors>EccentricBlock</Authors>
+    <Company>EccentricWare</Company>
+    <Description>Immutable, validated audit events, compact receipts and a bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies.</Description>
+    <PackageTags>ethereum;evm;web3;audit;evidence</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The repository LICENSE is the standard Apache License 2.0 text (11,357 bytes). -->
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</PackageProjectUrl>
+    <!-- No EnablePackageValidation: there is no published baseline yet. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+</Project>

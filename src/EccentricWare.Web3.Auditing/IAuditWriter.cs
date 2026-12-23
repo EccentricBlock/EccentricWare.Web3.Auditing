@@ -1,0 +1,15 @@
+namespace EccentricWare.Web3.Auditing;
+
+/// <summary>Appends audit events to a destination and says what it can claim about each append.</summary>
+public interface IAuditWriter
+{
+    /// <summary>Appends one event and returns one receipt for it.</summary>
+    /// <param name="entry">The immutable event to append.</param>
+    /// <param name="cancellationToken">
+    /// A token that can abandon the append before it is retained. A writer reports cancellation through
+    /// the receipt, not an exception, so the caller can tell that nothing was stored.
+    /// </param>
+    /// <returns>A receipt bound to this writer, the event's scope and the event's ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
+    Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken);
+}

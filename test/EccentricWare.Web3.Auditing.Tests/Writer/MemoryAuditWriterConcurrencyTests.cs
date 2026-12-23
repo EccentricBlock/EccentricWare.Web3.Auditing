@@ -1,0 +1,179 @@
+namespace EccentricWare.Web3.Auditing.Tests.Writer;
+
+[TestClass]
+public sealed class MemoryAuditWriterConcurrencyTests
+{
+    private const int Producers = 8;
+    private const int WritesPerProducer = 2_000;
+
+    [TestMethod]
+    public async Task ConcurrentProducersAndReaders_NeverBreakTheBoundsOrTheCounterArithmetic()
+    {
+        int size = TestEvents.Numbered(0).GetCanonicalEncodedSize();
+        const int maxEvents = 64;
+        int maxTotal = size * 40; // bytes bind before the count does
+        MemoryAuditWriter writer = TestEvents.Writer(maxEventBytes: size, maxEvents: maxEvents, maxTotalBytes: maxTotal);
+        long violations = 0;
+        using CancellationTokenSource stop = new();
+        using Barrier barrier = new(Producers + 3); // producers, two readers and this thread
+
+        Task[] producers = Enumerable.Range(0, Producers).Select(p => Task.Factory.StartNew(
+            () =>
+            {
+                barrier.SignalAndWait();
+                for (int i = 0; i < WritesPerProducer; i++)
+                {
+                    // Unique IDs per producer, so every write is a new key.
+                    Web3AuditEvent e = TestEvents.Numbered(p * WritesPerProducer + i);
+                    AuditReceipt receipt = writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+                    if (receipt.Status != AuditReceiptStatus.Accepted || receipt.Reason != AuditReceiptReason.Retained || !receipt.IsBoundTo(writer.WriterId, e))
+                    {
+                        Interlocked.Increment(ref violations);
+                    }
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)).ToArray();
+
+        Task[] readers = Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                barrier.SignalAndWait();
+                while (!stop.IsCancellationRequested)
+                {
+                    MemoryAuditWriterStatistics s = writer.GetStatistics();
+                    if (s.RetainedEvents > maxEvents
+                        || s.RetainedEncodedBytes > maxTotal
+                        || s.AcceptedEvents - s.EvictedEvents != s.RetainedEvents
+                        || s.AcceptedEncodedBytes - s.EvictedEncodedBytes != s.RetainedEncodedBytes)
+                    {
+                        Interlocked.Increment(ref violations);
+                    }
+
+                    ImmutableArray<Web3AuditEvent> snapshot = writer.GetRetainedEvents();
+                    long bytes = 0;
+                    foreach (Web3AuditEvent e in snapshot)
+                    {
+                        bytes += e.GetCanonicalEncodedSize();
+                    }
+
+                    if (snapshot.Length > maxEvents || bytes > maxTotal)
+                    {
+                        Interlocked.Increment(ref violations);
+                    }
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)).ToArray();
+
+        barrier.SignalAndWait();
+        await Task.WhenAll(producers);
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+
+        Assert.AreEqual(0, Interlocked.Read(ref violations));
+        MemoryAuditWriterStatistics final = writer.GetStatistics();
+        const long total = (long)Producers * WritesPerProducer;
+        Assert.AreEqual(total, final.AcceptedEvents);
+        Assert.AreEqual(total * size, final.AcceptedEncodedBytes);
+        Assert.AreEqual(total - final.RetainedEvents, final.EvictedEvents);
+        Assert.AreEqual(40, final.RetainedEvents);
+        Assert.AreEqual(0, final.DuplicateRetries + final.RejectedConflicts + final.RejectedOversized + final.CancelledWrites);
+
+        ImmutableArray<Web3AuditEvent> retained = writer.GetRetainedEvents();
+        Assert.HasCount(retained.Length, retained.Select(e => e.EventId).Distinct().ToArray(), "no key is retained twice");
+    }
+
+    [TestMethod]
+    public async Task ConcurrentIdenticalRetries_RetainExactlyOneRecord()
+    {
+        MemoryAuditWriter writer = new();
+        const int callers = 16;
+        using Barrier barrier = new(callers);
+
+        AuditReceipt[] receipts = await Task.WhenAll(Enumerable.Range(0, callers).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                Web3AuditEvent e = TestEvents.Decision("evt-same");
+                barrier.SignalAndWait();
+                return writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)));
+
+        Assert.AreEqual(1, receipts.Count(r => r.Reason == AuditReceiptReason.Retained));
+        Assert.AreEqual(callers - 1, receipts.Count(r => r.Reason == AuditReceiptReason.DuplicateRetry));
+        Assert.IsTrue(receipts.All(r => r.Status == AuditReceiptStatus.Accepted));
+        MemoryAuditWriterStatistics s = writer.GetStatistics();
+        Assert.AreEqual(1, s.RetainedEvents);
+        Assert.AreEqual(callers - 1, s.DuplicateRetries);
+    }
+
+    [TestMethod]
+    public async Task ConcurrentConflictingContent_AcceptsOneWinner_AndRejectsTheRest()
+    {
+        MemoryAuditWriter writer = new();
+        const int callers = 16;
+        using Barrier barrier = new(callers);
+
+        AuditReceipt[] receipts = await Task.WhenAll(Enumerable.Range(0, callers).Select(i => Task.Factory.StartNew(
+            () =>
+            {
+                // Same scoped event ID, a different finding code per caller.
+                Web3AuditEvent e = (EventSpec.Decision() with { EventId = "evt-race", FindingCodes = [$"CODE{i}"] }).Build();
+                barrier.SignalAndWait();
+                return writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)));
+
+        Assert.AreEqual(1, receipts.Count(r => r.Reason == AuditReceiptReason.Retained));
+        Assert.AreEqual(callers - 1, receipts.Count(r => r.Reason == AuditReceiptReason.Conflict));
+        Assert.AreEqual(1, writer.GetStatistics().RetainedEvents);
+        Assert.AreEqual(callers - 1, writer.GetStatistics().RejectedConflicts);
+    }
+
+    [TestMethod]
+    public async Task ConcurrentMixedTraffic_ConservesEveryWrite()
+    {
+        // Every write ends in exactly one counted outcome, whatever the interleaving.
+        int size = TestEvents.Numbered(0).GetCanonicalEncodedSize();
+        MemoryAuditWriter writer = TestEvents.Writer(maxEventBytes: size, maxEvents: 16, maxTotalBytes: size * 16);
+        const int callers = 8;
+        const int perCaller = 1_500;
+        using Barrier barrier = new(callers);
+
+        await Task.WhenAll(Enumerable.Range(0, callers).Select(c => Task.Factory.StartNew(
+            () =>
+            {
+                Random random = new(c);
+                barrier.SignalAndWait();
+                for (int i = 0; i < perCaller; i++)
+                {
+                    int key = random.Next(0, 40);
+                    Web3AuditEvent e = random.Next(4) == 0
+                        ? (EventSpec.Decision() with { EventId = $"evt-{key:D8}", Disposition = AuditDisposition.Deny }).Build() // may conflict
+                        : TestEvents.Numbered(key);
+                    CancellationToken token = random.Next(10) == 0 ? new CancellationToken(true) : CancellationToken.None;
+                    AuditReceipt r = writer.WriteAsync(e, token).GetAwaiter().GetResult();
+                    Assert.AreNotEqual(AuditReceiptStatus.Committed, r.Status);
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)));
+
+        MemoryAuditWriterStatistics s = writer.GetStatistics();
+        Assert.AreEqual(
+            (long)callers * perCaller,
+            s.AcceptedEvents + s.DuplicateRetries + s.RejectedConflicts + s.RejectedOversized + s.CancelledWrites);
+        Assert.IsLessThanOrEqualTo(16, s.RetainedEvents);
+        Assert.IsLessThanOrEqualTo(size * 16L, s.RetainedEncodedBytes);
+        Assert.AreEqual(s.AcceptedEvents - s.EvictedEvents, s.RetainedEvents);
+        Assert.AreEqual(s.AcceptedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
+    }
+}

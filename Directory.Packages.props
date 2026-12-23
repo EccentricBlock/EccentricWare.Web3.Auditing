@@ -1,0 +1,17 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!-- Pins reuse the versions the sibling RPC package already uses. The shipping project has no runtime package dependency. -->
+  <ItemGroup>
+    <!-- Build-time only (private asset). 5.0.0 matches the Roslyn 5.0 compiler in SDK 10.0.1xx; 5.3 and later need a newer compiler. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.0.0" />
+
+    <!-- Tests and benchmarks only. -->
+    <PackageVersion Include="MSTest" Version="4.0.1" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+  </ItemGroup>
+
+</Project>
