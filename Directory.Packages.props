@@ -4,10 +4,10 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <!-- Pins reuse the versions the sibling RPC package already uses. The shipping project has no runtime package dependency. -->
+  <!-- The shipping project has no runtime package dependency. MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. -->
   <ItemGroup>
-    <!-- Build-time only (private asset). 5.0.0 is the version the sibling RPC package pins, which the maintainer approved reusing. A newer version needs a maintainer decision. -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.0.0" />
+    <!-- Build-time only (private asset). 5.6.0 was approved by the maintainer; the RPC package pins 5.0.0. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
 
     <!-- Tests and benchmarks only. -->
     <PackageVersion Include="MSTest" Version="4.0.1" />

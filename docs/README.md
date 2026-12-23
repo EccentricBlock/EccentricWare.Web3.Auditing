@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing documentation
 
-Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter` and one bounded in-memory writer. The package has no runtime package dependencies. **No version has been published**, so these pages describe the source in this repository.
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter` and one bounded in-memory writer. The package has no runtime package dependencies. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
 
 Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
 
@@ -22,7 +22,7 @@ The short consumer contract is the [package README](../src/EccentricWare.Web3.Au
 | [Requiring durable evidence](durable-evidence.md) | Build a host gate that withholds an action unless durable evidence exists. |
 | [Implementing a writer](implementing-a-writer.md) | Write a durable writer or a test double against the contract. |
 | [Deferred features](deferred-and-compatibility.md) | See what is out of scope and what is planned. |
-| [Compatibility and versioning](compatibility-and-versioning.md) | See release state, dependencies, compatibility and the proposals awaiting the maintainer. |
+| [Compatibility and versioning](compatibility-and-versioning.md) | See release state, dependencies, compatibility, the compatibility policy and planned changes. |
 | [Performance](performance.md) | Read the measured costs, with environment and limits. |
 
 ## For agents and maintainers
@@ -34,7 +34,8 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 | [Architecture and invariants](agents/architecture-and-invariants.md) | Know the design and the one list of invariants that must never break. |
 | [Testing and measurement](agents/testing-and-measurement.md) | Run, extend and mutation-check the tests, and repeat the measurements. |
 | [Change checklist](agents/change-checklist.md) | Change behaviour safely and update the right documents. |
-| [Decision log](agents/decision-log.md) | See which decisions were made, by whom, and what is open. |
+| [Decision log](agents/decision-log.md) | See which decisions were made and by whom. |
+| [Roadmap](agents/roadmap.md) | See planned work, with triggers, owners and definitions of done. |
 
 ## What the tests check in these pages
 
@@ -49,6 +50,7 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 - every `json` fence parses and has the byte size it declares in `<!-- json-size: N -->`;
 - every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`);
 - no page contains a local path or an attribution line;
+- the roadmap exists, is linked from the entry document and the decision log, and keeps its R-1 item (`TheRoadmap_Exists_IsLinkedFromTheEntryDocumentAndTheDecisionLog_AndKeepsItemR1`);
 - a fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`).
 
 Everything else is **not** checked by a test: claims in prose, every table other than those named, and the numbers in the performance page, which are copied by hand from the raw output in `docs/performance-data/`. Tests that build a non-ASCII identifier are skipped under invariant globalization mode.

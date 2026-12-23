@@ -89,8 +89,8 @@ Held by: `BuildInputTests` (automated scan of build files) and the restore and `
 
 ### no-release-inputs
 
-No `Version`, `VersionPrefix`, tag, package validation baseline or publishing workflow. A bare `dotnet pack` fails. Why: the first version is a human decision.
-Held by: `BuildInputTests` (no version or validation element in any build file, no tag-triggered or publishing workflow) and the pack guard target in the shipping csproj (verified by running a bare `dotnet pack`, which fails, and a pack with `-p:AllowDefaultPackVersion=true`, which succeeds). Refraining from tags and pushes is held by review.
+One version input only: `<Version>0.1.0</Version>` in `Directory.Build.props`. No `VersionPrefix`, `VersionSuffix`, tag-derived input, package validation baseline or tag-triggered or publishing workflow. Why: the version, tags and publication are the maintainer's gate, and a second version input could silently change what is packed.
+Held by: `BuildInputTests` (exactly one `<Version>`, in `Directory.Build.props`, equal to 0.1.0; no other version, baseline, tag-derived or validation input; no tag-triggered or publishing workflow). Refraining from tags, pushes and releases is held by review.
 
 ## Concurrency
 

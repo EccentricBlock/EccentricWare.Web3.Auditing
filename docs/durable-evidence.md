@@ -28,7 +28,7 @@ Where `authoritativeWriterId` comes from: it is the identity you configured for 
 
 ## Choosing and checking the authoritative writer
 
-`IAuditWriter` has one method. It exposes no writer identity and no way to ask "can you produce `Committed`?". The interface is fixed by the design this package follows, so the package cannot tell a host which writer is suitable. The host has to say so:
+`IAuditWriter` has one method. It exposes no writer identity and no way to ask "can you produce `Committed`?". The interface has one method in 0.1.0, so the package cannot tell a host which writer is suitable. The host has to say so:
 
 1. **Configure the authoritative writer identity explicitly.** The host holds one writer instance for each route that requires durable evidence, and the writer ID it expects on that writer's receipts. Give each writer a unique identity: two writers with the same ID bind each other's receipts.
 2. **Reject unsuitable writers at configuration time.** Keep an allow-list of writer types trusted for durable routes. Reject `MemoryAuditWriter` with a type check (`writer is MemoryAuditWriter`) and any type not on the list. Refuse to start, or to enable the route, instead of finding out on a request.
@@ -36,7 +36,7 @@ Where `authoritativeWriterId` comes from: it is the identity you configured for 
 
 If the route requires durable evidence and the only writer is a `MemoryAuditWriter`, the host **withholds** the action. The writer never returns COMMITTED, so the gate can never pass. The type check in step 2 makes that visible when the host starts.
 
-A future capability member on `IAuditWriter` (a writer ID or a durability level) would let a host ask the writer instead of keeping a list. That is an open follow-up in the [decision log](agents/decision-log.md), not part of this package.
+This allow-list, configured ID and type check is the **interim approach**. `IAuditWriter` is planned to gain a writer identity and a durability level as default interface members when the first durable writer is built, which will let a host ask the writer instead of keeping a list. That is decided and tracked as roadmap item [R-1](agents/roadmap.md#r-1-iauditwriter-capability-members-writer-identity-and-durability-level); it is not part of this package yet.
 
 ## Testing a gate: obtaining a COMMITTED receipt
 

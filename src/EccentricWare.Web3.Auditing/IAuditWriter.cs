@@ -1,6 +1,10 @@
 namespace EccentricWare.Web3.Auditing;
 
 /// <summary>Appends audit events to a destination and says what it can claim about each append.</summary>
+/// <remarks>
+/// This interface has one method today. A future release is planned to add a writer identity and a durability level as default
+/// interface members, which will not break existing implementers, so do not rely on the interface staying one method forever.
+/// </remarks>
 public interface IAuditWriter
 {
     /// <summary>Appends one event and returns one receipt for it.</summary>

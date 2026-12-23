@@ -1,0 +1,90 @@
+# Roadmap
+
+The single place for planned work on this package. An item that is not here, or in the [decision log](decision-log.md) as a decision, is not planned. Entry point: [agent-start-here.md](../../agent-start-here.md).
+
+- Version numbers are the maintainer's. "Next release after 0.1.0" means the first release that follows 0.1.0, whatever its number. "When the first durable writer is built" is a trigger, not a date.
+- For 0.1.0 the release checklist's required steps are the version, licence and holder confirmation, the tag, the README links, the public API move and the pack check. The `CHANGELOG` and `SECURITY.md` are recommended before the first publish; CI and the smoke projects are the maintainer's call for 0.1.0 (their targets below say when each is planned).
+- Nothing here authorises an agent to tag, publish or release. The [release checklist](change-checklist.md#release-checklist-the-maintainers-gate-agents-never-tag-publish-or-release) is the maintainer's gate.
+- When you start, finish or change an item, update this page in the same change. The [documentation tests](../README.md#what-the-tests-check-in-these-pages) fail if this page is deleted, unlinked from the entry document or the decision log, or loses the R-1 item.
+
+## Planned items
+
+| ID | Item | Trigger | Owner | Target | Status |
+| --- | --- | --- | --- | --- | --- |
+| R-1 | `IAuditWriter` capability members (writer identity and durability level) | The first durable (EF Core) writer is built | Maintainer decided; implementer builds | In the change that adds the first durable writer, or the release before it | Decided, not started |
+| R-2 | EF Core durable writer (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A route needs required pre-action evidence | Maintainer | Next release after 0.1.0 | Not started |
+| R-3 | JSONL file writer matching the canonical record and fingerprint | A host needs file evidence for best-effort or local routes | Maintainer | After R-2 | Not started |
+| R-4 | `ILogger` adapter | A host wants audit events mirrored to diagnostics | Maintainer | When needed | Not started |
+| R-5 | Integrity checkpoints and signing | Tamper evidence is required | Maintainer | When needed | Not started |
+| R-6 | Security projection and RPC sink adapter | The Security package and the host adopt this contract | Other packages and the host | Outside this repository | Not started |
+| R-7 | Repository `nuget.config` with nuget.org only and source mapping | Packages beyond the approved pins are expected | Maintainer | When triggered | Decided as conditional |
+| R-8 | `CHANGELOG` | Before the first publish (recommended) | Maintainer | With the release | Not started |
+| R-9 | `SECURITY.md` | Before the first publish (recommended) | Maintainer | With the release | Not started |
+| R-10 | CI workflow without release or tag triggers | The maintainer wants automated builds | Maintainer | Next release after 0.1.0 | Not started |
+| R-11 | AOT smoke project and consumer-smoke project | CI exists, or before relying on the packed package | Maintainer | After R-10 | Not started |
+| R-12 | Per-file licence notices (optional) | The maintainer wants them | Maintainer | Optional | Not started |
+| R-13 | Release checklist run | The maintainer decides to publish | Maintainer | At every release, starting with 0.1.0 | Checklist written |
+| R-14 | Measurement beyond the first increment | A host exists, or a requirement is measured | Maintainer | When triggered | Not started |
+
+## R-1: IAuditWriter capability members (writer identity and durability level)
+
+**Status.** Decided by the maintainer: keep the one-method interface in 0.1.0 and add the members later as default interface members. **Trigger.** The first durable (EF Core) writer is built. Do it in the same change as that writer, or in the release before it. **Version.** Additive public API, so a minor increment under the [compatibility policy](../compatibility-and-versioning.md#policy). The maintainer chooses the number.
+
+**Why.** A host that requires durable evidence cannot ask a writer who it is or whether it can commit. Today it keeps an allow-list of writer types, a configured writer ID and a type check that rejects `MemoryAuditWriter` ([durable evidence](../durable-evidence.md#choosing-and-checking-the-authoritative-writer)). The verification design says to reject an unsuitable writer at configuration time. The interface cannot do that until it can describe the writer.
+
+**Design sketch** (to be confirmed against the real durable writer, not binding):
+
+```text
+public enum AuditWriterDurability { Unspecified = 0, Volatile, Durable }
+
+public interface IAuditWriter
+{
+    Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken);
+    string? WriterId => null;
+    AuditWriterDurability Durability => AuditWriterDurability.Unspecified;
+}
+```
+
+- `MemoryAuditWriter` overrides both: its `WriterId` and `Volatile`. Durable writers override them.
+- A host rejects `Unspecified` and `Volatile` on a route that requires durable evidence, and compares `WriterId` with its configured identity.
+- This guards against misconfiguration. It does not stop a writer that lies. Receipts are still checked with `IsCommittedFor`, which stays the gate.
+
+**Verified facts** (a scratch experiment on SDK 10.0.116, net10.0, deleted afterwards):
+
+- Two classes compiled against a one-method interface (one implementing it implicitly, one explicitly) kept running unchanged when the interface assembly was replaced by one that gained two default members. They were not recompiled.
+- Code compiled against the new interface, calling the new members through an interface reference on those old implementers, got the defaults (`null` and `Unspecified`). An implementer written for the new interface overrides them.
+- Caveats found:
+  - Default members are reachable only through an interface-typed reference, not through the class type.
+  - An implementer that already has a same-named member of a **different type** does not implement the new member; it silently falls back to the default. In the experiment a public `Durability` of another enum type was ignored and reported `Unspecified`. An existing member is non-virtual, so even a same-named, same-typed one is not picked up until the implementer is recompiled against the new interface (the default wins until then); after recompiling, the name and type must match exactly for it to implement the new member.
+  - Explicit implementation of a default member has to name the interface.
+  - Not tested: Native AOT, and mocking frameworks.
+
+**Acceptance criteria.**
+
+- [ ] The members are added to `IAuditWriter` with their `PublicAPI.Unshipped.txt` lines.
+- [ ] A test pins the default behaviour: an old-style implementer (one method only) reports `Unspecified` and a `null` identity.
+- [ ] `MemoryAuditWriter` reports `Volatile` and its `WriterId` (a test).
+- [ ] A host-sample test rejects `Unspecified` and `Volatile` for a durable route and accepts a fake durable writer that reports `Durable`.
+- [ ] Docs updated: the interim guidance in [durable evidence](../durable-evidence.md) is replaced, [implementing a writer](../implementing-a-writer.md), [compatibility and versioning](../compatibility-and-versioning.md) and the XML docs.
+- [ ] The decision log is updated and this item is marked done.
+- [ ] The pin in `PublicSurfaceTests` that holds the interface to one method is updated together with this item.
+
+**Risks.** A writer can lie about its identity or durability, so the gate stays `IsCommittedFor`. A same-named member of a different type silently falls back to the default, so a durable writer must be recompiled against the new interface and tested to report `Durable`.
+
+## Other items
+
+Each has a trigger and a one-line definition of done.
+
+- **R-2 EF Core durable writer.** Trigger: a route needs required pre-action evidence, the only route that initially qualifies. Done when: a companion package builds a writer that can return COMMITTED, is idempotent by (scope, event ID), rejects conflicting content, reads stored content back before COMMITTED on a retry, returns UNKNOWN on an ambiguous commit, and passes the [writer checklist](../implementing-a-writer.md#what-to-test) against SQLite and PostgreSQL. R-1 lands with or before it.
+- **R-3 JSONL writer.** Trigger: file evidence is wanted. Done when: it writes one bounded canonical record per line (matching the [canonical record](../encoded-size-model.md) byte for byte, tested against the library), with one serialising owner per file, rotation under a quota and detection of an incomplete tail.
+- **R-4 `ILogger` adapter.** Trigger: a host wants events mirrored to diagnostics. Done when: an adapter maps events to log entries with no payload beyond the event's allowlisted fields, and logging stays off the hot path.
+- **R-5 Integrity checkpoints.** Trigger: tamper evidence is required. Done when: signed checkpoints with independent retention and gap verification exist, and the claim in the docs is stated precisely.
+- **R-6 Security projection and RPC sink adapter.** Trigger: the other packages adopt this contract. Done when: the projection (in the Security package) builds events using the [check-state convention](../event-reference.md#check-states) and the RPC sink adapter (in the host) forwards observations, with no dependency added to this package.
+- **R-7 `nuget.config` with source mapping.** Trigger: packages beyond the approved pins are expected. Done when: a repository `nuget.config` clears the sources, lists nuget.org only, maps every package, and a restore from an empty package cache succeeds. Note, verified on a scratch copy: a mapping that does not name `Microsoft.NET.ILLink.Tasks` (the implicit package `IsAotCompatible` adds) fails a cold restore with NU1100, because the SDK's `library-packs` source is "not considered" once mapping is on. Map that package to nuget.org, or use a `*` pattern, and always test a cold restore.
+- **R-8 `CHANGELOG`.** Trigger: before the first publish. Done when: a changelog records 0.1.0.
+- **R-9 `SECURITY.md`.** Trigger: before the first publish. Done when: it says how to report a vulnerability and which versions are supported.
+- **R-10 CI workflow.** Trigger: the maintainer wants automated builds. Done when: a workflow builds and tests on push and pull request, has no `tags:` trigger and no publish step (the build-input test enforces this), and sets the `CI` environment so the deterministic-build property applies.
+- **R-11 AOT and consumer smoke projects.** Trigger: CI exists. Done when: a Native AOT smoke app and a consumer app that restores the packed package both run in CI, with no new package pins unless approved.
+- **R-12 Per-file licence notices.** Optional, not required for the licence to apply.
+- **R-13 Release checklist.** Done when: every step in the [release checklist](change-checklist.md#release-checklist-the-maintainers-gate-agents-never-tag-publish-or-release) is complete. Agents do not run it.
+- **R-14 Measurement.** Trigger: a host exists, or a requirement is measured. Done when: latency percentiles, GC pauses and host-level figures are recorded in [performance](../performance.md). A lock-free or sharded writer is built only against a measured requirement.

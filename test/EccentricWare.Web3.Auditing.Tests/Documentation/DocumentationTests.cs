@@ -323,12 +323,36 @@ public sealed partial class DocumentationTests
             "docs/agents/testing-and-measurement.md",
             "docs/agents/change-checklist.md",
             "docs/agents/decision-log.md",
+            "docs/agents/roadmap.md",
         ];
 
         foreach (string relative in expected)
         {
             Assert.IsTrue(File.Exists(Path.Combine(Root, relative)), $"missing {relative}");
         }
+    }
+
+    [TestMethod]
+    public void TheRoadmap_Exists_IsLinkedFromTheEntryDocumentAndTheDecisionLog_AndKeepsItemR1()
+    {
+        string roadmap = Path.Combine(Root, "docs", "agents", "roadmap.md");
+        Assert.IsTrue(File.Exists(roadmap), "docs/agents/roadmap.md is the single place for planned work and must exist");
+
+        foreach (string linker in new[] { Path.Combine(Root, "agent-start-here.md"), Path.Combine(Root, "docs", "agents", "decision-log.md") })
+        {
+            bool linked = MarkdownLink().Matches(StripCode(File.ReadAllText(linker))).Any(m =>
+            {
+                string target = m.Groups["target"].Value;
+                int hash = target.IndexOf('#', StringComparison.Ordinal);
+                string path = hash >= 0 ? target[..hash] : target;
+                return path.Length > 0 && Path.GetFullPath(Path.Combine(Path.GetDirectoryName(linker)!, path)) == roadmap;
+            });
+            Assert.IsTrue(linked, $"{Relative(linker)} must link to docs/agents/roadmap.md");
+        }
+
+        string text = File.ReadAllText(roadmap);
+        Assert.IsTrue(Regex.IsMatch(text, @"^#{2,3} R-1: IAuditWriter capability members", RegexOptions.Multiline), "the roadmap must keep the R-1 heading (IAuditWriter capability members)");
+        Assert.Contains("default interface members", text);
     }
 
     private static long ReadConstant(string qualified)

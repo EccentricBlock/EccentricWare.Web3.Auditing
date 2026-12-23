@@ -45,7 +45,10 @@ public sealed class PublicSurfaceTests
     public void MemoryAuditWriter_IsAnAuditWriter_AndTheInterfaceHasOneMember()
     {
         Assert.IsTrue(typeof(IAuditWriter).IsAssignableFrom(typeof(MemoryAuditWriter)));
-        Assert.HasCount(1, typeof(IAuditWriter).GetMembers());
+        Assert.HasCount(
+            1,
+            typeof(IAuditWriter).GetMembers(),
+            "IAuditWriter is pinned to one method. Adding a writer identity and a durability level as default interface members is planned work: see roadmap item R-1 in docs/agents/roadmap.md. Update this pin together with that entry (and the PublicAPI lines, the docs and the decision log), not on its own.");
         Assert.AreEqual(typeof(Task<AuditReceipt>), typeof(IAuditWriter).GetMethod(nameof(IAuditWriter.WriteAsync))!.ReturnType);
     }
 

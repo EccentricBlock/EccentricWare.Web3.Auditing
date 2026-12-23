@@ -106,4 +106,4 @@ The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.A
 
 ## Licence
 
-GNU General Public License, version 3. The licence text is the `LICENSE` file in this package.
+GNU General Public License, version 3 only (GPL-3.0-only). Copyright (C) 2026 EccentricBlock. The licence text is the `LICENSE` file in this package.

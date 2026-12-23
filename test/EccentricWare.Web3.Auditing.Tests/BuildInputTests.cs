@@ -3,7 +3,7 @@ using System.Xml.Linq;
 namespace EccentricWare.Web3.Auditing.Tests;
 
 /// <summary>
-/// Cheap automated checks of invariants that are otherwise held only by review: no version or release input in any build file,
+/// Cheap automated checks of invariants that are otherwise held only by review: the single version input, no tag-derived or baseline input,
 /// no project reference outside this repository, nothing under the git-ignored local folders as a build input, and no workflow
 /// that publishes. They read the working tree and need the repository layout.
 /// </summary>
@@ -12,16 +12,35 @@ public sealed class BuildInputTests
 {
     private static readonly string Root = FindRoot();
 
+    private const string ExpectedVersion = "0.1.0";
+
+    // Version inputs other than the single <Version> element. VersionPrefix and VersionSuffix would change the effective version.
     private static readonly string[] ForbiddenElements =
-        ["Version", "VersionPrefix", "VersionSuffix", "AssemblyVersion", "FileVersion", "PackageVersion", "PackageValidationBaselineVersion", "MinVerTagPrefix", "GitVersion"];
+        ["VersionPrefix", "VersionSuffix", "AssemblyVersion", "FileVersion", "InformationalVersion", "AssemblyInformationalVersion", "PackageValidationBaselineVersion"];
 
     [TestMethod]
-    public void NoBuildFile_SetsAVersionOrAReleaseInput()
+    public void TheVersion_IsSetInExactlyOnePlace_DirectoryBuildProps_To010()
+    {
+        List<(string File, string Value)> versions = [];
+        foreach (string file in BuildFiles())
+        {
+            foreach (XElement element in XDocument.Load(file).Descendants().Where(e => e.Name.LocalName == "Version"))
+            {
+                versions.Add((Relative(file).Replace('\\', '/'), element.Value.Trim()));
+            }
+        }
+
+        Assert.HasCount(1, versions, "exactly one <Version> element may exist across all build files: " + string.Join(", ", versions));
+        Assert.AreEqual("Directory.Build.props", versions[0].File);
+        Assert.AreEqual(ExpectedVersion, versions[0].Value);
+    }
+
+    [TestMethod]
+    public void NoBuildFile_SetsAnotherVersionInputOrAReleaseInput()
     {
         foreach (string file in BuildFiles())
         {
-            XDocument doc = XDocument.Load(file);
-            foreach (XElement element in doc.Descendants())
+            foreach (XElement element in XDocument.Load(file).Descendants())
             {
                 string name = element.Name.LocalName;
                 if (name == "PackageVersion" && element.Attribute("Include") is not null)
@@ -29,9 +48,19 @@ public sealed class BuildInputTests
                     continue; // a central package pin (<PackageVersion Include="..." Version="..."/>) is a dependency version, not a release input
                 }
 
-                Assert.DoesNotContain(name, ForbiddenElements, $"{Relative(file)} sets <{name}>: the first release version is a human decision");
-                Assert.IsFalse(name == "EnablePackageValidation" && string.Equals(element.Value, "true", StringComparison.OrdinalIgnoreCase), $"{Relative(file)} enables package validation without a baseline");
+                Assert.DoesNotContain(name, ForbiddenElements, $"{Relative(file)} sets <{name}>");
+                Assert.AreNotEqual("PackageVersion", name, $"{Relative(file)} sets a <PackageVersion> property: the package version is the single <Version>");
+                Assert.IsFalse(name.StartsWith("MinVer", StringComparison.Ordinal) || name.StartsWith("GitVersion", StringComparison.Ordinal) || name.StartsWith("Nerdbank", StringComparison.Ordinal), $"{Relative(file)} uses a tag-derived version input: <{name}>");
+                Assert.IsFalse(name == "EnablePackageValidation" && string.Equals(element.Value, "true", StringComparison.OrdinalIgnoreCase), $"{Relative(file)} enables package validation: nothing is published, so there is no baseline yet");
             }
+        }
+
+        // Package references that supply a version at build time are also inputs.
+        foreach (string file in BuildFiles())
+        {
+            string text = File.ReadAllText(file);
+            Assert.DoesNotContain("MinVer", text, $"{Relative(file)} mentions MinVer");
+            Assert.DoesNotContain("Nerdbank.GitVersioning", text, $"{Relative(file)} mentions Nerdbank.GitVersioning");
         }
     }
 
@@ -42,28 +71,42 @@ public sealed class BuildInputTests
         string props = Path.Combine(Root, "Directory.Packages.props");
         string[] pins = [.. XDocument.Load(props).Descendants().Where(e => e.Name.LocalName == "PackageVersion").Select(e => $"{e.Attribute("Include")!.Value} {e.Attribute("Version")!.Value}")];
 
-        CollectionAssert.AreEquivalent(new[] { "Microsoft.CodeAnalysis.PublicApiAnalyzers 5.0.0", "MSTest 4.0.1", "BenchmarkDotNet 0.15.8" }, pins);
+        CollectionAssert.AreEquivalent(new[] { "Microsoft.CodeAnalysis.PublicApiAnalyzers 5.6.0", "MSTest 4.0.1", "BenchmarkDotNet 0.15.8" }, pins);
     }
 
     [TestMethod]
-    public void ThePackageLicence_IsGpl3_DeclaredByTheLicenceFileAndShippedInThePackage()
+    public void ThePackageLicence_IsGpl3Only_AsAnExpression_AndTheLicenceFileIsShippedInThePackage()
     {
-        // The maintainer chose the GNU General Public License, version 3. The LICENSE file does not say "only" or "or later", so
-        // the package declares it by file and no SPDX expression is invented (the choice is an open decision in the decision log).
+        // The maintainer chose GPL-3.0-only. A package cannot declare both an expression and a licence file, so the LICENSE file is
+        // packed at the package root without PackageLicenseFile.
         string licence = File.ReadAllText(Path.Combine(Root, "LICENSE"));
         Assert.Contains("GNU GENERAL PUBLIC LICENSE", licence);
         Assert.Contains("Version 3, 29 June 2007", licence);
         Assert.DoesNotContain("Apache License", licence);
 
         XDocument project = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
-        string?[] fileDeclarations = [.. project.Descendants().Where(e => e.Name.LocalName == "PackageLicenseFile").Select(e => e.Value)];
-        CollectionAssert.AreEqual(new string?[] { "LICENSE" }, fileDeclarations);
-        Assert.IsFalse(project.Descendants().Any(e => e.Name.LocalName == "PackageLicenseExpression"), "an SPDX expression must wait for the maintainer's choice between only and or-later");
+        string?[] expressions = [.. project.Descendants().Where(e => e.Name.LocalName == "PackageLicenseExpression").Select(e => e.Value)];
+        CollectionAssert.AreEqual(new string?[] { "GPL-3.0-only" }, expressions);
+        Assert.IsFalse(project.Descendants().Any(e => e.Name.LocalName == "PackageLicenseFile"), "a package cannot declare both an expression and a licence file");
+
+        // The maintainer named the holder. The LICENSE file has no holder line and is not edited; the holder is the Copyright property.
+        string?[] copyrights = [.. project.Descendants().Where(e => e.Name.LocalName == "Copyright").Select(e => e.Value)];
+        Assert.HasCount(1, copyrights);
+        Assert.Contains("EccentricBlock", copyrights[0]!);
+        Assert.Contains("2026", copyrights[0]!);
+
+        // Both READMEs state the same licence and holder as the project file, so the prose cannot drift from the metadata.
+        foreach (string readme in new[] { Path.Combine(Root, "README.md"), Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md") })
+        {
+            string text = File.ReadAllText(readme);
+            Assert.Contains("GPL-3.0-only", text, $"{Relative(readme)} must state the licence");
+            Assert.Contains(copyrights[0]!, text, $"{Relative(readme)} must state the copyright holder exactly as the project file does");
+        }
 
         bool packed = project.Descendants()
             .Where(e => e.Name.LocalName == "None" && e.Attribute("Include")?.Value.Replace('\\', '/') == "../../LICENSE")
             .Any(e => string.Equals(e.Attribute("Pack")?.Value, "true", StringComparison.OrdinalIgnoreCase) && e.Attribute("PackagePath")?.Value == "\\");
-        Assert.IsTrue(packed, "the LICENSE file must be packed so PackageLicenseFile resolves");
+        Assert.IsTrue(packed, "the LICENSE file must be packed at the package root");
     }
 
     [TestMethod]

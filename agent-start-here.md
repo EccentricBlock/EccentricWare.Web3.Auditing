@@ -12,7 +12,7 @@ Entry document for a coding agent with no prior context on this repository. Read
 - `MemoryAuditWriter`, one bounded in-memory writer with options and loss counters;
 - the canonical encoded-size model its byte limits use.
 
-It has no runtime package dependencies. There is **no version yet**: `Version`, `VersionPrefix`, tags and `PackageValidationBaselineVersion` are unset on purpose, and a bare `dotnet pack` fails. Setting the first version is a human decision. Chaindall is the host application and Security is a separate package. Neither is in this repository. Terms are in [docs/glossary-and-context.md](docs/glossary-and-context.md).
+It has no runtime package dependencies. The version is **0.1.0**, set once in `Directory.Build.props`. The package is versioned but **unpublished**: tagging, publishing, releasing and merging into a release-triggering branch are the maintainer's gate. It is licensed GPL-3.0-only, copyright EccentricBlock. Chaindall is the host application and Security is a separate package. Neither is in this repository. Terms are in [docs/glossary-and-context.md](docs/glossary-and-context.md).
 
 ## Scope and what is out of scope
 
@@ -37,10 +37,11 @@ Do not add any of these without the maintainer's instruction. Do not add a depen
 1. [AGENTS.md](AGENTS.md): the binding rules for every task here. This document distils it and it wins on any conflict. It is the maintainer's file: do not edit it unless the maintainer says so.
 2. This file.
 3. [docs/agents/architecture-and-invariants.md](docs/agents/architecture-and-invariants.md): the design and the one list of invariants. Refer to invariants by their names.
-4. [docs/agents/change-checklist.md](docs/agents/change-checklist.md): how to change behaviour safely and which documents to update.
-5. [docs/agents/testing-and-measurement.md](docs/agents/testing-and-measurement.md): tests, mutation checks, measurement.
-6. [docs/agents/decision-log.md](docs/agents/decision-log.md): decisions taken and what is open.
-7. [docs/README.md](docs/README.md): the user documentation index. The user pages own consumer behaviour. Link to them and do not repeat them.
+4. [docs/agents/roadmap.md](docs/agents/roadmap.md): planned work, each item with its trigger, owner and definition of done. Check it before starting work and when preparing a release.
+5. [docs/agents/change-checklist.md](docs/agents/change-checklist.md): how to change behaviour safely, which documents to update, and the maintainer's release checklist.
+6. [docs/agents/testing-and-measurement.md](docs/agents/testing-and-measurement.md): tests, mutation checks, measurement.
+7. [docs/agents/decision-log.md](docs/agents/decision-log.md): the decisions taken.
+8. [docs/README.md](docs/README.md): the user documentation index. The user pages own consumer behaviour. Link to them and do not repeat them.
 
 ## Repository map
 
@@ -71,7 +72,7 @@ Run from the repository root. `global.json` asks for SDK 10.0.100 with `rollForw
 | Contention scenario | `dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- contended 3` |
 | Resolved dependencies | `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` (expect the private analyser and the implicit `Microsoft.NET.ILLink.Tasks` for the shipping project) |
 | Confirm `deps/` is not a build input | `dotnet msbuild <project> -getItem:Compile` for each project; nothing resolves under `deps/` |
-| Inspect package contents | `dotnet pack src/EccentricWare.Web3.Auditing -c Release -p:AllowDefaultPackVersion=true -o <temp directory outside the repository>`, unzip to look, delete it. A bare `dotnet pack` fails on purpose (a version is passed as `-p:Version=...`). The artefact gets the SDK default version, is **not** a release artefact and must never be pushed. |
+| Inspect package contents | `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp directory outside the repository>`, unzip to look, delete it. It produces 0.1.0 files, which are **not** a release artefact and must never be pushed. |
 
 Set `MSBUILDDISABLENODEREUSE=1` for builds beside other work. Check the build error count before trusting a test count. Do not build or test while a benchmark runs.
 
@@ -87,7 +88,7 @@ Distilled from [AGENTS.md](AGENTS.md); read it for the full text.
 - Review: obtain an independent read-only review before commit, and resolve material findings or get explicit acceptance. At most three concurrent sub-agents.
 - Discovery: use `codebase-memory-mcp` first when it is available, otherwise filesystem search. Verify consequential findings against current source. Use the `stop-slop` skill for reasoning and output where it is available.
 - Documentation is updated with each change, with one owner per source (see the map below). Create documentation only to fill a gap.
-- No version or release action, ever, without the human. Dependency changes go to the dependency's own repository.
+- No tag, publish or release action, ever, without the human, and no version change without the human. Dependency changes go to the dependency's own repository.
 - Clean up temporary resources you create (builds, scratch, benchmark output) and never remove shared or pre-existing ones.
 
 ## Definition of done
@@ -118,7 +119,8 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 | Receipt semantics | [concepts](docs/concepts.md), [durable-evidence](docs/durable-evidence.md), [implementing-a-writer](docs/implementing-a-writer.md) |
 | Measured cost | [performance](docs/performance.md) and `docs/performance-data/`: rerun all three measurements |
 | Out-of-scope features | [deferred features](docs/deferred-and-compatibility.md), [compatibility](docs/compatibility-and-versioning.md) |
-| A decision, or a new open question | [decision-log](docs/agents/decision-log.md) |
+| A decision | [decision-log](docs/agents/decision-log.md) |
+| Planned work (start, finish or change an item) | [roadmap](docs/agents/roadmap.md) |
 | Build, layout, commands | this file, [testing-and-measurement](docs/agents/testing-and-measurement.md) |
 
 `DocumentationTests` checks exactly what [docs/README.md](docs/README.md) lists. Edit the sample first, then the documents.
@@ -126,8 +128,8 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 ## Git and release rules
 
 - **The release is a human gate.** Do not tag, create a release, publish, push a package or merge into a release-triggering branch. There is no CI or release workflow. If one is added, it must not trigger on tags or publish. `AnyWorkflow_DoesNotTriggerOnTagsOrPublish` reads only files under `.github/workflows` and fails if one contains the text `tags:`, `nuget push` or `release`. It does not understand workflow syntax and does not look anywhere else, so a review of any new workflow is still needed.
-- **The version is unset, and so are its inputs.** Never invent a temporary version. The package is licensed under the GNU General Public License, version 3 (the maintainer's decision): `LICENSE` is the canonical GPL-3 text and the package declares it by file, with no SPDX expression, as the RPC package does. Whether to declare `GPL-3.0-only` or `GPL-3.0-or-later` and who holds the copyright remain open decisions (see the decision log). The repository URL comes from the Git remote.
-- **Packages.** Test and benchmark packages reuse the sibling RPC package's pins, centrally in `Directory.Packages.props`: MSTest 4.0.1, BenchmarkDotNet 0.15.8 and, private to the shipping project, `Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.0.0. The analyser stays at 5.0.0 because the maintainer approved reusing the RPC pin. A newer version needs a maintainer decision. Any new package needs approval first.
+- **The version is 0.1.0 and is set in one place**, `Directory.Build.props`. Do not add another version input (`BuildInputTests` fails). `EnablePackageValidation` stays off and no baseline is set until a first publish. Do not change the version, tag or publish: that is the maintainer's gate. The package is licensed GPL-3.0-only with the copyright holder EccentricBlock; `LICENSE` is the canonical GPL-3 text and is not edited. The repository URL comes from the Git remote.
+- **Packages.** Test and benchmark packages reuse the sibling RPC package's pins, centrally in `Directory.Packages.props`: MSTest 4.0.1, BenchmarkDotNet 0.15.8 and, private to the shipping project, `Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.6.0 (the maintainer approved moving up from the RPC package's 5.0.0). A newer version needs a maintainer decision. Any new package needs approval first.
 - **A fix needed in `deps/`** (RPC or DataTypes) is a separate change in that package's own repository, in its own worktree from its `origin/main`, following its `AGENTS.md`, with its own regression test and review. Never edit `deps/` from here and never mix histories. This repository consumes other packages only through `PackageReference` from the approved NuGet repository, and none is needed today.
 
 ## Local inputs

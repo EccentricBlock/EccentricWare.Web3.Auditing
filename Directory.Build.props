@@ -2,10 +2,12 @@
 
   <!--
     Settings that apply to every project in the repository.
-    No Version, VersionPrefix, tag-derived version or PackageValidationBaselineVersion is set here:
-    the first release version is a human decision that has not been made.
+    Version is set here, and only here (as in the sibling RPC package). 0.1.0 is the first version, chosen by the maintainer. The
+    package is versioned but unpublished: tagging, publishing and releasing are the maintainer's gate. No VersionPrefix,
+    VersionSuffix, tag-derived version or PackageValidationBaselineVersion is set: the baseline is a release-checklist step.
   -->
   <PropertyGroup>
+    <Version>0.1.0</Version>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

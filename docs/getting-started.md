@@ -4,7 +4,7 @@ This page takes you from nothing to one retained audit event and one receipt. No
 
 ## Install
 
-**No version of `EccentricWare.Web3.Auditing` has been published.** Once one is, add it from nuget.org:
+The package version is 0.1.0, but **it has not been published**. Once it is, add it from nuget.org:
 
 ```text
 dotnet add package EccentricWare.Web3.Auditing
