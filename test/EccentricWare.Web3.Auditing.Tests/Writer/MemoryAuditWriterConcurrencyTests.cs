@@ -16,32 +16,15 @@ public sealed class MemoryAuditWriterConcurrencyTests
         int maxTotal = size * 40; // bytes bind before the count does
         MemoryAuditWriter writer = TestEvents.Writer(maxEventBytes: size, maxEvents: maxEvents, maxTotalBytes: maxTotal);
         long violations = 0;
-        using CancellationTokenSource stop = new();
         using Barrier barrier = new(Producers + 3); // producers, two readers and this thread
 
-        Task[] producers = Enumerable.Range(0, Producers).Select(p => Task.Factory.StartNew(
-            () =>
+        // The readers are stopped and awaited however the body ends, so a failing producer cannot leave them spinning.
+        await BackgroundReaders.WhileRunningAsync(
+            2,
+            stop =>
             {
-                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
-                for (int i = 0; i < WritesPerProducer; i++)
-                {
-                    // Unique IDs per producer, so every write is a new key.
-                    Web3AuditEvent e = TestEvents.Numbered(p * WritesPerProducer + i);
-                    AuditReceipt receipt = writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
-                    if (receipt.Status != AuditReceiptStatus.Accepted || receipt.Reason != AuditReceiptReason.Retained || !receipt.IsBoundTo(writer.WriterId, e))
-                    {
-                        Interlocked.Increment(ref violations);
-                    }
-                }
-            },
-            CancellationToken.None,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default)).ToArray();
-
-        Task[] readers = Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(
-            () =>
-            {
-                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
+                // Forwarding the token releases a reader waiting at the barrier as soon as the body has failed.
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout, stop), "a thread did not reach the barrier");
                 while (!stop.IsCancellationRequested)
                 {
                     MemoryAuditWriterStatistics s = writer.GetStatistics();
@@ -66,14 +49,30 @@ public sealed class MemoryAuditWriterConcurrencyTests
                     }
                 }
             },
-            CancellationToken.None,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default)).ToArray();
+            async () =>
+            {
+                Task[] producers = Enumerable.Range(0, Producers).Select(p => Task.Factory.StartNew(
+                    () =>
+                    {
+                        Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
+                        for (int i = 0; i < WritesPerProducer; i++)
+                        {
+                            // Unique IDs per producer, so every write is a new key.
+                            Web3AuditEvent e = TestEvents.Numbered(p * WritesPerProducer + i);
+                            AuditReceipt receipt = writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+                            if (receipt.Status != AuditReceiptStatus.Accepted || receipt.Reason != AuditReceiptReason.Retained || !receipt.IsBoundTo(writer.WriterId, e))
+                            {
+                                Interlocked.Increment(ref violations);
+                            }
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default)).ToArray();
 
-        Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
-        await Task.WhenAll(producers);
-        await stop.CancelAsync();
-        await Task.WhenAll(readers);
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
+                await Task.WhenAll(producers);
+            });
 
         Assert.AreEqual(0, Interlocked.Read(ref violations));
         MemoryAuditWriterStatistics final = writer.GetStatistics();

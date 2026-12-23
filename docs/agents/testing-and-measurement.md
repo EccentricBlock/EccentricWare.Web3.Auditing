@@ -11,7 +11,7 @@ dotnet test EccentricWare.Web3.Auditing.slnx -c Release
 dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Web3AuditEventRaceTests"
 ```
 
-Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]`; the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly (20 consecutive full-suite runs have been made and all passed; repeat them after changing a concurrency path).
+Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]`, and spin their reader threads through `TestSupport/BackgroundReaders.cs`, which always stops and awaits the readers however the body ends (a failing producer cannot leave them burning CPU; `BackgroundReadersTests` proves it); the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly (20 consecutive full-suite runs have been made and all passed; repeat them after changing a concurrency path).
 
 A filter takes `FullyQualifiedName~Fragment` (contains), for example a class name, a method name or a namespace such as `Documentation`. Combine with `|`.
 
@@ -23,7 +23,7 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 | `Writer/` | Receipts, binding and `IsCommittedFor`; duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
 | `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. |
 | `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them) and `DocumentationTests` (what the page for docs lists). |
-| `TestSupport/` | `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
+| `TestSupport/` | `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
 | `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references; one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, no reference outside the repository, no publishing workflow. |
 
 ## Writing a test that can fail
