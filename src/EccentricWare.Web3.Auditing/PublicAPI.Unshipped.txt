@@ -61,6 +61,51 @@ EccentricWare.Web3.Auditing.IAuditWriter
 EccentricWare.Web3.Auditing.IAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.IAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
 EccentricWare.Web3.Auditing.IAuditWriter.WriterId.get -> string?
+EccentricWare.Web3.Auditing.JsonlAuditWriter
+EccentricWare.Web3.Auditing.JsonlAuditWriter.Dispose() -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
+EccentricWare.Web3.Auditing.JsonlAuditWriter.GetStatistics() -> EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics!
+EccentricWare.Web3.Auditing.JsonlAuditWriter.JsonlAuditWriter(EccentricWare.Web3.Auditing.JsonlAuditWriterOptions! options) -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.JsonlAuditWriter.WriterId.get -> string!
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DirectoryPath.get -> string!
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DirectoryPath.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.JsonlAuditWriterOptions() -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxEventBytes.get -> int
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxEventBytes.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxFileAge.get -> System.TimeSpan
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxFileAge.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxFileBytes.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxFileBytes.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxTotalBytes.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxTotalBytes.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxWaitingWrites.get -> int
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.MaxWaitingWrites.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.RecentKeyWindow.get -> int
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.RecentKeyWindow.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.WriterId.get -> string?
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.WriterId.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.AppendedBytes.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.AppendedEvents.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.CancelledWrites.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.CurrentFileBytes.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.DeletionFailures.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.DuplicateRetries.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.ExpiredBytes.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.ExpiredFiles.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.FilesCreated.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.IncompleteTailsFound.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.IsDegraded.get -> bool
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.QuotaDeletedBytes.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.QuotaDeletedFiles.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.RejectedConflicts.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.RejectedOversized.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.SaturatedWrites.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.StorageUnavailableWrites.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.TotalBytesOnDisk.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.UnknownWrites.get -> long
 EccentricWare.Web3.Auditing.MemoryAuditWriter
 EccentricWare.Web3.Auditing.MemoryAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.MemoryAuditWriter.GetRetainedEvents() -> System.Collections.Immutable.ImmutableArray<EccentricWare.Web3.Auditing.Web3AuditEvent!>
@@ -124,6 +169,12 @@ EccentricWare.Web3.Auditing.Web3AuditEventKind.Decision = 2 -> EccentricWare.Web
 EccentricWare.Web3.Auditing.Web3AuditEventKind.None = 0 -> EccentricWare.Web3.Auditing.Web3AuditEventKind
 EccentricWare.Web3.Auditing.Web3AuditEventKind.Outcome = 3 -> EccentricWare.Web3.Auditing.Web3AuditEventKind
 EccentricWare.Web3.Auditing.Web3AuditEventKind.Verification = 1 -> EccentricWare.Web3.Auditing.Web3AuditEventKind
+const EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DefaultMaxEventBytes = 4096 -> int
+const EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DefaultMaxFileAgeDays = 30 -> int
+const EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DefaultMaxFileBytes = 16777216 -> long
+const EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DefaultMaxTotalBytes = 268435456 -> long
+const EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DefaultMaxWaitingWrites = 32 -> int
+const EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DefaultRecentKeyWindow = 256 -> int
 const EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.DefaultMaxEventBytes = 4096 -> int
 const EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.DefaultMaxEvents = 256 -> int
 const EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.DefaultMaxTotalBytes = 1048576 -> int

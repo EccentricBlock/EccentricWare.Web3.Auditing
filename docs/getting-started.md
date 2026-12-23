@@ -101,5 +101,6 @@ public static MemoryAuditWriter SmallWriterForATest() => new(new MemoryAuditWrit
 
 - Record a verification, a decision and a linked outcome: [Event reference](event-reference.md).
 - Decide what your host does when evidence cannot be made durable: [Requiring durable evidence](durable-evidence.md).
+- Keep the evidence in files instead of memory: [JSONL writer](jsonl-writer.md). It survives the process, never returns COMMITTED, and its page has a quick start.
 - Understand what you lose when the writer evicts: [Memory writer](memory-writer.md).
 - Something rejected? [Troubleshooting](troubleshooting.md).

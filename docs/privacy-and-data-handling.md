@@ -39,11 +39,21 @@ What the backstop does **not** catch: base58, base64, JWT-shaped or other encode
 
 Rejection messages name the parameter and the rule. They never echo the rejected value, so a secret that reaches a constructor does not reach an exception message or a log.
 
+## The JSONL file
+
+The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, which is exactly the allowlisted data above and nothing else: identity, enums, codes, references and one timestamp. It adds no field, no host name and no process information. A file therefore holds whatever the host put into its events, and the host is responsible for it.
+
+- **Access.** On Unix a file the writer creates has mode `0600` and a directory it creates `0700`. An existing directory is left as it is, so a world-readable directory stays so. On Windows the files inherit the directory's access control list and nothing is changed. Restrict the directory yourself where it matters.
+- **Not encrypted, not signed.** Anyone who can read the directory can read the evidence and anyone who can write to it can change a file. There is no tamper evidence.
+- **Retention is by expiry and quota.** Closed files older than `MaxFileAge`, and the oldest closed files beyond `MaxTotalBytes`, are deleted at a rotation. Deletion is counted and not silent. It is not secure erasure: the writer only deletes the files.
+- **Duplicates.** The same event can appear twice in the files. A reader collapses them by scope and event ID.
+- **Do not put personal data in identifiers**, for the same reason as above: the files keep them until they expire.
+
 ## Retention and your responsibilities
 
-- Events live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.
+- Events in the memory writer live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.
 - Choose the scope from trusted host authorisation. The package does not authenticate anyone.
 - Restrict who can read a writer's snapshot: `GetRetainedEvents()` returns everything it holds.
 - Keep references opaque. A reference such as `req:0001` should resolve in a system that has its own access control and retention rules.
 - **Do not put personal data in identifiers.** Letters of many scripts are accepted, so a person's name fits.
-- A later file or database writer must apply its own storage quota, file permissions and expiry. Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).
+- The JSONL writer applies a storage quota, expiry and Unix file modes ([above](#the-jsonl-file)). A database writer must apply its own. Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).

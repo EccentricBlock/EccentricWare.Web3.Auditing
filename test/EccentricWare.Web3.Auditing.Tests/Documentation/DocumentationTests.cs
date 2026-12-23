@@ -161,7 +161,7 @@ public sealed partial class DocumentationTests
     {
         TestEnv.RequireNonAsciiIdentifiers();
         int rowsChecked = 0;
-        foreach (string relative in new[] { "docs/event-reference.md", "docs/memory-writer.md", "src/EccentricWare.Web3.Auditing/README.md" })
+        foreach (string relative in new[] { "docs/event-reference.md", "docs/memory-writer.md", "docs/jsonl-writer.md", "src/EccentricWare.Web3.Auditing/README.md" })
         {
             string[] lines = File.ReadAllLines(Path.Combine(Root, relative));
             int header = Array.FindIndex(lines, l => l.TrimStart().StartsWith("| Limit | Value | Constant |", StringComparison.Ordinal));
@@ -180,7 +180,7 @@ public sealed partial class DocumentationTests
             }
         }
 
-        Assert.IsGreaterThanOrEqualTo(18, rowsChecked);
+        Assert.IsGreaterThanOrEqualTo(25, rowsChecked);
     }
 
     [TestMethod]
@@ -279,6 +279,84 @@ public sealed partial class DocumentationTests
         }
     }
 
+    [TestMethod]
+    public void TheJsonlSettingsTable_ListsEveryOptionWithItsTypeAndDefault()
+    {
+        List<string[]> rows = TableRows("docs/jsonl-writer.md", "| Setting | Type | Default | Rule |");
+        PropertyInfo[] properties = [.. typeof(JsonlAuditWriterOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance)];
+        JsonlAuditWriterOptions defaults = new() { DirectoryPath = "x" };
+
+        CollectionAssert.AreEquivalent(
+            properties.Select(p => p.Name).ToArray(),
+            rows.Select(r => r[0].Trim('`')).ToArray(),
+            "the settings table must list exactly the public settings");
+        foreach (string[] row in rows)
+        {
+            PropertyInfo property = typeof(JsonlAuditWriterOptions).GetProperty(row[0].Trim('`'))!;
+            NullabilityState nullability = new NullabilityInfoContext().Create(property).ReadState;
+            string typeName = (property.PropertyType == typeof(string) ? "string" : property.PropertyType == typeof(int) ? "int" : property.PropertyType == typeof(long) ? "long" : property.PropertyType.Name)
+                + (nullability == NullabilityState.Nullable ? "?" : string.Empty);
+            Assert.AreEqual(typeName, row[1].Trim('`'), $"the documented type of {property.Name}");
+
+            object? actual = property.GetValue(defaults);
+            string cell = row[2];
+            if (cell == "required")
+            {
+                Assert.HasCount(1, property.GetCustomAttributes(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), inherit: false), $"{property.Name} is documented as required");
+            }
+            else if (cell == "`null`")
+            {
+                Assert.IsNull(actual, $"{property.Name} defaults to null");
+            }
+            else
+            {
+                string constantName = Regex.Match(cell, @"`(?<name>Default\w+)`").Groups["name"].Value;
+                long constant = Convert.ToInt64(typeof(JsonlAuditWriterOptions).GetField(constantName, BindingFlags.Public | BindingFlags.Static)!.GetRawConstantValue(), System.Globalization.CultureInfo.InvariantCulture);
+                object expected = actual is TimeSpan ? TimeSpan.FromDays(constant) : Convert.ChangeType(constant, property.PropertyType, System.Globalization.CultureInfo.InvariantCulture);
+                Assert.AreEqual(expected, actual, $"{property.Name} defaults to {constantName}");
+                Assert.AreEqual(actual is TimeSpan, cell.EndsWith("days", StringComparison.Ordinal), $"{property.Name}: only the age is documented in days");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TheJsonlStatisticsTable_ListsEveryStatistic()
+    {
+        List<string[]> rows = TableRows("docs/jsonl-writer.md", "| Property | Meaning |");
+
+        string[] documented = [.. rows.SelectMany(r => r[0].Split(',').Select(n => n.Trim().Trim('`')))];
+        string[] actual = [.. typeof(JsonlAuditWriterStatistics).GetProperties().Select(p => p.Name)];
+        CollectionAssert.AreEquivalent(actual, documented, "the statistics table must list every public statistic exactly once");
+    }
+
+    [TestMethod]
+    public void TheJsonlReceiptTable_ListsOnlyCoherentPairs_NeverCommitted_AndEveryReasonTheWriterCanReturn()
+    {
+        List<string[]> rows = TableRows("docs/jsonl-writer.md", "| Status | Reason | Stored by this append? | When |");
+        Web3AuditEvent entry = TestEvents.Decision("evt-1");
+        List<(AuditReceiptStatus, AuditReceiptReason)> pairs = [];
+
+        foreach (string[] row in rows)
+        {
+            AuditReceiptStatus status = Enum.Parse<AuditReceiptStatus>(row[0], ignoreCase: true);
+            AuditReceiptReason reason = Enum.Parse<AuditReceiptReason>(row[1].Trim('`'));
+            Assert.AreNotEqual(AuditReceiptStatus.Committed, status, "the JSONL writer never returns COMMITTED");
+            _ = new AuditReceipt(status, reason, "w", entry); // throws for an incoherent pair
+            pairs.Add((status, reason));
+        }
+
+        CollectionAssert.AreEquivalent(
+            new[]
+            {
+                (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry),
+                (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled), (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict),
+                (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge), (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated),
+                (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable), (AuditReceiptStatus.Unknown, AuditReceiptReason.None),
+            },
+            pairs,
+            "the table lists each outcome the writer can return, and no other");
+    }
+
     // The data rows of the first markdown table in a page whose header line starts with headerPrefix, split into trimmed cells.
     private static List<string[]> TableRows(string relative, string headerPrefix)
     {
@@ -374,6 +452,7 @@ public sealed partial class DocumentationTests
             "docs/event-reference.md",
             "docs/encoded-size-model.md",
             "docs/memory-writer.md",
+            "docs/jsonl-writer.md",
             "docs/implementing-a-writer.md",
             "docs/privacy-and-data-handling.md",
             "docs/errors-and-outcomes.md",

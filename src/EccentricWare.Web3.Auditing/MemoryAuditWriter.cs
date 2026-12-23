@@ -30,7 +30,7 @@ public sealed class MemoryAuditWriter : IAuditWriter
 {
     private readonly Lock _gate = new();
     private readonly Queue<RetainedEntry> _order;
-    private readonly HashSet<Web3AuditEvent> _index = new(KeyComparer.Instance);
+    private readonly HashSet<Web3AuditEvent> _index = new(AuditEventKeyComparer.Instance);
     private readonly int _maxEventBytes;
     private readonly int _maxEvents;
     private readonly long _maxTotalBytes;
@@ -203,25 +203,4 @@ public sealed class MemoryAuditWriter : IAuditWriter
     }
 
     private readonly record struct RetainedEntry(Web3AuditEvent Event, int EncodedSize);
-
-    // Identity is the audit key: scope and event ID, ordinal. Content is compared separately.
-    private sealed class KeyComparer : IEqualityComparer<Web3AuditEvent>
-    {
-        internal static readonly KeyComparer Instance = new();
-
-        public bool Equals(Web3AuditEvent? x, Web3AuditEvent? y)
-        {
-            if (ReferenceEquals(x, y))
-            {
-                return true;
-            }
-
-            return x is not null
-                && y is not null
-                && string.Equals(x.EventId, y.EventId, StringComparison.Ordinal)
-                && string.Equals(x.Scope, y.Scope, StringComparison.Ordinal);
-        }
-
-        public int GetHashCode(Web3AuditEvent obj) => HashCode.Combine(obj.Scope, obj.EventId);
-    }
 }

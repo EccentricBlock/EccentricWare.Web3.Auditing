@@ -44,11 +44,55 @@ You read them through an `IAuditWriter` reference and the writer does not implem
 
 ## Why does my host reject a writer for a durable route?
 
-The route accepts only a writer that reports `Durable`, with the identity you configured. `MemoryAuditWriter` reports `Volatile`, a file writer reports `BestEffortPersistent`, and an older writer reports `Unspecified`. None can satisfy the route. No writer in this package reports `Durable` yet. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+The route accepts only a writer that reports `Durable`, with the identity you configured. `MemoryAuditWriter` reports `Volatile`, a file writer reports `BestEffortPersistent`, and an older writer reports `Unspecified`. None can satisfy the route. No writer in this package reports `Durable` yet, and the JSONL writer never will. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
 
 ## What do FAILED / `Saturated` and FAILED / `StorageUnavailable` mean?
 
-Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either. See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
+Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either; the JSONL writer does ([below](#jsonl-writer)). See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
+
+## JSONL writer
+
+The [JSONL writer page](jsonl-writer.md) owns the behaviour. Short answers:
+
+### Why is my JSONL writer degraded?
+
+`IsDegraded` means the writer found or caused damage to its files: the newest file ended without a newline when it started (`IncompleteTailsFound`), a write failed during or after the write call (`UnknownWrites`), a file would not close, or a deletion failed (`DeletionFailures`). Read the counters to see which. It never clears for the life of the writer, because the damage stays in the files. Deal with the cause, then create a new writer. The writer keeps writing while degraded. See [Degraded](jsonl-writer.md#degraded).
+
+### Why FAILED / `Saturated` from the JSONL writer?
+
+More writes were in progress than the one writing plus `MaxWaitingWrites` waiting ones, so this call returned at once and stored nothing. A write is synchronous and the writer holds one lock, so a slow disk or a burst of callers fills the places. Retry later with backoff. See [Cancellation and saturation](jsonl-writer.md#cancellation-and-saturation).
+
+### Why UNKNOWN from the JSONL writer?
+
+A failure during or after the write call (a full disk, a lost file handle). The line may be complete, partial or absent. Look for the scope and event ID in the files, or write the same event again and let a reader collapse duplicates. See [When something fails](jsonl-writer.md#when-something-fails).
+
+### I found a line that is cut off at the end of a file
+
+An incomplete last line is left by a write that failed part way. The writer never repairs it and never writes after it, and a reader skips it: bytes after the last newline are not a record. See [Incomplete tail](jsonl-writer.md#incomplete-tail) and [Reading the files](jsonl-writer.md#reading-the-files).
+
+### Why does the file hold the same event twice?
+
+Deduplication covers only the last `RecentKeyWindow` keys and ends at a restart, and a retry of an `Unknown` write is written again. A reader collapses duplicates by scope and event ID. See [Deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits).
+
+### Why does my health check hang, or shutdown stall, with the JSONL writer?
+
+`GetStatistics` and `Dispose` take the writer's lock, which a write in progress holds, so a write stuck on a slow disk or a network file system blocks them too. Read the counters on a thread you can afford to lose or from a cached copy. See [Known limits](jsonl-writer.md#known-limits).
+
+### Why did retention delete a newer file before an older one, or the wrong file look newest?
+
+Retention orders files by their name, which carries the clock at creation. A clock that stepped backwards (a time correction, a restored virtual machine) breaks the order. See [Known limits](jsonl-writer.md#known-limits).
+
+### My writer says ACCEPTED but I cannot find the file
+
+Something deleted the open file or its directory. The writer does not notice until its next rotation, and until then it writes into the unlinked file. See [Known limits](jsonl-writer.md#known-limits).
+
+### Why did constructing a second JSONL writer throw `IOException`?
+
+One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose the first writer, or use a directory of its own. See [Ownership](jsonl-writer.md#ownership).
+
+### Where did my old files go?
+
+Retention deleted them at a rotation: files older than `MaxFileAge`, or the oldest closed files to stay within `MaxTotalBytes`. Both are counted (`ExpiredFiles`, `QuotaDeletedFiles`). Copy files out before they expire if you need to keep them. See [Rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry).
 
 ## Why is `a == b` false for two equal events?
 

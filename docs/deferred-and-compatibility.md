@@ -6,6 +6,7 @@
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
 - `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
+- `JsonlAuditWriter`, its options and its statistics: a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
 - The canonical encoded-size model and the content fingerprint.
 
 ## Deferred
@@ -14,7 +15,6 @@ These are deliberately not in this package. They are later work in the verificat
 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
-| JSONL file writer | A later destination in this package. | One bounded UTF-8 record per line using the [canonical record](encoded-size-model.md), one serialising owner per file, rotation under a storage quota, detection of an incomplete tail. A file write alone does not meet mandatory durability. |
 | EF Core integration (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A separate companion package, so this package never depends on EF. | Initially the only writer that can qualify for required pre-action evidence, because it can return COMMITTED. |
 | `ILogger` adapter | Diagnostics stay separate from the audit trail. | Logging filters and rate limits cannot account for every decision. |
 | Integrity checkpoints and signing | Need independent retention and gap verification. | The base design gives no tamper-evidence guarantee. |

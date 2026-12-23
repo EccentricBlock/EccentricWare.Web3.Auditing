@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
 /// <summary>
@@ -140,8 +142,8 @@ internal static class DocSamples
 
         return (receipt.Status, receipt.Reason) switch
         {
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile writer (not durable)",
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile writer",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile or best-effort writer (not durable)",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile or best-effort writer",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
             (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
@@ -150,6 +152,59 @@ internal static class DocSamples
             (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
             _ => "this append stored nothing, or the writer gave no reason",
         };
+    }
+    #endregion
+
+    #region sample:jsonl-quick-start
+    public static async Task<AuditReceipt> RecordToAFileAsync(string directory, Web3AuditEvent decision)
+    {
+        // One writer owns the directory for as long as it lives. A host creates it once, shares it and disposes it when it stops:
+        // a second writer on the same directory fails with an IOException.
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = directory });
+
+        AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+
+        // ACCEPTED with Retained means the line is in the file and handed to the operating system. It is never COMMITTED, so a
+        // route that requires durable evidence cannot use this writer.
+        return receipt;
+    }
+    #endregion
+
+    #region sample:jsonl-read
+    public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+    {
+        // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using MemoryStream copy = new();
+        stream.CopyTo(copy);
+        ReadOnlyMemory<byte> bytes = copy.ToArray();
+
+        HashSet<(string, string)> seen = [];
+        List<(string Scope, string EventId)> keys = [];
+        int start = 0;
+        while (true)
+        {
+            int length = bytes.Span[start..].IndexOf((byte)'\n');
+            if (length < 0)
+            {
+                // Whatever follows the last newline is an incomplete line, left by a write that failed part way. Skip it.
+                break;
+            }
+
+            using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
+            string scope = line.RootElement.GetProperty("scope").GetString()!;
+            string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+            start += length + 1;
+
+            // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+            // Collapse by scope and event ID, and keep the first.
+            if (seen.Add((scope, eventId)))
+            {
+                keys.Add((scope, eventId));
+            }
+        }
+
+        return keys;
     }
     #endregion
 

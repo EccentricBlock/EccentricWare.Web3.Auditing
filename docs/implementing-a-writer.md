@@ -1,6 +1,6 @@
 # Implementing a writer
 
-For authors of durable writers (EF Core, JSONL, others) and of test doubles. The contract is one method and two descriptive members:
+For authors of durable writers (EF Core, others) and of test doubles. The package's own file writer, [JsonlAuditWriter](jsonl-writer.md), is a worked example of the other kind: a writer that reports `BestEffortPersistent`, never returns COMMITTED, and uses `Saturated`, `StorageUnavailable` and UNKNOWN. The contract is one method and two descriptive members:
 
 ```text
 Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
@@ -105,8 +105,8 @@ The repository's tests show the shapes to reuse (see `test/EccentricWare.Web3.Au
 - Receipts bind: `IsBoundTo` holds for the event and fails for the same key with different content, attempt, item, operation or kind.
 - Concurrent producers (see `MemoryAuditWriterConcurrencyTests`): bounds and counters hold under contention, identical concurrent retries store one record, conflicting concurrent writes have one winner.
 - A randomised differential test against a naive model (see `MemoryAuditWriterDifferentialTests`).
-- An ambiguous failure returns UNKNOWN, and the retry resolves it by reading the stored record.
+- An ambiguous failure returns UNKNOWN, and the retry resolves it by reading the stored record. A real storage layer cannot fail on demand, so inject the failure: `FaultInjector` in `TestSupport/` wraps the JSONL writer's file stream and fails a chosen write before, part way through or after its bytes (the writer has an internal seam for it; keep any seam of yours minimal and internal).
 - Nothing retains a caller's span or array.
 - The writer reports a non-null `WriterId` and a `Durability` other than `Unspecified` **through an `IAuditWriter` reference**, and its receipts carry that identity.
-- If the writer does not report `Durable`, a battery of outcomes (new, duplicate, conflict, oversize, pre-cancelled) never returns COMMITTED. The repository does this for every writer it ships (see `OutcomeBattery` and `AuditWriterRegistry` in `TestSupport/`).
+- If the writer does not report `Durable`, a battery of outcomes (new, duplicate, conflict, oversize, pre-cancelled) never returns COMMITTED. The repository does this for every writer it ships (see `OutcomeBattery` and `AuditWriterRegistry` in `TestSupport/`). A writer that owns files or other resources builds a fresh one per test with its cleanup in the registry entry (`WriterFixture`): the JSONL entry creates a temporary directory and deletes it when the fixture is disposed, even when the test fails.
 - A host-style configuration check (`RequireDurableWriter` in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)) accepts the writer only if it is meant to be durable.

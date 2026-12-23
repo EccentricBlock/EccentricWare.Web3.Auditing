@@ -73,6 +73,43 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    public async Task JsonlQuickStartSample_WritesALine_AndAnswersAcceptedNeverCommitted()
+    {
+        using TempDirectory dir = new();
+        (Web3AuditEvent decision, _) = DocSamples.PlannedDispatch();
+
+        AuditReceipt receipt = await DocSamples.RecordToAFileAsync(dir.Path, decision);
+
+        Assert.AreEqual(AuditReceiptStatus.Accepted, receipt.Status);
+        Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
+        Assert.IsFalse(receipt.IsCommittedFor(receipt.WriterId, decision));
+        Assert.HasCount(1, Directory.GetFiles(dir.Path, "audit-*.jsonl"));
+        Assert.StartsWith("held by a volatile or best-effort", DocSamples.Describe(receipt, receipt.WriterId, decision));
+    }
+
+    [TestMethod]
+    public async Task JsonlReadSample_SkipsAnIncompleteLastLine_AndCollapsesDuplicatesByKey()
+    {
+        using TempDirectory dir = new();
+        string path = dir.Combine("audit-20260101T000000000Z-000000.jsonl");
+        Web3AuditEvent a = TestEvents.Numbered(1);
+        Web3AuditEvent b = TestEvents.Numbered(2);
+        Web3AuditEvent c = TestEvents.Numbered(3);
+        byte[] cLine = JsonlHarness.ExpectedLine(c);
+        File.WriteAllBytes(path, [.. JsonlHarness.ExpectedLine(a), .. JsonlHarness.ExpectedLine(b), .. JsonlHarness.ExpectedLine(a), .. cLine[..(cLine.Length / 2)]]);
+
+        List<(string Scope, string EventId)> keys = DocSamples.ReadAuditKeys(path);
+
+        CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, keys, "the duplicate of a is collapsed and the half line of c is skipped");
+
+        // The same reader over a file the writer is still holding open.
+        using JsonlHarness harness = JsonlHarness.Create();
+        await harness.Writer.WriteAsync(a, CancellationToken.None);
+        await harness.Writer.WriteAsync(b, CancellationToken.None);
+        CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, DocSamples.ReadAuditKeys(harness.Files().Single().Path));
+    }
+
+    [TestMethod]
     public async Task FakeDurableWriterSample_GivesAGateTestACommittedReceipt()
     {
         DocSamples.FakeDurableWriter durable = new("durable-1");

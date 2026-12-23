@@ -24,10 +24,10 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
-| COMMITTED | The exact event is durably committed by an authoritative writer. | A durable writer only. `MemoryAuditWriter` never returns it. |
-| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `MemoryAuditWriter`, on retention and on an identical retry. |
-| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. |
-| UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | A durable writer. `MemoryAuditWriter` never returns it. |
+| COMMITTED | The exact event is durably committed by an authoritative writer. | A durable writer only. `MemoryAuditWriter` and `JsonlAuditWriter` never return it. |
+| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `MemoryAuditWriter`, on retention and on an identical retry. `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. |
+| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. `JsonlAuditWriter` also on a full admission limit and on a file that could not be opened. |
+| UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and a durable writer. `MemoryAuditWriter` never returns it. |
 
 The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable`, `None`) says why. FAILED means this append stored nothing and UNKNOWN means it may have. [Errors and outcomes](errors-and-outcomes.md) says which pairs are valid and what to do with each.
 
@@ -55,16 +55,20 @@ A writer can describe itself through `IAuditWriter.WriterId` (the identity on it
 
 It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it reports `Volatile` and returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. Its failures are `Cancelled`, `Conflict` and `EventTooLarge` only. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
 
+## What the JSONL writer can and cannot claim
+
+It can claim that it wrote the line and flushed it to the operating system (ACCEPTED), that it stored nothing (FAILED, including `Saturated` and `StorageUnavailable`), or that it cannot tell (UNKNOWN, after a failure during or after the write). It cannot claim durability: it does not call `fsync`, it does not check the disk and a deduplication window of recent keys is its only memory, so it reports `BestEffortPersistent` and never returns COMMITTED. Its evidence survives the process exiting, and an operating-system crash or power loss can still lose it. It suits routes that accept best-effort evidence and it never satisfies a route that requires durable evidence. Details: [JSONL writer](jsonl-writer.md).
+
 ## Routes and what to expect
 
 | Route | Writer | If the write does not succeed |
 | --- | --- | --- |
 | Local inspection | None, or memory | No effect on the request. |
-| Explicit best effort | Memory is acceptable | Continue within the route's policy. Expose the losses and degraded health. Do not retry in a loop on the request thread. |
+| Explicit best effort | JSONL (evidence kept in files) or memory | Continue within the route's policy. Expose the losses and degraded health. Do not retry in a loop on the request thread. |
 | Required pre-action | A writer that reports `Durable` and can return COMMITTED | Withhold the action and alert independently. A memory writer is not enough. |
 | Denied or incomplete | Any | Keep the action withheld even if audit fails. Surface the evidence gap through a separate health signal. |
 
-No writer in this package reports `Durable` yet. A durable writer (EF Core) and a file writer (JSONL, `BestEffortPersistent`) are later work: see [Deferred features](deferred-and-compatibility.md) and [Implementing a writer](implementing-a-writer.md).
+No writer in this package reports `Durable` yet. The file writer (JSONL, `BestEffortPersistent`) is in the package and the durable writer (EF Core) is later work: see the [JSONL writer](jsonl-writer.md), [Deferred features](deferred-and-compatibility.md) and [Implementing a writer](implementing-a-writer.md).
 
 ## Scope, attempts and retries
 

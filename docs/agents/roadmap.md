@@ -13,7 +13,7 @@ The single place for planned work on this package. An item that is not here, or 
 | --- | --- | --- | --- | --- | --- |
 | R-1 | `IAuditWriter` capability members (writer identity and durability level) | The first durable (EF Core) writer is built | Maintainer decided; implementer builds | In the change that adds the first durable writer, or the release before it | Done on the feature branch `feature/auditing-writers-jsonl-ef` (unmerged, unreleased); durable-writer numbers await confirmation |
 | R-2 | EF Core durable writer (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A route needs required pre-action evidence | Maintainer | Next release after 0.1.0 | Not started |
-| R-3 | JSONL file writer matching the canonical record and fingerprint | A host needs file evidence for best-effort or local routes | Maintainer | After R-2 | Not started |
+| R-3 | JSONL file writer matching the canonical record and fingerprint | A host needs file evidence for best-effort or local routes | Maintainer decided (the default writer); implementer builds | The second increment, before the EF writer | Done on the feature branch `feature/auditing-writers-jsonl-ef` (unmerged, unreleased); implementation choices await confirmation; cost not measured, Windows not tested |
 | R-4 | `ILogger` adapter | A host wants audit events mirrored to diagnostics | Maintainer | When needed | Not started |
 | R-5 | Integrity checkpoints and signing | Tamper evidence is required | Maintainer | When needed | Not started |
 | R-6 | Security projection and RPC sink adapter | The Security package and the host adopt this contract | Other packages and the host | Outside this repository | Not started |
@@ -73,12 +73,46 @@ public interface IAuditWriter
 
 **Risks.** A writer can lie about its identity or durability, so the gate stays `IsCommittedFor`. A same-named member of a different type silently falls back to the default, so a durable writer must be recompiled and tested to report `Durable` through an interface reference: the registry test does this for every writer the package ships. Native AOT and mocking frameworks were not tested.
 
+## R-3: JSONL writer
+
+**Status.** Done on the feature branch (unmerged, unreleased): `JsonlAuditWriter`, `JsonlAuditWriterOptions` and `JsonlAuditWriterStatistics` are implemented with tests, and [the JSONL page](../jsonl-writer.md) documents them. The maintainer has **not confirmed** the implementation choices behind it (the defaults, the file names, the retention rules, ownership, the degraded rule and the others in the [decision log](decision-log.md#decided-during-implementation-second-increment-unit-b)); they are "awaiting confirmation". **Trigger.** File evidence for best-effort and local routes; the maintainer made it the default writer. **Version.** Additive public API (51 lines in `PublicAPI.Unshipped.txt`), so a minor increment under the [compatibility policy](../compatibility-and-versioning.md#policy). The maintainer chooses the number.
+
+**As built.** A directory-based writer: one canonical record plus `\n` per line, files named by UTC creation time and a sequence, one owner per directory (an exclusive lock file), rotation by size under a storage quota with expiry by age at rotation (no timer), an incomplete-tail check at start, a recent-key window for deduplication, an admission counter before any work, Unix modes `0600` and `0700`, counters and a sticky degraded flag. `BestEffortPersistent`; never COMMITTED.
+
+**Acceptance criteria.**
+
+- [x] One bounded canonical record per line, byte for byte the library's record, tested against the independent encoder and `System.Text.Json` (`JsonlAuditWriterFormatTests`).
+- [x] One serialising owner per directory, held for the writer's lifetime (`ASecondWriterOnTheSameDirectory_FailsWithAnIOException_WhileTheFirstIsAlive` and the other ownership tests). Observed across processes by hand on Linux, not automated.
+- [x] Rotation under a quota and expiry by age on rotation, deletions counted, the current file never deleted (`JsonlAuditWriterRotationTests`).
+- [x] Incomplete tail detected before appending, existing bytes never modified (hashed before and after), a new file started, degraded reported (`JsonlAuditWriterTailAndOwnershipTests`).
+- [x] Admission capped by a counter before anything is built, `Failed` / `Saturated` (a new reason) beyond it, no queue, no timer, no `Task.Run`, cancellation honoured before the write starts (`JsonlAuditWriterConcurrencyTests`, `PublicSurfaceTests`).
+- [x] Identical retries deduplicated and conflicts rejected inside a bounded window, comparing events; the window's end and the duplicates it allows are documented and tested (`JsonlAuditWriterOutcomeTests`).
+- [x] ACCEPTED once the line is written and flushed to the operating system; FAILED / `StorageUnavailable` only when nothing was written; UNKNOWN for any failure during or after the write; never COMMITTED, held by the registry battery and the `only-durable-writers-commit` test (`JsonlAuditWriterFailureTests`, `WriterCapabilityTests`).
+- [x] Unix file modes `0600` and directory `0700`; Windows behaviour documented ([the JSONL page](../jsonl-writer.md#permissions)).
+- [x] Counters and a degraded flag, like `MemoryAuditWriterStatistics`.
+- [x] Docs, invariants (`jsonl-*`), public API lines and the decision log updated.
+- [ ] Measured cost of an append and of rotation (unit D of this increment; no figure is claimed anywhere).
+
+**Not done, not tested, or deferred** (no item number yet; the maintainer decides whether any becomes one):
+
+- Windows: the sharing mode, the inherited access control list and deleting a file a reader holds are documented from platform rules and were **not** run.
+- Ownership across processes is observed by hand on Linux, not by an automated test. It is advisory: another program, a file system without `flock` (some network file systems) or `DOTNET_SYSTEM_IO_DISABLEFILELOCKING=1` bypasses it.
+- No `fsync` option, so no durable file writer. If a host wants file evidence that survives a power loss, that is a separate decision (a `Durable` writer needs verification this writer does not do).
+- No read, tail or archive API: a host reads the files itself ([the JSONL page](../jsonl-writer.md#reading-the-files)). No copy-out before expiry.
+- No integrity checkpoints or signing ([R-5](#other-items)); anyone with write access can change a file.
+- No rebuild of the recent-key window from the files at start, so a restart can write a duplicate line.
+- Existing directory permissions are not checked (`shortcut: existing directory permissions are not checked, upgrade when a host needs enforcement`).
+- The statistics counters for writes refused before the lock (saturated and pre-cancelled) can lag a snapshot taken under load.
+- The known limits in [the JSONL page](../jsonl-writer.md#known-limits): ordering by the file-name clock, statistics and `Dispose` waiting behind a write, an open file deleted under the writer not noticed until a rotation.
+
+**Risks.** Retention deletes evidence that has not been copied, and a quota sized too small deletes evidence before its age (watch `QuotaDeletedFiles`). A degraded writer keeps writing, so a host must act on `IsDegraded`. A write blocks its caller while an earlier one finishes, bounded by `MaxWaitingWrites`.
+
 ## Other items
 
 Each has a trigger and a one-line definition of done.
 
 - **R-2 EF Core durable writer.** Trigger: a route needs required pre-action evidence, the only route that initially qualifies. Done when: a companion package builds a writer that can return COMMITTED, is idempotent by (scope, event ID), rejects conflicting content, reads stored content back before COMMITTED on a retry, returns UNKNOWN on an ambiguous commit, and passes the [writer checklist](../implementing-a-writer.md#what-to-test) against SQLite and PostgreSQL. R-1 lands with or before it.
-- **R-3 JSONL writer.** Trigger: file evidence is wanted. Done when: it writes one bounded canonical record per line (matching the [canonical record](../encoded-size-model.md) byte for byte, tested against the library), with one serialising owner per file, rotation under a quota and detection of an incomplete tail.
+- **R-3 JSONL writer.** Trigger: file evidence is wanted. Done when: it writes one bounded canonical record per line (matching the [canonical record](../encoded-size-model.md) byte for byte, tested against the library), with one serialising owner per file, rotation under a quota and detection of an incomplete tail. Done on the feature branch: see [R-3: JSONL writer](#r-3-jsonl-writer).
 - **R-4 `ILogger` adapter.** Trigger: a host wants events mirrored to diagnostics. Done when: an adapter maps events to log entries with no payload beyond the event's allowlisted fields, and logging stays off the hot path.
 - **R-5 Integrity checkpoints.** Trigger: tamper evidence is required. Done when: signed checkpoints with independent retention and gap verification exist, and the claim in the docs is stated precisely.
 - **R-6 Security projection and RPC sink adapter.** Trigger: the other packages adopt this contract. Done when: the projection (in the Security package) builds events using the [check-state convention](../event-reference.md#check-states) and the RPC sink adapter (in the host) forwards observations, with no dependency added to this package.

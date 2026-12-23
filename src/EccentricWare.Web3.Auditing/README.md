@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing
 
-An immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter` and one bounded in-memory writer, for recording EVM verification and decision evidence. No runtime package dependencies. Targets `net10.0`.
+An immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer and a bounded in-memory writer, for recording EVM verification and decision evidence. No runtime package dependencies. Targets `net10.0`.
 
 ## Usage
 
@@ -49,7 +49,7 @@ AuditWriterDurability IAuditWriter.Durability       // default interface member,
 
 One event in, one receipt out. Cancellation, conflicts, oversize, a full writer (`Saturated`) and unusable storage (`StorageUnavailable`) come back as receipts, not exceptions. `WriterId` and `Durability` say who a writer is and what it can promise (`Unspecified`, `Volatile`, `BestEffortPersistent` or `Durable`), so a host can reject an unsuitable writer when it starts. They are claims, not proof: gate every action on `IsCommittedFor`.
 
-Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`.
+Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `JsonlAuditWriter`, `JsonlAuditWriterOptions`, `JsonlAuditWriterStatistics`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`.
 
 ## Delivery semantics
 
@@ -58,6 +58,7 @@ Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `Audit
 - **FAILED:** this append stored nothing (see [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md#receipts) for what that does not say).
 - **UNKNOWN:** ambiguous, a timeout or a lost acknowledgement. Also `default`, so an unset status never reads as success.
 - **The memory writer never returns COMMITTED.** It reports `Volatile`, returns ACCEPTED when it retains an event or recognises an identical retry, and FAILED otherwise. A route that needs durable evidence cannot use it and must withhold the action. **Only a writer that reports `Durable` returns COMMITTED**, and no writer in this package does yet.
+- **The JSONL writer never returns COMMITTED either.** It reports `BestEffortPersistent`: it appends one canonical record per line to files in a directory it owns, with rotation, a storage quota and expiry, and returns ACCEPTED once the line is written and flushed to the operating system (not `fsync`ed). It returns UNKNOWN for a failure during or after the write, and FAILED / `Saturated` or `StorageUnavailable` only when nothing was stored. Its files can hold the same event twice, so a reader skips an incomplete last line and collapses duplicates by scope and event ID. See the [JSONL writer page](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/jsonl-writer.md).
 - **Receipts bind to the exact event.** Gate on `receipt.IsCommittedFor(writerId, entry)`, not on the status alone. A receipt can be created by any code in the process, so take receipts only from the writer instance you hold and configured as authoritative. [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md) explains the trust model.
 - **The audit key is scope plus a host-minted event ID.** A client JSON-RPC ID is never the key and is not a field.
 - **A retry must be the same event.** Keep the event object. A rebuilt event with a new `ObservedAt` is different content and conflicts. See [Memory writer](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/memory-writer.md#retrying-safely).
@@ -100,11 +101,11 @@ The table is checked against the constants in code. The writer defaults are tria
 
 ## Deferred
 
-A JSONL file writer, EF Core integration (a separate companion package), an `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters and host integration are not in this package yet. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
+EF Core integration (a separate companion package), an `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters and host integration are not in this package yet. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
 
 ## More documentation
 
-The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/README.md) covers getting started, concepts, the event reference, the encoded-size model, the memory writer, privacy, errors, troubleshooting, durable evidence, implementing a writer, compatibility and measured performance.
+The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/README.md) covers getting started, concepts, the event reference, the encoded-size model, the JSONL and memory writers, privacy, errors, troubleshooting, durable evidence, implementing a writer, compatibility and measured performance.
 
 ## Licence
 

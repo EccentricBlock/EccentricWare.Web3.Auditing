@@ -9,7 +9,7 @@ The user documentation is self-contained. The design documents behind this packa
 - **Security** (`EccentricWare.Web3.Security`): a separate package that evaluates a bounded request against trusted facts and policy. It will project its results into audit events. This package does not depend on it.
 - **RPC** (`EccentricWare.Web3.RPC`): a separate JSON-RPC 2.0 request codec package with an event sink. The host adapts its sink. This package does not depend on it.
 - **DataTypes** (`EccentricWare.Web3.DataTypes`): a separate package of EVM data types. This package does not depend on it.
-- **Package family:** this package is the shared contract. EF Core and JSONL writers, a logging adapter and the Security projection are later work ([Deferred features](deferred-and-compatibility.md)).
+- **Package family:** this package is the shared contract. The JSONL writer is in it. An EF Core writer, a logging adapter and the Security projection are later work ([Deferred features](deferred-and-compatibility.md)).
 
 ## Terms
 
@@ -31,3 +31,9 @@ The user documentation is self-contained. The design documents behind this packa
 - **Authoritative writer:** the one writer instance, with a configured identity, that a route trusts for durable evidence.
 - **Canonical record, encoded size, content fingerprint:** see the [encoded-size model](encoded-size-model.md).
 - **Eviction:** the memory writer dropping its oldest retained events to stay within its bounds. It is counted in the statistics.
+- **JSONL, line:** JSON Lines: one JSON object per line. The [JSONL writer](jsonl-writer.md) writes one canonical record plus `\n` per event.
+- **Recent-key window:** the bounded set of keys the JSONL writer remembers to recognise a retry. Outside it, and after a restart, the file can hold the same event twice.
+- **Rotation, quota, expiry:** the JSONL writer starting a new file when the current one is full, then deleting old files by age and then oldest first to stay within the storage quota. Done at a rotation, never by a timer, and counted.
+- **Incomplete tail:** a file whose last line has no newline, left by a write that failed part way. The writer never repairs it and a reader skips it.
+- **Degraded:** the JSONL writer's sticky flag that it found or caused damage to its files. See [JSONL writer](jsonl-writer.md#degraded).
+- **BestEffortPersistent:** the durability level of a writer whose evidence survives the process but is not established as durably committed: the JSONL writer.

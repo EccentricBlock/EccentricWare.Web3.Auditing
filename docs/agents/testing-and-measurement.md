@@ -11,7 +11,7 @@ dotnet test EccentricWare.Web3.Auditing.slnx -c Release
 dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Web3AuditEventRaceTests"
 ```
 
-Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]`, and spin their reader threads through `TestSupport/BackgroundReaders.cs`, which always stops and awaits the readers however the body ends (a failing producer cannot leave them burning CPU; `BackgroundReadersTests` proves it); the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly (20 consecutive full-suite runs have been made and all passed; repeat them after changing a concurrency path).
+Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]` (the JSONL writer's tests start each concurrent call on a thread of its own, hold a write open through `FaultInjector.WriteGate` and always release it and await the threads in a `finally`), and spin their reader threads through `TestSupport/BackgroundReaders.cs`, which always stops and awaits the readers however the body ends (a failing producer cannot leave them burning CPU; `BackgroundReadersTests` proves it); the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly. What was run, and by whom: in the first increment 20 consecutive full-suite runs passed. In the second increment the unit B worker ran the full suite four times in a row in the normal mode (after a Release `--no-incremental` build) and once under `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, after the review fixes; the longer series of consecutive runs that the brief asks for was not run by that worker. Repeat after changing a concurrency path.
 
 A filter takes `FullyQualifiedName~Fragment` (contains), for example a class name, a method name or a namespace such as `Documentation`. Combine with `|`.
 
@@ -20,10 +20,10 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 | Folder | What it covers |
 | --- | --- |
 | `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
-| `Writer/` | Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
+| `Writer/` | The JSONL writer (`JsonlAuditWriter*Tests`: format against the independent encoder, options, receipts and the dedup window, rotation, quota and expiry with a manual clock, incomplete tail, ownership and Unix permissions, injected write failures, admission, cancellation and concurrent producers). Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
 | `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. |
 | `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them) and `DocumentationTests` (what the page for docs lists). |
-| `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
+| `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `TempDirectory` (a unique directory under the temporary directory, deleted on dispose and by an assembly cleanup), `JsonlHarness` (a writer, its directory, a manual clock and an optional fault seam, with disposal in order), `FaultInjector` (fails or blocks a chosen write, an open, a close or a delete), `UnixModes`, `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
 | `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references; one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, no reference outside the repository, no publishing workflow. |
 
 ## Writing a test that can fail
@@ -50,7 +50,82 @@ Spot-check that the tests catch real breakage after a material change: copy the 
 - the canonical encoder: drop the `withheld` member, drop the `parentEventId` and `disposition` members, swap `policyRef` and `factsRef`, omit the list comma, write a number with `while` instead of `do while` (item 0 writes nothing), remove the destination length check, allocate per value, and mistype an enum name in the shared name table;
 - the capability members: make the interface defaults non-null or `Volatile`, make `MemoryAuditWriter.Durability` return `Durable`, make the memory writer return COMMITTED, change the type of its `Durability` (the build fails on `RS0017` and then on a test compile error, so no test needs to run);
 - the receipt matrix: drop `Saturated` from FAILED, allow `StorageUnavailable` with ACCEPTED, change an enum number (`Saturated`, `BestEffortPersistent`);
+- the JSONL writer: see "JSONL writer mutations" below;
 - the registry and samples: point the memory entry at another type, accept a non-durable level in `RequireDurableWriter`, drop its identity check, gate `MayDispatch` on `IsBoundTo`, and edit the durability and matrix tables in the docs.
+
+### JSONL writer mutations
+
+Checked in a scratch copy of the repository outside the working tree, one edit at a time (the build run with warnings not as errors, so that an edit such as an unreachable branch still compiles), each killed by at least one test; the table names one that failed. The filter was `Jsonl`, `WriterCapability` and `PublicSurface`.
+
+| Mutation | A test that failed |
+| --- | --- |
+| in-lock ObjectDisposedException.ThrowIf deleted | `ACallWaitingForTheLock_WhenTheWriterIsDisposed_ThrowsObjectDisposed_WritesNothing_AndReleasesItsAdmission` |
+| admission decrement moved out of the finally | `ACallWaitingForTheLock_WhenTheWriterIsDisposed_ThrowsObjectDisposed_WritesNothing_AndReleasesItsAdmission` |
+| maxWaitingWrites + 1 overflows | `MaxWaitingWrites_OfIntMaxValue_Works_ItDoesNotOverflowIntoRefusingEveryWrite` |
+| line buffer sized by the option | `MaxEventBytes_OfIntMaxValue_IsAccepted_WithoutAHugeAllocationOrAnOverflow` |
+| MaxFileBytes check in int arithmetic | `MaxEventBytes_MustBeLessThanMaxFileBytes_AtAnyMagnitude_WithoutOverflow` |
+| oversize checked before the key lookup | `AnOversizedEventWhoseKeyIsInTheWindow_IsAConflict_AsInTheMemoryWriter` |
+| file-name regex accepts Unicode digits | `FilesThatAreNotThisWritersAreNeverCountedOrDeleted` |
+| file name from the clock's local time | `AFileIsNamedByItsUtcCreationTimeAndASequenceNumber_AndStartsEmptyOfOtherFiles` |
+| oversized not counted | `AnEventOverTheLimit_IsFailedAsEventTooLarge_WithNothingWritten_AndTheBoundaryIsExact` |
+| flush removed | `ARefusedWrite_NeverTouchesTheLineBuffer_SoTheWriteInProgressIsWrittenIntact` |
+| admission never refuses | `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched` |
+| encode before admission | `ARefusedWrite_NeverTouchesTheLineBuffer_SoTheWriteInProgressIsWrittenIntact` |
+| rotation > becomes >= | `AFileFillsToExactlyMaxFileBytes_AndTheNextLineStartsANewFile` |
+| newline not counted for rotation | `ConcurrentProducers_EveryLineIsCompleteAndParseable_AndTheCountMatchesWhatWasAccepted` |
+| quota ignores room for the current file | `TheQuotaDeletesTheOldestClosedFilesFirst_KeepsTotalAtOrUnderTheQuota_AndNeverDeletesTheCurrentFile` |
+| quota deletes newest first | `TheQuotaDeletesTheOldestClosedFilesFirst_KeepsTotalAtOrUnderTheQuota_AndNeverDeletesTheCurrentFile` |
+| current file not excluded from retention | `TheNewCurrentFile_IsNeverExpired_EvenWhenTheWritersClockIsFarAheadOfTheFileSystem` |
+| age > becomes >= | `AFileExactlyMaxFileAgeOld_IsKept_OnlyOlderThanThatExpires` |
+| tail check inverted | `AnIncompleteLastLine_IsDetectedAtStart_CountedAndReportedAsDegraded` |
+| key remembered after a failed write | `AFailureAfterTheWholeLineWasWritten_IsStillUnknown_AndARetryWritesItAgainInTheNextFile` |
+| failed write reported as FAILED/StorageUnavailable | `AWriteThatThrowsBeforeAnyByte_IsUnknown_NotFailed_BecauseTheWriterCannotKnow` |
+| dispose keeps the lock | `ACallWaitingForTheLock_WhenTheWriterIsDisposed_ThrowsObjectDisposed_WritesNothing_AndReleasesItsAdmission` |
+| failed write does not set degraded | `AWriteThatThrowsBeforeAnyByte_IsUnknown_NotFailed_BecauseTheWriterCannotKnow` |
+| files not created 0600 | `ADataFileIsCreatedWithMode0600_AndTheLockFileToo` |
+| dedup treats every key match as identical | `DifferentContentForTheSameKey_IsAConflict_NothingIsWritten_AndTheOriginalStaysTheOneInTheWindow` |
+| pre-cancelled token ignored | `APreCancelledToken_ReturnsAtOnce_WhileAWriteIsHeldOpen` |
+| cancellation after taking the lock ignored | `ATokenCancelledWhileTheCallWaits_IsFailedAsCancelled_AndNothingIsWritten` |
+| oversize > becomes >= | `ConcurrentProducers_EveryLineIsCompleteAndParseable_AndTheCountMatchesWhatWasAccepted` |
+| created directory not 0700 | `ADirectoryTheWriterCreates_GetsMode0700` |
+| duplicate retries not counted | `TheSameEventAgain_IsADuplicateRetry_AndNoSecondLineIsWritten` |
+| pre-lock disposed check removed | `AfterDispose_WriteAsyncThrowsObjectDisposedException_AndDisposeIsIdempotent` |
+| total bytes not tracked on append | `ConcurrentProducers_EveryLineIsCompleteAndParseable_AndTheCountMatchesWhatWasAccepted` |
+| failed write does not abandon the file | `APartialWrite_LeavesAnIncompleteLineAtTheEndOfAClosedFile_AndTheNextWriteStartsANewFile` |
+| window holds one key too many | `TheRecentKeyWindow_EndsDeduplication_SoADuplicateLineAppearsAfterIt` |
+| quota pass continues past a failed deletion | `TheQuotaPassStopsAtTheFirstFailedDeletion_SoANewerFileIsNeverDeletedWhileAnOlderOneRemains` |
+| a successful write returns COMMITTED | `OnceTheHeldWriteFinishes_TheWaitersAreWritten_AndASaturatedEventCanBeRetried` |
+| lock file shared | `ASecondWriterOnTheSameDirectory_FailsWithAnIOException_WhileTheFirstIsAlive` |
+| lock not released when construction fails | `AWriterThatFailsToStartAfterTakingTheLock_ReleasesIt` |
+| file name collisions not skipped | `ANewWriterInTheSameMillisecond_NeverReusesAFileName` |
+| files not matching the name pattern are the writer's | `FilesThatAreNotThisWritersAreNeverCountedOrDeleted` |
+| expired files not counted | `AFileOlderThanMaxFileAge_IsExpiredAtTheNextRotation_ByItsLastWriteTime` |
+| saturated writes not counted | `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched` |
+| IsDegraded never reported | `AWriteThatThrowsBeforeAnyByte_IsUnknown_NotFailed_BecauseTheWriterCannotKnow` |
+| newline not written | `ARefusedWrite_NeverTouchesTheLineBuffer_SoTheWriteInProgressIsWrittenIntact` |
+| StorageUnavailable not counted | `AFileThatCannotBeOpened_IsFailedAsStorageUnavailable_WithNothingWrittenAndNoFileLeftBehind` |
+| failed deletion does not set degraded | `AFailedDeletion_IsCounted_SetsDegraded_AndNeverFailsTheAppend` |
+| unlistable directory in retention propagates | `TheRetentionPassCannotListTheDirectory_IsCountedAndDegraded_ButTheAppendStillSucceeds` |
+| admission never released | `APreCancelledToken_ReturnsAtOnce_WhileAWriteIsHeldOpen` |
+| writer id prefix changed | `WriterId_IsGeneratedPerInstance_OrTakenFromTheOptions_AndValidatedLikeAnIdentifier` |
+| durability reported Durable | `WriterId_IsGeneratedPerInstance_OrTakenFromTheOptions_AndValidatedLikeAnIdentifier` |
+| saturated reported as Conflict | `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched` |
+| unreadable tail not reported as degraded | `ANewestFileThatCannotBeRead_IsReportedAsDegraded_WithoutBeingCountedAsATail` |
+| close failure not reported | `ACloseThatFailsAtRotation_IsReportedAsDegraded_ButTheAppendStillSucceeds` |
+| incomplete tail not counted | `AnIncompleteLastLine_IsDetectedAtStart_CountedAndReportedAsDegraded` |
+| empty newest file guard removed | `AnEmptyNewestFile_IsNotAnIncompleteTail` |
+| shared key comparer ignores the scope (equality and hash) | `TheSameEventIdInAnotherScope_IsAnotherEvent` |
+
+The table was produced twice: the first pass after the writer was built, and again after the review fixes (the oversize check moved inside the lock after the key lookup, the shared key comparer, the capped line buffer, the ASCII-only file-name pattern), when the mutations for those fixes were added. The second pass is what the table shows (57 edits, 55 killed by the named test or tests; the table lists the first failing test of each, and the filter also included the memory writer's tests).
+
+Edits that first survived and were killed by a test added for them: moving the "current file is never deleted" exclusion out of retention (a clock far ahead of the file system would have deleted the file just opened: `TheNewCurrentFile_IsNeverExpired_...`), and dropping the pre-lock cancellation check (the in-lock check gives the same receipt, so only a caller that does not wait for the lock tells them apart: `APreCancelledToken_ReturnsAtOnce_...`). Deleting the in-lock `ObjectDisposedException.ThrowIf` and moving the admission decrement out of its `finally` were both killed by `ACallWaitingForTheLock_WhenTheWriterIsDisposed_...`.
+
+Edits that survive, and why:
+
+- Ageing a file by its creation time instead of its last write. On Linux .NET reports a file's creation time as the earlier of its times (checked on tmpfs and ext4: setting the last write time also moved the creation time), so no test on this platform can tell the two apart. Accepted as an equivalent edit here. On Windows the two differ and the documented rule (last write) is the one the code uses.
+- Making the shared key comparer ignore the scope in its equality method only. The hash code still includes the scope, so two events with different scopes land in different buckets and are never compared: the edit is equivalent unless two scopes collide. Changing equality and hash together is killed (last table row).
+- The file-name format uses the clock's UTC time. Reading the clock's local time instead is killed, because the test clock reports a local zone of UTC+5:30. Reading `UtcDateTime.LocalDateTime` instead would use the machine's zone and survives on a machine whose zone is UTC (this one: GMT). The `\z` anchor of the file-name pattern, against `$`, cannot be tested: the directory listing filter `audit-*.jsonl` never returns a name that ends in a newline.
+- Comparing events rather than fingerprints in the dedup window cannot be mutation-checked, because it needs two events with the same FNV-1a fingerprint.
 
 After a mutation rebuild before reading a result: restoring a file leaves a stale mutated binary if the build is skipped (`--no-build` after a restored mutation ran the mutated assembly once during unit A).
 

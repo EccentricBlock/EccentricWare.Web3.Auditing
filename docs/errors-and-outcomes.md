@@ -71,6 +71,20 @@ Dropping the audit record because the event could not be built is an evidence ga
 
 `WriteAsync` does not throw for cancellation, duplicates, conflicts or size. It returns a receipt.
 
+### `JsonlAuditWriter`
+
+| Condition | Exception |
+| --- | --- |
+| `options` is `null` | `ArgumentNullException` |
+| `DirectoryPath` is `null` | `ArgumentNullException` (parameter `DirectoryPath`) |
+| `DirectoryPath` is empty or white space; `WriterId` is not a valid identifier | `ArgumentException` |
+| `MaxEventBytes` is below 128, `MaxFileBytes` is below `MaxEventBytes` plus one, `MaxTotalBytes` is below `MaxFileBytes`, `MaxFileAge` is not positive, `MaxWaitingWrites` is negative or `RecentKeyWindow` is not positive | `ArgumentOutOfRangeException` (parameter names the setting) |
+| Another writer owns the directory, or the directory or lock file cannot be created, or the directory cannot be listed | `IOException`, or `UnauthorizedAccessException` for a permission failure. The lock is released and nothing is written |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before a task is returned |
+| `WriteAsync` after `Dispose` | `ObjectDisposedException`, thrown before a task is returned |
+
+All option checks run before the directory is touched. `WriteAsync` does not throw for storage trouble: a file that cannot be opened is a FAILED receipt and a failure during the write is an UNKNOWN one ([below](#receipt-outcomes-from-the-jsonl-writer)).
+
 ### `AuditReceipt`
 
 The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). The message names only the two enum values. `IsBoundTo` and `IsCommittedFor` throw `ArgumentNullException` for a null argument.
@@ -96,7 +110,7 @@ This table is the single source for the coherence matrix, and `DocumentationTest
 | FAILED | `Conflict` | No | A different event owns this scope and event ID. Fix the caller. Retry with the original event object, or mint a new event ID for a genuinely new event. Never retry unchanged. |
 | FAILED | `EventTooLarge` | No | Reduce the event or raise the limit. Do not retry unchanged. |
 
-The memory writer never returns the next two reasons: it has no admission limit and no storage to lose. A writer with a bounded queue or real storage can.
+The memory writer never returns the next two reasons: it has no admission limit and no storage to lose. A writer with a bounded queue or real storage can, and the [JSONL writer](#receipt-outcomes-from-the-jsonl-writer) does.
 
 | Status | Reason | Stored by this append? | What the caller should do |
 | --- | --- | --- | --- |
@@ -104,6 +118,18 @@ The memory writer never returns the next two reasons: it has no admission limit 
 | FAILED | `StorageUnavailable` | No | The storage could not be used (a file or connection failed before anything was sent). Nothing was stored. Withhold if the route requires audit, raise a health signal and retry later. A failure after a write may have reached the storage is UNKNOWN, not this. |
 
 A durable writer may also return FAILED with reason `None`, and UNKNOWN after a timeout or a lost acknowledgement. Handle UNKNOWN as "may or may not be stored": do not assume either. Reconcile by scope and event ID on an authoritative store.
+
+## Receipt outcomes from the JSONL writer
+
+The [JSONL writer](jsonl-writer.md) returns every pair the memory writer does, with ACCEPTED meaning "the line was written and flushed to the operating system", and three more that the memory writer cannot reach. It never returns COMMITTED. The full table of when each occurs is in [the JSONL page](jsonl-writer.md#receipts); these are the three and what to do.
+
+| Status | Reason | When it occurs | What the caller should do |
+| --- | --- | --- | --- |
+| FAILED | `Saturated` | More writes are in progress than the writer plus `MaxWaitingWrites` waiting writes. The call returned at once, having built nothing and touched no file. | Retry later with backoff. Do not retry in a tight loop. Withhold the action if the route requires audit, and raise a health signal. Consider a larger `MaxWaitingWrites` only if the burst is short: a larger bound holds more blocked callers. |
+| FAILED | `StorageUnavailable` | The writer could not open the next file (missing or read-only directory, full disk at creation, a permission change) so **no byte of this append was written**. | The same event can be written again once the cause is fixed. Withhold the action if the route requires audit, and raise a health signal. |
+| UNKNOWN | (none) | A failure during or after the write call (the write itself, or the flush to the operating system). The line may be complete, partial or absent. The writer abandons the file, starts a new one at the next write and reports `IsDegraded`. | Do not assume either outcome. Reconcile by scope and event ID in the files, or write the same event again: the files may then hold it twice, and a reader collapses duplicates by key ([Reading the files](jsonl-writer.md#reading-the-files)). Withhold the action if the route requires audit. |
+
+A JSONL receipt never opens a durable gate: its writer reports `BestEffortPersistent`, so `IsCommittedFor` is false for every receipt it issues.
 
 Always check the binding as well as the status. In this sample `authoritativeWriterId` is the identity of the writer instance you hold (`MemoryAuditWriter.WriterId`, or a durable writer's configured identity), never a value read from the receipt. It checks the binding, then reads the status and reason together:
 
@@ -123,8 +149,8 @@ public static string Describe(AuditReceipt receipt, string authoritativeWriterId
 
     return (receipt.Status, receipt.Reason) switch
     {
-        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile writer (not durable)",
-        (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile writer",
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile or best-effort writer (not durable)",
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile or best-effort writer",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
         (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",

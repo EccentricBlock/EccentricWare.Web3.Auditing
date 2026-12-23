@@ -1,6 +1,6 @@
 # Encoded-size model and content fingerprint
 
-The memory writer enforces its byte limits on one number per event: the **canonical encoded size**. Each event also has a **content fingerprint** computed from the same bytes. This page defines both exactly, so a later JSONL writer or a durable writer in another package can reproduce them.
+The memory writer enforces its byte limits on one number per event: the **canonical encoded size**. Each event also has a **content fingerprint** computed from the same bytes. This page defines both exactly, so the JSONL writer, a durable writer in another package or a reader of the files can reproduce them.
 
 ## Canonical record
 
@@ -121,7 +121,7 @@ No built-in `System.Text.Json` encoder reproduces the model for non-ASCII values
 - `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` keeps characters in the basic multilingual plane raw but escapes a supplementary-plane character such as U+1D49C as two `\uXXXX` escapes (12 bytes against the model's 4).
 - A test confirms both behaviours.
 
-A future JSONL writer must therefore write the canonical form by hand or with a custom encoder, and must be tested against the model and this fingerprint, not assumed equal.
+A writer that stores the record must therefore write the canonical form by hand or with a custom encoder, and be tested against the model and this fingerprint, not assumed equal. The JSONL writer does this with the internal `AuditCanonicalEncoder`, and its tests compare every line with an independent encoder and parse it with `System.Text.Json`.
 
 ## Encoded size is not managed memory
 

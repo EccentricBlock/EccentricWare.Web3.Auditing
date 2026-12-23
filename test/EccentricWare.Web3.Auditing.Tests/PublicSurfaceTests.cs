@@ -17,6 +17,9 @@ public sealed class PublicSurfaceTests
         "AuditReceiptStatus",
         "AuditWriterDurability",
         "IAuditWriter",
+        "JsonlAuditWriter",
+        "JsonlAuditWriterOptions",
+        "JsonlAuditWriterStatistics",
         "MemoryAuditWriter",
         "MemoryAuditWriterOptions",
         "MemoryAuditWriterStatistics",
@@ -103,6 +106,70 @@ public sealed class PublicSurfaceTests
         Assert.IsFalse(typeof(IDisposable).IsAssignableFrom(typeof(MemoryAuditWriter)));
         Assert.IsFalse(typeof(IAsyncDisposable).IsAssignableFrom(typeof(MemoryAuditWriter)));
         Assert.IsTrue(typeof(MemoryAuditWriter).IsSealed);
+    }
+
+    [TestMethod]
+    public void JsonlAuditWriter_IsASealedDisposableAuditWriter_WithOnePublicConstructor_AndItsTestSeamsAreInternal()
+    {
+        Type writer = typeof(JsonlAuditWriter);
+
+        Assert.IsTrue(writer.IsSealed);
+        Assert.IsTrue(typeof(IAuditWriter).IsAssignableFrom(writer));
+        Assert.IsTrue(typeof(IDisposable).IsAssignableFrom(writer));
+        Assert.IsFalse(typeof(IAsyncDisposable).IsAssignableFrom(writer), "disposal is synchronous: the writer has no background work to await");
+        ConstructorInfo only = Assert.ContainsSingle(writer.GetConstructors());
+        Assert.AreEqual(typeof(JsonlAuditWriterOptions), Assert.ContainsSingle(only.GetParameters()).ParameterType, "the clock and the file seams are not public");
+        string[] publicMethods = [.. writer.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal)];
+        CollectionAssert.AreEqual(
+            new[] { "Dispose", "GetStatistics", "WriteAsync", "get_Durability", "get_WriterId" },
+            publicMethods,
+            "no public member beyond the interface, disposal, statistics and the two descriptive properties");
+    }
+
+    [TestMethod]
+    public void JsonlAuditWriterOptions_AreInitOnly_AndRequireADirectory()
+    {
+        Type options = typeof(JsonlAuditWriterOptions);
+        PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+        Assert.IsNotEmpty(properties);
+        foreach (PropertyInfo property in properties)
+        {
+            MethodInfo setter = property.SetMethod!;
+            Assert.IsTrue(setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)), $"{property.Name} must be init-only");
+        }
+
+        Assert.HasCount(1, options.GetProperty(nameof(JsonlAuditWriterOptions.DirectoryPath))!.GetCustomAttributes(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), inherit: false), "DirectoryPath is required");
+        Assert.IsTrue(options.IsSealed);
+    }
+
+    [TestMethod]
+    public void JsonlAuditWriterStatistics_IsAReadOnlySnapshot_WithNoPublicConstructor()
+    {
+        Type statistics = typeof(JsonlAuditWriterStatistics);
+
+        Assert.IsTrue(statistics.IsSealed);
+        Assert.IsEmpty(statistics.GetConstructors(), "only the writer creates a snapshot");
+        Assert.IsTrue(statistics.GetProperties().All(p => p.SetMethod is null), "every statistic is read-only");
+    }
+
+    [TestMethod]
+    public void JsonlAuditWriter_HasNoTimerThreadTaskOrQueueOfPendingWrites()
+    {
+        // jsonl-admission-before-work: a write is synchronous under one lock, so the writer holds no timer, thread, task or channel,
+        // and its only queue holds the recent keys (events), never pending writes.
+        FieldInfo[] fields = typeof(JsonlAuditWriter).GetFields(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public);
+
+        Assert.IsNotEmpty(fields);
+        foreach (FieldInfo field in fields)
+        {
+            Type type = field.FieldType;
+            Assert.IsFalse(typeof(Task).IsAssignableFrom(type) || typeof(Thread).IsAssignableFrom(type) || typeof(System.Threading.Timer).IsAssignableFrom(type) || typeof(TimerCallback).IsAssignableFrom(type), $"{field.Name}: {type}");
+            Assert.IsFalse(type.IsGenericType && type.GetGenericArguments().Any(a => typeof(Task).IsAssignableFrom(a) || a == typeof(TaskCompletionSource<AuditReceipt>)), $"{field.Name}: {type} would hold pending work");
+            Assert.IsFalse(type.Namespace == "System.Threading.Channels" || type.Name.StartsWith("BlockingCollection", StringComparison.Ordinal), $"{field.Name}: {type}");
+        }
+
+        Assert.HasCount(1, fields.Where(f => f.FieldType == typeof(Queue<Web3AuditEvent>)).ToArray(), "the one queue is the recent-key window");
     }
 
     [TestMethod]

@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing
 
-An immutable, validated audit event, a compact receipt, an `IAuditWriter` and one bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies. Version 0.1.0, not yet published.
+An immutable, validated audit event, a compact receipt, an `IAuditWriter`, a JSONL file writer and a bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies. Version 0.1.0, not yet published.
 
 - Package page and contract: [src/EccentricWare.Web3.Auditing/README.md](src/EccentricWare.Web3.Auditing/README.md)
 - Documentation index: [docs/README.md](docs/README.md)

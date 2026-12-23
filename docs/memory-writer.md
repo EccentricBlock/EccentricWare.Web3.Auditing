@@ -4,6 +4,8 @@
 
 It reports `Volatile` through `IAuditWriter.Durability` and its `WriterId` through `IAuditWriter.WriterId` (also public properties on the class), so a host can tell at start-up that it cannot satisfy a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)). It never returns COMMITTED or UNKNOWN, and its only failure reasons are `Cancelled`, `Conflict` and `EventTooLarge`: it has no admission limit and no storage, so it never returns `Saturated` or `StorageUnavailable`.
 
+For evidence that should survive the process, use the [JSONL writer](jsonl-writer.md) instead.
+
 ## Options and limits
 
 `MemoryAuditWriterOptions` has four settings. The writer reads, validates and copies them once when it is created. This table is the single source for the writer limits. A test compares every row with the constant in code.
@@ -95,4 +97,4 @@ All state changes happen under one lock, so concurrent producers and readers alw
 - It does not check `ParentEventId`. Only the form is validated: the parent need not exist or be retained.
 - It does not rate-limit, redact or encrypt. Validation happens when the event is built. See [Privacy and data handling](privacy-and-data-handling.md).
 
-Next: [Errors and outcomes](errors-and-outcomes.md), [Requiring durable evidence](durable-evidence.md).
+Next: [Errors and outcomes](errors-and-outcomes.md), [Requiring durable evidence](durable-evidence.md), [JSONL writer](jsonl-writer.md).

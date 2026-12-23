@@ -43,7 +43,35 @@ internal static class AuditWriterRegistry
             typeof(MemoryAuditWriter),
             AuditWriterDurability.Volatile,
             () => new WriterFixture(TestEvents.Writer(maxEventBytes: OutcomeBattery.RecommendedMaxEventBytes, maxEvents: 3, maxTotalBytes: 1800))),
+        new(
+            "jsonl",
+            typeof(JsonlAuditWriter),
+            AuditWriterDurability.BestEffortPersistent,
+            CreateJsonl),
     ];
+
+    // Small files and a small quota, so the battery also reaches rotation and quota deletion. The temporary directory is deleted
+    // when the fixture is disposed, and here if the writer cannot be created.
+    private static WriterFixture CreateJsonl()
+    {
+        TempDirectory directory = new();
+        try
+        {
+            JsonlAuditWriter writer = new(new JsonlAuditWriterOptions
+            {
+                DirectoryPath = directory.Path,
+                MaxEventBytes = OutcomeBattery.RecommendedMaxEventBytes,
+                MaxFileBytes = 1000,
+                MaxTotalBytes = 2000,
+            });
+            return new WriterFixture(writer, directory.Dispose);
+        }
+        catch
+        {
+            directory.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>Every concrete class in the shipping assembly that implements <see cref="IAuditWriter"/>, public or not.</summary>
     public static IReadOnlyList<Type> ShippedImplementers() =>

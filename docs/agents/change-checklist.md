@@ -56,7 +56,16 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 
 - [ ] Re-prove the invariants: never COMMITTED, bounds before eviction, binding, counters balance, eviction ends deduplication, and `only-durable-writers-commit` (a writer that does not report `Durable` never returns COMMITTED).
 - [ ] A new or changed receipt reason: the matrix in `AuditReceipt` (`IsCoherent` and the constructor XML docs), the hand-written lists in `AuditReceiptTests`, the table in [errors and outcomes](../errors-and-outcomes.md#which-reasons-each-status-allows) (**enforced by** `TheCoherenceMatrix_MatchesTheReceiptConstructor`), `PublicSurfaceTests` (the pinned values), `PublicAPI.Unshipped.txt`, the `Describe` sample and the docs that list reasons.
-- [ ] A new writer type: type-exact `WriterId` and `Durability` members, one entry in `AuditWriterRegistry` (`TestSupport/`), and the battery in `OutcomeBattery` extended if it reaches a new outcome. **Enforced by** `EveryConcreteWriterInTheAssembly_HasAnEntryInTheRegistry`.
+- [ ] A new writer type: type-exact `WriterId` and `Durability` members, one entry in `AuditWriterRegistry` (`TestSupport/`), and the battery in `OutcomeBattery` extended if it reaches a new outcome. **Enforced by** `EveryConcreteWriterInTheAssembly_HasAnEntryInTheRegistry`. A writer that owns files, connections or threads: the registry factory builds them fresh and the `WriterFixture` disposes them and removes any directory, even when a test fails.
+
+## If you change the JSONL writer
+
+- [ ] File format, names, the lock file, rotation, retention, dedup window, counters, or what a receipt means: the six `jsonl-*` invariants in [architecture and invariants](architecture-and-invariants.md) and the tests that hold each.
+- [ ] [The JSONL page](../jsonl-writer.md): its limits table, settings table, receipt table and statistics table are checked against the code (`TheLimitsTables_...`, `TheJsonlSettingsTable_...`, `TheJsonlReceiptTable_...`, `TheJsonlStatisticsTable_...`); prose is not. Update [errors and outcomes](../errors-and-outcomes.md), [troubleshooting](../troubleshooting.md), [privacy](../privacy-and-data-handling.md), [concepts](../concepts.md) and the package README where they restate it.
+- [ ] A change to the canonical record is a change to every file the writer has produced ([the model page](../encoded-size-model.md), schema version, [compatibility](../compatibility-and-versioning.md)).
+- [ ] Failure behaviour changes get a test through `FaultInjector` (before any byte, part way, after the line, flush, close, open, delete). Keep the internal seam minimal.
+- [ ] Rerun the file tests on the platforms you can, and say which you could not (Windows behaviour is documented, not tested).
+- [ ] No performance claim without a measurement ([testing and measurement](testing-and-measurement.md#measurement)): none has been made for this writer.
 - [ ] Update [concepts](../concepts.md) (the single source for receipt trust), [memory-writer](../memory-writer.md) (the single source for the retry rule), [durable-evidence](../durable-evidence.md), [implementing-a-writer](../implementing-a-writer.md) and [troubleshooting](../troubleshooting.md).
 - [ ] The no-key flow tests are the reference for how a host uses the contract. Keep them passing and truthful.
 
