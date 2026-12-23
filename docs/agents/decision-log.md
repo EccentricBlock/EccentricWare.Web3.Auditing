@@ -15,6 +15,7 @@ Only binding human decisions are listed here.
 | Test and benchmark packages reuse the RPC package's pins: MSTest 4.0.1, BenchmarkDotNet 0.15.8, PublicApiAnalyzers 5.0.0 (private asset). Nothing else new without approval. | Central `Directory.Packages.props`. The shipping package has no runtime package dependency. A newer analyser version needs a maintainer decision: it is **not** held back because it fails (version 5.3.0 was reported to restore, build and enforce RS0016 on SDK 10.0.116). |
 | No version, `VersionPrefix`, tag-derived version, package validation baseline or release action. | All unset. The first version and any release are human decisions. |
 | Git authority: work on a feature branch, with commits, pushes and a pull request allowed. No merge and no release. | The main thread alone does git work. Nothing here tags, publishes or merges. |
+| The package is licensed under the GNU General Public License, version 3. | `LICENSE` is the canonical GPL-3 text, byte-identical to the sibling packages'. The package declares it by file (`PackageLicenseFile`), with no SPDX expression, as the RPC package does. |
 | Two documentation sets in this increment: end-user documentation under `docs/` and agent documentation (`agent-start-here.md`, `docs/agents/`). | The user set under `docs/`, the agent set in `docs/agents/` and `agent-start-here.md`. |
 
 ## Decided during implementation (first increment)
@@ -38,7 +39,7 @@ Only binding human decisions are listed here.
 | `MemoryAuditWriterStatistics` is one immutable snapshot. | Lets tests and hosts check consistency from one read. | Awaiting confirmation |
 | The writer's queue starts at `min(MaxEvents, 256)` and grows by doubling. | A large limit costs nothing until used. | Awaiting confirmation |
 | Content hashes are referenced as a truncated digest, base32 or base64url with a prefix, or a scoped revision identifier; a full 64-digit hex digest is rejected. | Follows from the long-hex backstop. | Awaiting confirmation |
-| The package declares `Apache-2.0` and the repository URL is the Git remote. | From the `LICENSE` header and `origin`. See the licence item below. | Awaiting confirmation |
+| The repository URL is the Git remote, and the licence is declared by file, not by an SPDX expression. | From `origin`. The `LICENSE` file does not say "only" or "or later", so no expression is invented (the RPC package does the same). See the licence note below. | Awaiting confirmation (SPDX expression) |
 | `IsAotCompatible` is on for the shipping project; the SDK then adds the implicit build-time `Microsoft.NET.ILLink.Tasks` (not in the nuspec). | Mirrors the RPC package and turns on the trim and AOT analysers. | Awaiting confirmation |
 | There is no repository `nuget.config` and no package source mapping. Restore uses nuget.org through the user-level configuration plus the SDK's `library-packs` source. | The brief said not to add feeds. | Awaiting confirmation |
 
@@ -65,16 +66,16 @@ All awaiting confirmation unless noted.
 | D3 | New user pages: glossary and context, implementing a writer, troubleshooting, compatibility and versioning. Single sources for the limits (two tested tables), the retry rule, receipt trust and hash references. |
 | D4 | Agent entry document gains working rules and a definition of done. `docs/agents/architecture-and-invariants.md` holds the one invariant list, by name. |
 
-## Licence note (awaiting a human decision before any release)
+## Licence note
 
-This package declares `Apache-2.0`, taken from the header of the repository `LICENSE`. The licence files of the two sibling checkouts were read for this log: `deps/EccentricWare.Web3.RPC/LICENSE` and `deps/EccentricWare.Web3.DataTypes/LICENSE` are both the GNU General Public License, version 3 (29 June 2007) text. Neither file says "only" or "or later" (the RPC project file notes the same). That the packages in this family carry different licences, and what that means for a future package that references them, is for the maintainer to decide before release. No `Copyright` is set because the holder is unknown.
+The package is licensed under the GNU General Public License, version 3, by the maintainer's decision. `LICENSE` is the canonical GPL-3 text, byte-identical to `deps/EccentricWare.Web3.RPC/LICENSE` and `deps/EccentricWare.Web3.DataTypes/LICENSE`, so the three packages now carry the same licence. Neither those files nor this one says "only" or "or later". The RPC project file declares the licence by file with no SPDX expression for that reason, and this package does the same. Choosing an expression and the copyright holder is open decision 2. The first commit of this repository carried an Apache-2.0 `LICENSE`, and the package briefly declared that expression, until this decision replaced both.
 
 ## Open decisions for the human
 
-Each has a recommendation and its trade-off. Nothing here is decided.
+Each has a recommendation and its trade-off. Nothing here is decided, except where an item says otherwise.
 
 1. **Release version, tag and publication.** Recommendation: choose the first version when the maintainer is ready to publish, then set it in one place. Trade-off: until then no package validation baseline exists and consumers cannot depend on a published version.
-2. **Licence and copyright holder.** This package declares Apache-2.0 from the repository `LICENSE`; the sibling packages' LICENSE files are GPL-3 text. No `Copyright` is set. Recommendation: confirm the licence and holder before the first publish. Trade-off: a mixed-licence family constrains who can depend on what.
+2. **Copyright holder and SPDX expression.** The licence is decided (GPL-3). The `LICENSE` file does not say "only" or "or later", and no `Copyright` is set. Recommendation: choose `GPL-3.0-or-later` or `GPL-3.0-only` together with the holder, then declare the expression in the project file before the first publish. Trade-off: "only" keeps the grant narrow and can be widened later, while "or later" widens it for good.
 3. **ASCII-only identifiers, or admit combining marks (Mn, Mc) after a base letter.** Recommendation: keep ASCII plus NFC letters as now while consumers are host-minted. Trade-off: ASCII-only removes homograph and normalisation risk entirely but excludes non-Latin names; admitting marks lets Devanagari and Thai be written but widens the lookalike surface.
 4. **Fail closed or accept non-NFC under invariant globalization.** Recommendation: keep failing closed. Trade-off: a container image that sets invariant globalization cannot use non-ASCII identifiers at all; accepting would let non-NFC forms through unnoticed.
 5. **Keep the 40-hex backstop (full digests rejected) and markers off codes.** Recommendation: keep. Trade-off: raw 64-hex digests need a truncated or encoded form; the backstop stays a typo guard, not a control.

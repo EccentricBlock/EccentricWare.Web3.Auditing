@@ -16,8 +16,8 @@
     <Description>Immutable, validated audit events, compact receipts and a bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies.</Description>
     <PackageTags>ethereum;evm;web3;audit;evidence</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <!-- Taken from the Apache License 2.0 header of the repository LICENSE file. The maintainer has not yet confirmed it (see the decision log). -->
-    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <!-- No SPDX expression: the LICENSE file (GNU General Public License, version 3, as in the sibling packages) does not say GPL-3.0-only or GPL-3.0-or-later. Choosing one is a maintainer decision (see the decision log). -->
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <RepositoryUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</PackageProjectUrl>
@@ -47,6 +47,7 @@
   </Target>
 
   <ItemGroup>
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Update="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

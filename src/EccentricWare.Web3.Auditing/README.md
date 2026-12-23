@@ -103,3 +103,7 @@ A JSONL file writer, EF Core integration (a separate companion package), an `ILo
 ## More documentation
 
 The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/README.md) covers getting started, concepts, the event reference, the encoded-size model, the memory writer, privacy, errors, troubleshooting, durable evidence, implementing a writer, compatibility and measured performance.
+
+## Licence
+
+GNU General Public License, version 3. The licence text is the `LICENSE` file in this package.

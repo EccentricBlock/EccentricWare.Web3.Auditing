@@ -10,3 +10,7 @@ An immutable, validated audit event, a compact receipt, an `IAuditWriter` and on
 dotnet build EccentricWare.Web3.Auditing.slnx -c Release
 dotnet test EccentricWare.Web3.Auditing.slnx -c Release
 ```
+
+## Licence
+
+GNU General Public License, version 3. See [LICENSE](LICENSE).

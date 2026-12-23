@@ -46,6 +46,27 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
+    public void ThePackageLicence_IsGpl3_DeclaredByTheLicenceFileAndShippedInThePackage()
+    {
+        // The maintainer chose the GNU General Public License, version 3. The LICENSE file does not say "only" or "or later", so
+        // the package declares it by file and no SPDX expression is invented (the choice is an open decision in the decision log).
+        string licence = File.ReadAllText(Path.Combine(Root, "LICENSE"));
+        Assert.Contains("GNU GENERAL PUBLIC LICENSE", licence);
+        Assert.Contains("Version 3, 29 June 2007", licence);
+        Assert.DoesNotContain("Apache License", licence);
+
+        XDocument project = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
+        string?[] fileDeclarations = [.. project.Descendants().Where(e => e.Name.LocalName == "PackageLicenseFile").Select(e => e.Value)];
+        CollectionAssert.AreEqual(new string?[] { "LICENSE" }, fileDeclarations);
+        Assert.IsFalse(project.Descendants().Any(e => e.Name.LocalName == "PackageLicenseExpression"), "an SPDX expression must wait for the maintainer's choice between only and or-later");
+
+        bool packed = project.Descendants()
+            .Where(e => e.Name.LocalName == "None" && e.Attribute("Include")?.Value.Replace('\\', '/') == "../../LICENSE")
+            .Any(e => string.Equals(e.Attribute("Pack")?.Value, "true", StringComparison.OrdinalIgnoreCase) && e.Attribute("PackagePath")?.Value == "\\");
+        Assert.IsTrue(packed, "the LICENSE file must be packed so PackageLicenseFile resolves");
+    }
+
+    [TestMethod]
     public void NoBuildFile_ReferencesTheLocalDepsFolderOrAnotherRepository()
     {
         foreach (string file in BuildFiles())
