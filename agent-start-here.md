@@ -1,179 +1,176 @@
 # Agent start here
 
-Entry document for a coding agent with no prior context on this repository. Read it first, then follow the read order. Facts here were checked against the repository at its first increment. Recount anything you quote, such as test totals.
+Entry document for a coding agent with no prior context on this repository. Read it first, then follow the read order. Facts here were checked against the repository when this document was last updated. Recount anything you quote, such as test totals.
 
 ## What this is
 
 `EccentricWare.Web3.Auditing` is a .NET 10 library: the smallest shared audit contract that Chaindall and the Security library need. It contains:
 
-- `Web3AuditEvent`: one immutable, validated record covering verification, decision and linked outcome events;
-- `AuditReceipt` (statuses `COMMITTED`, `ACCEPTED`, `FAILED`, `UNKNOWN`), bound to writer, scope and event ID;
+- `Web3AuditEvent`: one immutable, validated record covering verification, decision and linked outcome events, with a cached canonical size and a content fingerprint;
+- `AuditReceipt` (COMMITTED, ACCEPTED, FAILED, UNKNOWN), built from the event it is for;
 - `IAuditWriter` with `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`;
-- `MemoryAuditWriter`, one bounded in-memory writer, with options and loss counters;
-- the canonical encoded-size model that its byte limits use.
+- `MemoryAuditWriter`, one bounded in-memory writer with options and loss counters;
+- the canonical encoded-size model its byte limits use.
 
-It has no runtime package dependencies. There is **no version yet**: `Version`, `VersionPrefix`, tags and `PackageValidationBaselineVersion` are all unset on purpose. Setting the first version is a human decision.
-
-Chaindall is the host application and Security is a separate package. Neither is in this repository.
+It has no runtime package dependencies. There is **no version yet**: `Version`, `VersionPrefix`, tags and `PackageValidationBaselineVersion` are unset on purpose, and a bare `dotnet pack` fails. Setting the first version is a human decision. Chaindall is the host application and Security is a separate package. Neither is in this repository. Terms are in [docs/glossary-and-context.md](docs/glossary-and-context.md).
 
 ## Scope and what is out of scope
 
-The design source is the "Chaindall | Verification and auditing v3" architecture decision review, a local-only file (see "Local inputs" below). This repository implements its **Shared audit contract** and the **memory destination** of "Bound retained memory before tuning the decoder", proved by the **Evidence and performance gates**. It reads the EF Core section for compatibility only.
+The design source is the "Chaindall | Verification and auditing v3" architecture decision review, a local-only file (see "Local inputs"). This repository implements its **Shared audit contract** and the **memory destination** of "Bound retained memory before tuning the decoder", proved by the **Evidence and performance gates**. It reads the EF Core section for compatibility only.
 
-Deliberately **not** here. Each is later v3 work ("Delivery order and compatibility", the component table in "What to build"):
+Deliberately **not** here. Each is later v3 work ("Delivery order and compatibility", and the component table in "What to build"):
 
 | Out of scope | Where it belongs |
 | --- | --- |
 | EF Core mapping, staging and independent writer | `EccentricWare.Web3.Auditing.EntityFrameworkCore`, a separate package (v3, "EF Core integration") |
-| JSONL file writer | Later destination in this package ("Memory and JSONL" in the shared audit contract) |
+| JSONL file writer | A later destination in this package (v3, "Memory and JSONL" in the shared audit contract) |
 | `ILogger` adapter | Later destination or host |
 | Integrity checkpoints, signing | Later, needs independent retention |
-| Security engine, projection from Security | `EccentricWare.Web3.Security` |
+| Security engine and its projection | `EccentricWare.Web3.Security` |
 | RPC rewrite, RPC event-sink adapter | The RPC package stays unchanged; the host adapts its sink |
 | Live traffic, submission, host integration | Chaindall, shadow mode first |
 
-Do not add any of these here without the maintainer's instruction, and do not add a dependency on DataTypes, RPC or EF Core.
+Do not add any of these without the maintainer's instruction. Do not add a dependency on DataTypes, RPC or EF Core.
 
 ## Read order
 
-1. [AGENTS.md](AGENTS.md): the binding rules for every task in this repository. This document distils it. It wins on any conflict. (It is the maintainer's file: do not edit it unless the maintainer says so.)
+1. [AGENTS.md](AGENTS.md): the binding rules for every task here. This document distils it and it wins on any conflict. It is the maintainer's file: do not edit it unless the maintainer says so.
 2. This file.
-3. [docs/agents/architecture-and-invariants.md](docs/agents/architecture-and-invariants.md): the design, the invariants and why each exists.
+3. [docs/agents/architecture-and-invariants.md](docs/agents/architecture-and-invariants.md): the design and the one list of invariants. Refer to invariants by their names.
 4. [docs/agents/change-checklist.md](docs/agents/change-checklist.md): how to change behaviour safely and which documents to update.
 5. [docs/agents/testing-and-measurement.md](docs/agents/testing-and-measurement.md): tests, mutation checks, measurement.
-6. [docs/agents/decision-log.md](docs/agents/decision-log.md): decisions taken and open follow-ups.
-7. [docs/README.md](docs/README.md): the user documentation index. The user pages are authoritative for consumer behaviour. This file and the agent pages link to them and do not repeat them.
+6. [docs/agents/decision-log.md](docs/agents/decision-log.md): decisions taken and what is open.
+7. [docs/README.md](docs/README.md): the user documentation index. The user pages own consumer behaviour. Link to them and do not repeat them.
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
-| `src/EccentricWare.Web3.Auditing` | The library, the only packed project. `README.md` there is the package page and consumer contract. `PublicAPI.Unshipped.txt` is the public API snapshot. |
-| `test/EccentricWare.Web3.Auditing.Tests` | MSTest suite. Folders: `Events/` (event validation, immutability, size model), `Writer/` (memory writer, receipts, concurrency), `Flows/` (synthetic no-key flow), `Documentation/` (doc samples, doc checks), `TestSupport/` (helpers, the independent reference encoder). |
-| `bench/EccentricWare.Web3.Auditing.Benchmarks` | BenchmarkDotNet suite and the sustained-eviction scenario (`-- retained`). |
-| `docs/` | User documentation (tracked). `docs/agents/` is agent documentation. `docs/specs/` is local-only and git-ignored. |
+| `src/EccentricWare.Web3.Auditing` | The library, the only packed project. `README.md` there is the package page. `PublicAPI.Unshipped.txt` is the public API snapshot. |
+| `test/EccentricWare.Web3.Auditing.Tests` | MSTest suite. `Events/`, `Writer/`, `Flows/` (synthetic no-key flow), `Documentation/` (samples and doc checks), `TestSupport/` (helpers, the independent reference encoder). Also `PublicSurfaceTests.cs` and `BuildInputTests.cs`. |
+| `bench/EccentricWare.Web3.Auditing.Benchmarks` | BenchmarkDotNet suite and the `retained` and `contended` scenarios. |
+| `docs/` | User documentation (tracked). `docs/agents/` is agent documentation. `docs/performance-data/` holds raw measurement output. `docs/specs/` is local-only and git-ignored. |
 | `deps/` | Local, git-ignored checkouts of sibling packages, for reading only. Never referenced by a project. |
-| `scratchpad/` | Git-ignored scratch area. |
-| Root files | `EccentricWare.Web3.Auditing.slnx`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`, `.editorconfig`, `AGENTS.md`, `README.md`, this file. |
+| `scratchpad/`, `artifacts/`, `BenchmarkDotNet.Artifacts/` | Git-ignored scratch and output areas. |
+| Root files | `EccentricWare.Web3.Auditing.slnx`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`, `.editorconfig`, `.gitattributes`, `AGENTS.md`, `README.md`, this file. |
 
-Library files (`src/EccentricWare.Web3.Auditing`):
-
-| File | Role |
-| --- | --- |
-| `Web3AuditEvent.cs` | The event: constructor validation, kind rules, equality. |
-| `AuditFieldRules.cs` | Internal allowlist for identifiers and codes, including the sensitive-looking checks. |
-| `AuditEncodedSize.cs` | Internal canonical encoded-size calculation. |
-| `AuditReceipt.cs`, `AuditReceiptStatus.cs`, `AuditReceiptReason.cs` | Receipt and its enums. |
-| `IAuditWriter.cs` | The writer contract. |
-| `MemoryAuditWriter.cs`, `MemoryAuditWriterOptions.cs`, `MemoryAuditWriterStatistics.cs` | The memory writer. |
-| `Web3AuditEventKind.cs`, `AuditDisposition.cs`, `AuditComparison.cs`, `AuditObservedOutcome.cs`, `AuditExpectationLink.cs` | Event vocabulary. |
+Library files (`src/EccentricWare.Web3.Auditing`): `Web3AuditEvent.cs` (constructor, kind rules, equality, cached size and fingerprint), `AuditFieldRules.cs` (the allowlist and the backstop), `AuditEncodedSize.cs` (the one-pass size and fingerprint), `AuditReceipt.cs` with its two enums, `IAuditWriter.cs`, `MemoryAuditWriter.cs` with options and statistics, and the five vocabulary enums.
 
 ## Commands
 
-Run from the repository root. SDK: `global.json` asks for 10.0.100 with `rollForward: latestFeature`; the work was verified on 10.0.116. Restore uses nuget.org through the user-level NuGet configuration, plus the SDK's own implicit `library-packs` source. There is no repository `nuget.config`, no package source mapping and no local feed of ours (adding source mapping is a follow-up for the maintainer, see the decision log).
+Run from the repository root. `global.json` asks for SDK 10.0.100 with `rollForward: latestFeature`; the work was verified on 10.0.116. Restore uses nuget.org through the user-level NuGet configuration plus the SDK's implicit `library-packs` source. There is no repository `nuget.config`, no package source mapping and no feed of ours.
 
 | Task | Command |
 | --- | --- |
 | Restore | `dotnet restore EccentricWare.Web3.Auditing.slnx` |
-| Build (warnings are errors) | `dotnet build EccentricWare.Web3.Auditing.slnx -c Release` |
+| Build (warnings are errors) | `dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental` |
 | Test | `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` |
+| One test or a set | `dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Name"` (a class, a method or a namespace fragment; combine with `\|`) |
 | Append and allocation benchmarks | `dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*' --artifacts artifacts/bdn` |
 | Sustained eviction scenario | `dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- retained` |
+| Contention scenario | `dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- contended 3` |
 | Resolved dependencies | `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` (expect the private analyser and the implicit `Microsoft.NET.ILLink.Tasks` for the shipping project) |
-| Confirm `deps/` is not a build input | `dotnet msbuild src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj -getItem:Compile` (and for the other two projects), and check nothing resolves under `deps/` |
-| Inspect package contents | `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp dir outside the repository>`, unzip the `.nupkg` to look, then delete the temp directory. This is for inspection only: the package gets a default version, it is not a release artefact and it must never be pushed. |
+| Confirm `deps/` is not a build input | `dotnet msbuild <project> -getItem:Compile` for each project; nothing resolves under `deps/` |
+| Inspect package contents | `dotnet pack src/EccentricWare.Web3.Auditing -c Release -p:AllowDefaultPackVersion=true -o <temp directory outside the repository>`, unzip to look, delete it. A bare `dotnet pack` fails on purpose (a version is passed as `-p:Version=...`). The artefact gets the SDK default version, is **not** a release artefact and must never be pushed. |
 
-Set `MSBUILDDISABLENODEREUSE=1` for builds beside other work. Check the build error count before trusting a test count. Do not build or test while a benchmark runs; it disturbs the measurement.
+Set `MSBUILDDISABLENODEREUSE=1` for builds beside other work. Check the build error count before trusting a test count. Do not build or test while a benchmark runs.
 
-## Invariants that must never break
+## Working rules
 
-Each has tests. The reasons are in [architecture-and-invariants](docs/agents/architecture-and-invariants.md).
+Distilled from [AGENTS.md](AGENTS.md); read it for the full text.
 
-1. **`MemoryAuditWriter` returns `ACCEPTED` or `FAILED`, never `COMMITTED` and never `UNKNOWN`.** Memory is volatile.
-2. **Bounds are enforced before any eviction, and an oversized event never evicts anything.** The count and byte limits hold at every instant, under concurrency.
-3. **No borrowed memory is retained.** No `Span`, `Memory`, `ReadOnlySequence` or caller array reaches an event, a receipt or a writer.
-4. **A client RPC ID is never the audit key.** The key is scope plus the host-minted event ID. The event has no client RPC ID field.
-5. **No runtime package dependencies.** Only the .NET base class library.
-6. **Everything validated before retention, with an allowlist.** No payload bags, free text, URLs, secrets, signatures, raw requests or exception text. Rejection messages never echo the value.
-7. **Unknown codes are never dropped silently.** Invalid lists are rejected whole.
-8. **Receipts bind to writer, scope and event ID.** The memory writer's receipts never satisfy a durable-evidence gate. The public receipt constructor rejects incoherent status and reason pairs. Anyone can create a receipt, so hosts take receipts only from the writer they hold.
-9. **Eviction is counted, and it ends local deduplication.** The counters balance: accepted minus evicted equals retained, for events and for bytes.
-10. **`deps/` is local only.** No project, props or script references it. It stays out of builds, tests and package contents.
-11. **No version and no release actions.** Do not set a version, create a tag, publish, push a package or add a workflow that does.
-12. **A dependency change goes to the dependency's own repository.** See "Git and release rules".
+- Language: British English, no emojis. No AI attribution, signatures or generated-by text in files, commits or pull requests.
+- Tests first. A defect starts with a regression test that you run on the unfixed code and see fail for the stated reason. Every code change adds coverage of normal behaviour, boundaries, invalid and adversarial input and failure paths.
+- Evidence over assertion: never claim a check you did not run, and state failures, skipped checks and limits.
+- Shortcuts are marked `shortcut: <the limit>, <when to upgrade>` and reported.
+- Git: only the main thread manages branches, staging, commits and pushes. Use the current branch (if it is the default or a protected branch, create a feature branch first), preserve unrelated work, never rewrite history or force-push.
+- Review: obtain an independent read-only review before commit, and resolve material findings or get explicit acceptance. At most three concurrent sub-agents.
+- Discovery: use `codebase-memory-mcp` first when it is available, otherwise filesystem search. Verify consequential findings against current source. Use the `stop-slop` skill for reasoning and output where it is available.
+- Documentation is updated with each change, with one owner per source (see the map below). Create documentation only to fill a gap.
+- No version or release action, ever, without the human. Dependency changes go to the dependency's own repository.
+- Clean up temporary resources you create (builds, scratch, benchmark output) and never remove shared or pre-existing ones.
+
+## Definition of done
+
+Build with 0 warnings; tests green (the whole suite, including `DocumentationTests` and `BuildInputTests`); `PublicAPI.Unshipped.txt` in step; documentation and the [decision log](docs/agents/decision-log.md) updated; independent review done and findings resolved or accepted; the version and any release stay a human gate.
+
+## Invariants
+
+The invariants that must never break are listed once, with reasons and what holds each, in [docs/agents/architecture-and-invariants.md](docs/agents/architecture-and-invariants.md). Their names: `memory-writer-never-claims-committed`, `bounds-before-eviction`, `no-borrowed-memory`, `client-rpc-id-never-the-key`, `no-runtime-dependencies`, `allowlist-before-retention`, `unknown-codes-never-dropped`, `receipts-bind-to-the-exact-event`, `eviction-counted-and-ends-dedup`, `cancellation-is-a-receipt`, `size-and-fingerprint-are-one-cached-pass`, `deps-is-not-a-build-input` and `no-release-inputs`. Most are held by automated tests. Where a hold is a check or a review, that page says so.
 
 ## Changing behaviour safely
 
 The full checklist is [docs/agents/change-checklist.md](docs/agents/change-checklist.md). In short:
 
-- Write or update the failing test first. Tests must fail when the behaviour breaks. Prove that with a mutation (see [testing and measurement](docs/agents/testing-and-measurement.md)).
-- Public API: the Roslyn analyser fails the build until `PublicAPI.Unshipped.txt` lists every new, changed or removed member (a removal is a `*REMOVED*` line). Do not touch `PublicAPI.Shipped.txt`: it is only edited when preparing a release, which is a human step.
+- **Public API.** The Roslyn analyser fails the build until `PublicAPI.Unshipped.txt` lists every public member. Copy the line the RS0016 diagnostic prints for a new member, and delete the stale line the RS0017 diagnostic names when a signature changes (`dotnet format analyzers` applies nothing). Before the first release a change or removal just edits or deletes the line; after a release use `*REMOVED*` for the old signature. Never touch `PublicAPI.Shipped.txt`: it is edited only when preparing a release.
+- **A constructor change** affects every caller and compiled consumers. Parameter order and defaults are public API. The constructor block in [event-reference](docs/event-reference.md) is compared with the reflected constructor by a test.
 - XML documentation is mandatory on every public member (CS1591 is an error).
-- **The encoded-size model is a contract.** Changing a field, a key, a name, the order or an encoding changes event sizes, retained totals and any JSONL file a later writer produces. Update `AuditEncodedSize`, the independent encoder in `test/.../TestSupport/ReferenceEncoder.cs`, [the model page](docs/encoded-size-model.md), the worked examples and the schema version together.
-- Changing a limit or an allowlist rule changes what is accepted: update the event reference, the privacy page, the package README and the tests.
+- **The canonical record is a contract.** A field, key, name, order or encoding change alters sizes, fingerprints, retained totals and any file a JSONL writer produces. Change `AuditEncodedSize`, `ReferenceEncoder`, the model page and the schema version together.
 - Keep the memory writer simple: one lock, no background queue, no `Task.Run`, no LINQ on the append path, no pooling. A change needs a measured bottleneck first.
 
 ## Documentation map
 
 | If you change | Update |
 | --- | --- |
-| Event fields, limits, kind rules, allowlist | [event-reference](docs/event-reference.md), [privacy](docs/privacy-and-data-handling.md), [errors](docs/errors-and-outcomes.md), the package README, `DocSamples.cs` if a sample changes |
-| Encoded-size model | [encoded-size-model](docs/encoded-size-model.md), the worked examples and the numbers they quote, the package README (smallest and largest size), the reference encoder |
-| Writer behaviour, options, counters | [memory-writer](docs/memory-writer.md), [concepts](docs/concepts.md), [errors](docs/errors-and-outcomes.md), the package README |
-| Receipt semantics | [concepts](docs/concepts.md), [durable-evidence](docs/durable-evidence.md), the package README |
-| Measured cost | [performance](docs/performance.md) (rerun both measurements; record environment and limits) |
-| Out-of-scope or planned features | [deferred-and-compatibility](docs/deferred-and-compatibility.md), the package README |
+| Event fields, limits, kind rules, allowlist | [event-reference](docs/event-reference.md) (limits table, constructor block), [privacy](docs/privacy-and-data-handling.md), [errors](docs/errors-and-outcomes.md), [troubleshooting](docs/troubleshooting.md), the package README, `DocSamples.cs` |
+| Canonical record, size, fingerprint | [encoded-size-model](docs/encoded-size-model.md) (including the `json-size` blocks), the reference encoder, the pinned test figures |
+| Writer behaviour, options, counters | [memory-writer](docs/memory-writer.md) (limits table, retry rule), [concepts](docs/concepts.md), [errors](docs/errors-and-outcomes.md), the package README |
+| Receipt semantics | [concepts](docs/concepts.md), [durable-evidence](docs/durable-evidence.md), [implementing-a-writer](docs/implementing-a-writer.md) |
+| Measured cost | [performance](docs/performance.md) and `docs/performance-data/`: rerun all three measurements |
+| Out-of-scope features | [deferred features](docs/deferred-and-compatibility.md), [compatibility](docs/compatibility-and-versioning.md) |
 | A decision, or a new open question | [decision-log](docs/agents/decision-log.md) |
 | Build, layout, commands | this file, [testing-and-measurement](docs/agents/testing-and-measurement.md) |
 
-Every C# block in a tracked document is copied from a region in `test/.../Documentation/DocSamples.cs` (first line `// sample: <name>`). `DocumentationTests` fails when a block drifts, when a relative link does not resolve, or when a document contains an absolute home path. Edit the sample first, then the documents.
+`DocumentationTests` checks exactly what [docs/README.md](docs/README.md) lists. Edit the sample first, then the documents.
 
 ## Git and release rules
 
-- Follow [AGENTS.md](AGENTS.md). Only the main thread manages branches, staging, commits and pushes; a sub-agent never does. Work on the current feature branch. Preserve unrelated work. Never rewrite history or force-push.
-- **The release is a human gate.** Do not tag, create a release, publish, push a package or merge into a release-triggering branch. There is no CI or release workflow in this repository yet. If one is added, it must not trigger on tags or publish, and a human decides about any release trigger.
-- **The version is unset, and so are its inputs.** Never invent a temporary version. A `dotnet pack` for inspection uses the SDK default version, produces an artefact that is not a release, and is deleted afterwards. The package licence expression (`Apache-2.0`) and repository URL in the project file come from the repository's `LICENSE` and Git remote. The maintainer should confirm them before a release.
-- **Test and benchmark packages** reuse the sibling RPC package's pins, centrally in `Directory.Packages.props`: MSTest 4.0.1, BenchmarkDotNet 0.15.8 and (private asset, shipping project only) `Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.0.0. Keep the analyser at 5.0.0: 5.3 and later need a newer compiler than SDK 10.0.1xx. Any new package needs the maintainer's approval first.
-- **A fix needed in `deps/`** (RPC or DataTypes) is a separate change in that package's own repository, in its own worktree from its `origin/main`, following its `AGENTS.md`, with its own regression test and review. Never edit `deps/` from here and never mix histories. This repository consumes other packages only through `PackageReference` from the approved NuGet repository (nuget.org), and none is needed today.
+- **The release is a human gate.** Do not tag, create a release, publish, push a package or merge into a release-triggering branch. There is no CI or release workflow. If one is added, it must not trigger on tags or publish. `AnyWorkflow_DoesNotTriggerOnTagsOrPublish` reads only files under `.github/workflows` and fails if one contains the text `tags:`, `nuget push` or `release`. It does not understand workflow syntax and does not look anywhere else, so a review of any new workflow is still needed.
+- **The version is unset, and so are its inputs.** Never invent a temporary version. The licence expression (`Apache-2.0`) and the repository URL come from `LICENSE` and the Git remote. The maintainer must confirm them before a release (see the licence note in the decision log).
+- **Packages.** Test and benchmark packages reuse the sibling RPC package's pins, centrally in `Directory.Packages.props`: MSTest 4.0.1, BenchmarkDotNet 0.15.8 and, private to the shipping project, `Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.0.0. The analyser stays at 5.0.0 because the maintainer approved reusing the RPC pin. A newer version needs a maintainer decision. Any new package needs approval first.
+- **A fix needed in `deps/`** (RPC or DataTypes) is a separate change in that package's own repository, in its own worktree from its `origin/main`, following its `AGENTS.md`, with its own regression test and review. Never edit `deps/` from here and never mix histories. This repository consumes other packages only through `PackageReference` from the approved NuGet repository, and none is needed today.
 
 ## Local inputs
 
 Two kinds of local material are git-ignored and are **not** in a clone.
 
-**`docs/specs/`** holds two files supplied by the maintainer, one copy of each:
+**`docs/specs/`** holds two files that the maintainer keeps and supplied locally:
 
 - `Chaindall-Verification-Architecture-v3.md`, the design ("v3");
 - `Chaindall-Auditing-Implementation-Prompt.md`, the task specification for the first increment.
 
-If you need them, ask the maintainer. This file is written to be sufficient without them. What you need from them:
+You cannot fetch them. The summary below is sufficient for the work in this repository. If a decision needs the original text, stop and ask the human a focused question. What you need from them:
 
 - v3 section names: "What to build", "What v2 missed", "The request path", "Bound retained memory before tuning the decoder", "Semantics that must survive optimisation", "Shared audit contract", "EF Core integration", "Evidence and performance gates", "Delivery order and compatibility".
 - Trial limits (not measured requirements, per process): 4 KiB per encoded event, 256 events, 1 MiB total encoded payload in the memory destination. Evict oldest under both limits and expose counts. Reject an invalid required event. Encoded bytes do not predict managed heap size or RSS.
 - Event identity: schema version, trusted scope, producer, event ID, operation ID, item ordinal, attempt ID, kind, observation time, parent reference. Decision inputs by immutable revision or scoped reference. Finding and gap codes, disposition, independently observed outcome. Never a client RPC ID as the key.
-- Write count: one append for a standalone verification or a withheld decision. A planned dispatch is a committed decision, then a linked outcome. Never merge decision and outcome across a side effect.
-- Receipts: bound to writer, scope and event ID. `COMMITTED` only for the exact immutable event from the authoritative writer. `ACCEPTED` is volatile or best effort. `FAILED` is known failure before commit. `UNKNOWN` is ambiguous. A content conflict on a reused key is an error. A mirror's receipt, or one for another item or attempt, cannot satisfy a check.
+- Write count: one append for a standalone verification or a withheld decision. A planned dispatch is a committed decision with distinct workflow and concrete request references, then a linked outcome. Never merge decision and outcome across a side effect.
+- Receipts: bound to writer, scope and event ID. COMMITTED only for the exact immutable event from the authoritative writer. ACCEPTED is volatile or best effort. FAILED is a known failure before commit. UNKNOWN is ambiguous. A content conflict on a reused key is an error. A mirror's receipt, or one for another item or attempt, cannot satisfy a check.
+- Omission: optional detail may be omitted only with an explicit omission flag. This package rejects instead (see the decision log).
+- Check states: TRIGGERED, CLEAR, UNKNOWN, NOT_APPLICABLE. This package records findings and gaps only (see the decision log).
 - Routes: required pre-action evidence initially qualifies only independently committed EF persistence. A denied or incomplete decision stays withheld even if audit fails.
 - Data handling: allowlist stable fields. No credentials, secrets, raw signed bytes, signatures, unrestricted bodies, URLs, untrusted error text or arbitrary dictionaries.
 - Performance: measure the writer separately from event construction. Keep the simple implementation unless a change measurably improves a bottleneck. No speculative pooling, custom allocator, background pipeline or per-request enrichment.
-- Task baseline: `Task`, not `ValueTask`, until profiling shows a significant allocation saving.
+- `Task` is the baseline, not `ValueTask`, until profiling shows a significant allocation saving.
 
-**`deps/`** holds read-only checkouts of the sibling repositories, both under the same GitHub organisation (`EccentricBlock`): `EccentricWare.Web3.RPC` (read at `ae69f18`, `v0.1.0-4`) and `EccentricWare.Web3.DataTypes` (read at `0674af4`, `v2.1.0`). Clone them beside this repository if you need them. They were used only for conventions: layout, central package management, the public API analyser, the event-sink and buffer-ownership guides, house style. This package relies on **no** public interface from either.
+**`deps/`** holds **separate** checkouts of two sibling repositories, git-ignored and read-only for this work: `EccentricWare.Web3.RPC` (read at revision `ae69f18`, `v0.1.0-4`; <https://github.com/EccentricBlock/EccentricWare.Web3.RPC>) and `EccentricWare.Web3.DataTypes` (read at `0674af4`, `v2.1.0`; <https://github.com/EccentricBlock/EccentricWare.Web3.DataTypes>). Clone them into `deps/` if you need them. They were used only for conventions (layout, central package management, the analyser pin, the event-sink and buffer-ownership guides, house style). This package relies on no public interface from either. If `deps/` is absent, nothing breaks: the package builds and tests without it.
 
-## Known limitations and open follow-ups
+## Known limitations
 
 The authoritative list, with owners, is in [decision-log](docs/agents/decision-log.md). Headlines:
 
 - The memory writer is volatile and loses evidence on eviction, by design and with counters. Durable writers are not built.
-- Identifier checks reject some harmless values and cannot spot every secret (see [privacy](docs/privacy-and-data-handling.md)).
-- Performance was measured on one busy virtual machine, single-threaded. No contention, latency percentile or GC pause figures exist ([performance](docs/performance.md)).
-- No CI, no package validation baseline and no native AOT publish test exist yet.
-- The package README links to `docs/` by relative path, which resolves on GitHub and not on nuget.org. Decide before a release.
+- The sensitive-input checks are a typo guard, not a security control.
+- Throughput does not scale with threads (one lock), and measurements come from one busy virtual machine ([performance](docs/performance.md)).
+- There is no CI, no package validation baseline and no automated AOT publish test.
+- The package README uses absolute GitHub links that must be pinned to a tag at release.
 
 ## Pitfalls
 
 - `docs/` is tracked and public. Never put secrets, private hostnames, absolute home paths or private repository names in it or in this file.
-- `docs/specs/`, `deps/` and `scratchpad/` are git-ignored. Do not link to them from a tracked document (the link check would fail) and do not force-add them.
-- Hex-looking test filler is rejected by the allowlist. A run of 40 or more `a` to `f` digits is treated as a key, so use `z` or another non-hex letter when you build long test strings.
-- Identifier limits count UTF-8 bytes. A string of 64 characters can be 256 bytes. Test with two-, three- and four-byte characters.
+- `docs/specs/`, `deps/`, `scratchpad/` and `artifacts/` are git-ignored. Do not link to them from a tracked document (the link check fails) and do not force-add them.
+- Long hex-looking test filler is rejected by the allowlist, and a single separator does not break the run. Use `z` or another non-hex letter.
+- Identifier limits count UTF-8 bytes. A 64-character string can be 256 bytes. Test with two-, three- and four-byte characters.
+- Under invariant globalization mode non-ASCII identifiers are rejected (NFC cannot be checked). Run tests in the normal mode.
 - Some editors turn a single-backslash `\uXXXX` in test sources into the literal character. Check the bytes of surrogate and control-character tests.
-- Concurrency tests assert bounds under contention. They must not be parallelised with other tests (`DoNotParallelize` is set for the assembly).
+- Concurrency tests assert bounds under contention. Do not parallelise them with other tests (`DoNotParallelize` is set for the assembly).

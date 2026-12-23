@@ -1,97 +1,105 @@
 # Architecture and invariants
 
-The design in one page, and the rules that must never break, each with its reason and the tests that hold it. User-facing behaviour is in [docs/README.md](../README.md). This page is about why the code is shaped as it is. Entry point: [agent-start-here.md](../../agent-start-here.md).
+The design in one page, and the one list of rules that must never break, each with its reason and what holds it. The entry document ([agent-start-here.md](../../agent-start-here.md)) refers to these invariants by name. User-facing behaviour is in [docs/README.md](../README.md).
 
 ## Shape
 
 ```mermaid
 flowchart LR
     H[Host: trusted scope, minted event ID] --> C[Web3AuditEvent constructor]
-    C -- validates: allowlist, limits, kind rules --> E[Immutable event]
+    C -- copies lists, then validates: allowlist, NFC, limits, kind rules --> E[Immutable event, size and fingerprint cached on first use]
     E --> W[IAuditWriter.WriteAsync]
     W --> M[MemoryAuditWriter]
-    M -- ACCEPTED or FAILED --> R[AuditReceipt bound to writer, scope, event ID]
-    R --> G[Host gate: requires COMMITTED from the authoritative writer?]
+    M -- ACCEPTED or FAILED --> R[AuditReceipt: writer ID plus the event's identity and fingerprint]
+    R --> G[Host gate: receipt.IsCommittedFor authoritative writer ID and event]
 ```
 
-- **Event.** A sealed class with get-only properties. All validation lives in the constructor and in `AuditFieldRules`. There is no way to build an invalid event, so a writer never validates content.
-- **Writer.** `IAuditWriter` has one method. `MemoryAuditWriter` is one lock, one `Queue<RetainedEntry>` (event plus cached encoded size) for order and one `HashSet<Web3AuditEvent>` with a comparer on scope and event ID for the key. Nothing else.
-- **Receipt.** A sealed class: status, reason, writer ID, scope, event ID. Its public constructor exists so other writers (durable ones, later) can issue receipts. The memory writer uses an internal path that skips re-validating strings a validated event already holds.
-- **Size.** `AuditEncodedSize` adds up the canonical encoded size in one pass. The writer calls it once per write, outside the lock, and stores the result with the event so eviction never re-measures.
+- **Event.** A sealed class with get-only properties. All validation lives in the constructor and in `AuditFieldRules`. There is no way to build an invalid event, so a writer never validates content. The code lists are copied first and the private copy is validated and exposed.
+- **Size and fingerprint.** `AuditEncodedSize.Measure` walks the canonical record once, counting bytes and folding them into FNV-1a 64 as it goes, with no allocation. The event caches both lazily (a benign race of identical values).
+- **Writer.** `IAuditWriter` has one method. `MemoryAuditWriter` is one `Lock`, one `Queue<RetainedEntry>` (event plus cached size) for order and one `HashSet<Web3AuditEvent>` with a comparer on scope and event ID for the key. Nothing else.
+- **Receipt.** A sealed class: status, reason, writer ID and a copy of the event's scope, event ID, kind, operation ID, item ordinal, attempt ID and fingerprint. The public constructor takes the event and validates; the memory writer uses an internal path that skips re-validating its own identity.
 
 ## Why the retention model is "event object plus size"
 
-The decision (see [decision-log](decision-log.md)) is to retain the immutable event plus its encoded size, rather than exact-sized encoded byte arrays. v3 offers byte arrays as one way to enforce a byte budget ("store exact-sized owned bytes if enforcing an encoded byte budget"). Retaining the object avoids serialising on every write and avoids a second copy, and the accounting figure stays exact because the size is calculated by the same canonical model a JSONL writer will use. The trade-off is that encoded size and managed memory diverge, which is documented prominently and measured ([performance](../performance.md)).
+Decided by the maintainer ([decision log](decision-log.md)): retain the immutable event plus its encoded size, not exact-sized encoded byte arrays. That avoids serialising on every write and a second copy, and the accounting figure stays exact because the size comes from the same canonical model a JSONL writer will use. The cost is that encoded size and managed memory diverge, which the user documentation states and [performance](../performance.md) measures.
 
 ## Invariants
 
-### 1. The memory writer never claims `COMMITTED`, and never `UNKNOWN`
+Each invariant has a name that other documents use. "Held by" names the tests, or says plainly where the hold is a check or a review.
 
-Why: memory is volatile. A false `COMMITTED` would let a host dispatch an action with no durable evidence, which defeats the "required pre-action" route. `UNKNOWN` is reserved for ambiguity a durable writer can have; the memory writer is never ambiguous.
-Held by: `EveryOutcomePath_NeverClaimsCommittedOrUnknown`, the concurrent mixed-traffic test, `MemoryAuditWriter_IsAnAuditWriter...`, the no-key flow tests. A mutation that returns `Committed` fails 8 tests.
+### memory-writer-never-claims-committed
 
-### 2. Bounds hold at every instant and are enforced before eviction
+The memory writer returns ACCEPTED or FAILED, never COMMITTED and never UNKNOWN. Why: memory is volatile, and a false COMMITTED would let a host dispatch with no durable evidence.
+Held by: `EveryReceiptTheMemoryWriterIssues_IsAcceptedOrFailed_AndCoherent`, `EveryOutcomePath_NeverClaimsCommittedOrUnknown`, the differential test, the concurrent mixed-traffic test and the no-key flow tests.
 
-Why: the memory budget is the point of the writer. An oversized event must not cost a valid entry, and a conflict or duplicate must not evict anything. The oversize check precedes the eviction loop; `MaxEventBytes <= MaxTotalBytes` is validated so the loop always terminates.
-Held by: the exact count and byte boundary tests, `OversizedEvent_DoesNotEvictValidEntries`, `DuplicatesConflictsAndRejections_NeverEvict`, the concurrency tests that read bounds from other threads while producers run.
+### bounds-before-eviction
 
-### 3. No borrowed memory
+The count and byte limits hold at every instant, the oversize check precedes the eviction loop, and an oversized event, a duplicate, a conflict or a cancelled write never evicts. `MaxEventBytes <= MaxTotalBytes` is validated so the loop terminates. Why: the memory budget is the point of the writer, and a rejected event must not cost a valid entry.
+Held by: the exact count and byte boundary tests, `OversizedEvent_DoesNotEvictValidEntries`, `DuplicatesConflictsAndRejections_NeverEvict`, the differential test (including `MaxEventBytes == MaxTotalBytes == 128`) and the concurrency tests that read bounds while producers run.
 
-Why: v3: "No result, event, closure or asynchronous operation may retain a borrowed slice." The event constructor takes code lists as `ReadOnlySpan<string>` and copies them to `ImmutableArray<string>`, so it cannot keep a caller's array. Strings are immutable.
-Held by: `MutatingTheInputArrays_AfterConstruction...`, `NoFieldOrProperty_CanHoldBorrowedMemoryOrMutableBuffers`, `EveryPublicInstanceMember_IsReadOnly`.
+### no-borrowed-memory
 
-### 4. A client RPC ID is never the audit key
+No `Span`, `Memory`, `ReadOnlySequence` or caller array reaches an event, a receipt or a writer, and caller memory is read exactly once. The code lists arrive as spans, are copied into a private array first, and only that copy is validated and kept. Why: a check-then-copy over the caller's span let another thread change an element between the two, which put an unvalidated string into an event (found in review and reproduced).
+Held by: `Web3AuditEventRaceTests` (a flipping thread; on the old code it failed three runs out of three, with about a fifth to two fifths of the events built in 1.5 seconds holding a bad string), `ChangingTheCallersArraysSpansAndLists_AfterConstruction_LeavesTheEventUnchanged`, `NoFieldOrProperty_CanHoldBorrowedMemoryOrMutableBuffers` and `EveryPublicInstanceMember_IsReadOnly`. Strings are immutable, so they are not a risk.
 
-Why: a client can reuse or choose it. The key is scope plus a host-minted event ID. The event has no field for a client ID. Tests prove repeated client IDs produce distinct, non-colliding records.
-Held by: `RepeatedClientRpcId...` tests in `Events/`, `Writer/` and `Flows/`.
+### client-rpc-id-never-the-key
 
-### 5. No runtime package dependencies
+The key is scope plus a host-minted event ID and the event has no client RPC ID field. Why: a client can reuse or choose it.
+Held by: the `RepeatedClientRpcId...` tests in `Events/`, `Writer/` and `Flows/`.
 
-Why: the package is a shared contract. It must not drag EF Core, DataTypes or logging into every consumer. DataTypes 2.1.0 is reported to pull EF Core in transitively; avoiding it avoids that.
-Held by: `TheAssembly_ReferencesOnlyTheBaseClassLibrary`, and the restore check (`dotnet list package`).
+### no-runtime-dependencies
 
-### 6. Allowlist validation before retention
+Only the .NET base class library at runtime. Why: the package is a shared contract and must not drag EF Core, DataTypes or logging into every consumer.
+Held by: `TheAssembly_ReferencesOnlyTheBaseClassLibrary`, `TheShippingProject_HasNoRuntimePackageDependencyOtherThanThePrivateAnalyser` and the restore and `dotnet list package` check.
 
-Why: v3 "Data handling": allowlist stable fields; no credentials, secrets, raw signed bytes, signatures, unrestricted bodies, URLs, untrusted error text or arbitrary dictionaries. The character allowlist excludes almost everything dangerous by construction. The hex-run and marker checks are a backstop.
-Held by: the identifier and code rejection tests (control characters, format characters, whitespace, URLs, JSON, lone surrogates, combining marks, secrets, hex runs) and `RejectedValues_NeverAppearInTheExceptionMessage`.
+### allowlist-before-retention
 
-### 7. Unknown codes are kept, invalid lists are rejected whole
+Everything is validated by an allowlist when the event is built, before any writer sees it: identifiers (letters, decimal digits, `_ - . :`, NFC, 64 UTF-8 bytes), codes (ASCII, 48), the long-hex backstop (a single separator does not break a run), credential markers on identifiers and references only, and the kind rules. Rejection messages never echo the value. The checks are a typo guard, not a security control. Non-ASCII identifiers fail closed when the runtime cannot normalise (invariant globalization).
+Held by: the identifier and code rejection tests, the false-positive corpus, the NFC and normalisation tests, the separator tests and `RejectedValues_NeverAppearInTheExceptionMessage_OnAnyRejectionPath`.
 
-Why: v3: "Never drop an unknown reason silently." Codes are validated ASCII strings, not enums, so a newer rule pack works without a library change. Truncating, deduplicating or filtering would hide a finding, so the constructor throws instead.
-Held by: `UnknownCodes_AreKeptVerbatimAndInOrder`, `Lists_RejectDuplicatesAndNullElements...`, the exact count and length boundary tests.
+### unknown-codes-never-dropped
 
-### 8. Receipts bind to writer, scope and event ID
+Codes are validated ASCII strings, not enums. An invalid list is rejected whole: nothing is truncated, deduplicated or filtered. Why: a dropped code hides a finding.
+Held by: `UnknownCodes_AreKeptVerbatimAndInOrder`, `Lists_RejectDuplicatesAndNullElements...` and the boundary tests.
 
-Why: v3: "A receipt from a mirror, another item or an old attempt cannot satisfy this check." `IsBoundTo` compares the issuing writer's identity, scope and event ID ordinally. It does not compare content, so a durable writer must reject conflicting content for a reused key itself. Anyone can create a receipt: the public constructor only rejects incoherent status and reason pairs, so a host must take receipts only from the writer instance it holds and compare `WriterId` with its configured identity.
-Held by: `Receipt_IsBoundToItsWriterScopeAndEvent...`, the status and reason coherence tests in `AuditReceiptTests`, `ACommittedReceiptFromAMirrorOrForAnotherItem_DoesNotSatisfyTheGate`.
+### receipts-bind-to-the-exact-event
 
-### 9. Eviction is counted and ends local deduplication
+A receipt copies the event's identity and `ContentFingerprint`. `IsBoundTo` compares the writer ID and all of it and ignores the status. `IsCommittedFor` adds `Status == Committed` and is what a durable-evidence gate uses. The public constructor rejects incoherent status and reason pairs. Anyone can create a receipt and two writers sharing an ID bind each other's receipts; the fingerprint is a mix-up guard, not tamper evidence. Hosts take receipts only from the writer they hold.
+Held by: `AuditReceiptTests` (every status and reason pair, same-key events differing in each field, equal rebuilt events, the documented limits) and the no-key flow tests. The redundant field comparisons beside the fingerprint are defence against a fingerprint collision and are not individually killable by a test.
 
-Why: losses must be visible, and the documentation must not overstate deduplication. The statistics are read under the same lock as writes, so `accepted - evicted == retained` holds for events and bytes at every read.
-Held by: the counter tests, the sustained eviction test, the concurrency tests, `AfterEviction_...` tests that prove deduplication and conflict detection end at eviction.
+### eviction-counted-and-ends-dedup
 
-### 10. Cancellation is a receipt
+Eviction is counted. Deduplication and conflict detection end at eviction. The counters balance (`AppendedEvents - EvictedEvents == RetainedEvents`, and for bytes) at every read because statistics are taken under the writer's lock.
+Held by: the counter tests, the sustained eviction test, the differential test, the concurrency tests and the `AfterEviction_...` tests.
 
-Why: a caller must be able to tell that nothing was stored without catching an exception. A pre-cancelled token returns `Failed` with reason `Cancelled`, retains nothing and does not change deduplication. A token cancelled after retention cannot unretain.
-Held by: the cancellation tests.
+### cancellation-is-a-receipt
 
-### 11. `deps/` is not a build input
+A pre-cancelled token returns FAILED / `Cancelled`, retains nothing and does not change deduplication. A token cancelled after retention cannot unretain.
+Held by: the cancellation tests and the differential test.
 
-Why: v3 and the task specification forbid a cross-package reference and any local source. The sibling checkouts are for reading. No project, props or script mentions the folder, and the SDK's default globs only look under each project's own directory.
-Held by: the restore and `-getItem:Compile` checks in [testing and measurement](testing-and-measurement.md), and the build logs.
+### size-and-fingerprint-are-one-cached-pass
 
-### 12. No release inputs
+`GetCanonicalEncodedSize()` and `ContentFingerprint` come from one allocation-free pass, are cached, and equal an independent encoder's byte count and an independent FNV-1a over its bytes (with a pinned known-answer vector and 2,000 random multibyte events). The independent encoder uses a literal schema version, not the code under test.
+Held by: `EncodedSizeTests`, `Web3AuditEventEqualityTests` (reflection-driven: a public property without a variant fails the suite).
 
-Why: the first version is a human decision. There is no `Version`, `VersionPrefix`, tag, validation baseline or publishing workflow.
+### deps-is-not-a-build-input
+
+No project, props or script references `deps/`, `docs/specs/` or another repository, and no project references anything but `src/`.
+Held by: `BuildInputTests` (automated scan of build files) and the restore and `-getItem:Compile` checks in [testing and measurement](testing-and-measurement.md). That a dependency change goes to the dependency's own repository is held by review, not by a test.
+
+### no-release-inputs
+
+No `Version`, `VersionPrefix`, tag, package validation baseline or publishing workflow. A bare `dotnet pack` fails. Why: the first version is a human decision.
+Held by: `BuildInputTests` (no version or validation element in any build file, no tag-triggered or publishing workflow) and the pack guard target in the shipping csproj (verified by running a bare `dotnet pack`, which fails, and a pack with `-p:AllowDefaultPackVersion=true`, which succeeds). Refraining from tags and pushes is held by review.
 
 ## Concurrency
 
-One `Lock` guards the queue, the hash set and every counter. Measuring the encoded size and building the receipt happen outside it. The held section is a hash lookup, at most a few queue operations and counter updates. Readers (`GetRetainedEvents`, `GetStatistics`) take the same lock and copy. Do not add a second lock or lock-free reads without a measured reason and tests that run readers beside writers.
+One `Lock` guards the queue, the hash set and every counter. Reading the cached size and building the receipt happen outside it (the first size pass for an event also runs outside the lock). The held section is a hash lookup, at most a few queue operations and counter updates. Readers (`GetRetainedEvents`, `GetStatistics`) take the same lock and copy. Throughput falls from one thread to eight ([performance](../performance.md)). Do not add a second lock or lock-free reads without a measured requirement and tests that run readers beside writers.
 
 ## The encoded-size model
 
-Defined in [the model page](../encoded-size-model.md). The code is `AuditEncodedSize`; an independent naive encoder in `test/.../TestSupport/ReferenceEncoder.cs` builds the actual text, and tests compare the two over fixed cases and 2,000 random events. The two share no name table, so agreement is evidence. If you change one, change both and the page, and raise `CurrentSchemaVersion` if existing records would change.
+Defined in [the model page](../encoded-size-model.md). The code is `AuditEncodedSize`. An independent naive encoder in `test/EccentricWare.Web3.Auditing.Tests/TestSupport/ReferenceEncoder.cs` builds the actual text. If you change one, change both, the page and the schema version.
 
 ## Complexity and allocation
 
-Append is O(fields) for the size pass plus O(1) expected for the lookup and eviction. At steady state an append allocates one `AuditReceipt` and one completed `Task<AuditReceipt>` (120 bytes). Retention and eviction allocate nothing once the queue and hash set have grown to their working size. Construction of an event is more expensive than an append and is outside the writer.
+An append of an event whose size is already computed is a hash lookup, a few queue operations and counter updates. A first write pays one pass over the canonical bytes. At steady state an append allocates one `AuditReceipt` and one completed `Task<AuditReceipt>` (152 bytes). Retention and eviction allocate nothing once the queue and hash set have grown to their working size.

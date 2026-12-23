@@ -29,6 +29,27 @@ internal sealed record EventSpec
     public string[] GapCodes { get; init; } = [];
     public string[] EvidenceReferences { get; init; } = [];
 
+    /// <summary>The smallest valid event: one-character identifiers, time zero, nothing optional. Its canonical size is 128 bytes.</summary>
+    public static EventSpec Smallest() => new()
+    {
+        Kind = Web3AuditEventKind.Verification,
+        Scope = "s",
+        Producer = "p",
+        EventId = "e",
+        OperationId = "o",
+        AttemptId = "a",
+        ObservedAt = DateTimeOffset.UnixEpoch,
+        Disposition = AuditDisposition.None,
+        Comparison = AuditComparison.None,
+        ExpectationLink = AuditExpectationLink.Unspecified,
+        RequestReference = null,
+        ExpectationReference = null,
+        PolicyReference = null,
+        FactsReference = null,
+        EngineReference = null,
+        PackReference = null,
+    };
+
     /// <summary>A complete, valid verification event.</summary>
     public static EventSpec Verification() => new()
     {
@@ -106,4 +127,7 @@ internal sealed record EventSpec
         ["parentEventId", "requestReference", "expectationReference", "policyReference", "factsReference", "engineReference", "packReference"];
 
     public static readonly string[] AllIdentifierFields = [.. RequiredIdentifierFields, .. OptionalIdentifierFields];
+
+    /// <summary>The identifier fields that are references (everything optional except the parent).</summary>
+    public static readonly string[] ReferenceFields = [.. OptionalIdentifierFields.Where(f => f != "parentEventId")];
 }

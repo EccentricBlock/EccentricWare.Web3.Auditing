@@ -1,21 +1,38 @@
+using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
 /// <summary>
-/// Keeps the tracked documentation honest: every C# block is a tested sample, every relative link resolves, and no
-/// document carries a local path. It reads the working tree, so it only runs where the repository layout exists.
+/// Keeps the tracked documentation honest. It checks, exactly:
+/// <list type="bullet">
+/// <item>every <c>csharp</c> fence is preceded by <c>&lt;!-- sample: name --&gt;</c> and matches the compiled region in DocSamples.cs, allowing only a using, namespace and class wrapper;</item>
+/// <item>every region in DocSamples.cs is used by some document;</item>
+/// <item>every relative link resolves to a file and, where it names one, a heading; absolute links to this repository's <c>blob/main</c> paths resolve to a local file;</item>
+/// <item>the limits tables match the constants in code, and the largest valid event matches the documented size;</item>
+/// <item>the constructor signature block matches the reflected constructor;</item>
+/// <item>every <c>json</c> fence parses and, where it declares <c>&lt;!-- json-size: N --&gt;</c>, has that many UTF-8 bytes (without the final newline);</item>
+/// <item>every page under docs/ is linked from docs/README.md;</item>
+/// <item>no document carries a local path or an attribution line.</item>
+/// </list>
+/// Prose claims outside these checks are not verified by tests. It reads the working tree, so it only runs where the layout exists.
 /// </summary>
 [TestClass]
 public sealed partial class DocumentationTests
 {
+    private const string RepoBlobPrefix = "https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/";
+
     private static readonly string Root = FindRoot();
 
     [GeneratedRegex(@"#region sample:(?<name>\S+)\r?\n(?<body>.*?)#endregion", RegexOptions.Singleline)]
     private static partial Regex SampleRegion();
 
-    [GeneratedRegex(@"```csharp\r?\n(?<body>.*?)```", RegexOptions.Singleline)]
+    [GeneratedRegex(@"(?:<!-- sample: (?<name>\S+) -->\r?\n)?```csharp\r?\n(?<body>.*?)```", RegexOptions.Singleline)]
     private static partial Regex CSharpBlock();
+
+    [GeneratedRegex(@"(?:<!-- json-size: (?<size>\d+) -->\r?\n)?```json\r?\n(?<body>.*?)```", RegexOptions.Singleline)]
+    private static partial Regex JsonBlock();
 
     [GeneratedRegex(@"\[(?<text>[^\]]*)\]\((?<target>[^)\s]+)\)")]
     private static partial Regex MarkdownLink();
@@ -33,14 +50,12 @@ public sealed partial class DocumentationTests
         {
             foreach (Match block in CSharpBlock().Matches(File.ReadAllText(file)))
             {
-                string[] lines = block.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-                Match marker = Regex.Match(lines[0], @"^// sample: (?<name>\S+)$");
-                Assert.IsTrue(marker.Success, $"{Relative(file)}: a csharp block must start with '// sample: <name>'. It starts with: {lines[0]}");
-                string name = marker.Groups["name"].Value;
+                Assert.IsTrue(block.Groups["name"].Success, $"{Relative(file)}: a csharp fence must be preceded by '<!-- sample: <name> -->' on the line before it");
+                string name = block.Groups["name"].Value;
                 Assert.IsTrue(samples.TryGetValue(name, out string? expected), $"{Relative(file)}: no sample region named {name}");
 
-                string actual = Normalise(lines.Skip(1));
-                Assert.AreEqual(expected, actual, $"{Relative(file)}: block '{name}' differs from DocSamples.cs. Edit the sample first, then copy it.");
+                string actual = NormaliseDocBlock(block.Groups["body"].Value, expected!);
+                Assert.AreEqual(expected, actual, $"{Relative(file)}: block '{name}' differs from DocSamples.cs (only using, namespace and class wrapper lines may be added). Edit the sample first, then copy it.");
                 used.Add(name);
             }
         }
@@ -52,7 +67,19 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void EveryRelativeLink_ResolvesToAFileAndAHeading()
+    public void NoDocument_RendersASampleMarkerInsideACodeBlock()
+    {
+        foreach (string file in DocumentFiles())
+        {
+            foreach (Match block in CSharpBlock().Matches(File.ReadAllText(file)))
+            {
+                Assert.DoesNotContain("// sample:", block.Groups["body"].Value, $"{Relative(file)} shows a sample marker in code; markers belong in an HTML comment before the fence");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void EveryRelativeLink_ResolvesToAFileAndAHeading_AndRepoUrlsToALocalFile()
     {
         foreach (string file in DocumentFiles())
         {
@@ -60,6 +87,15 @@ public sealed partial class DocumentationTests
             foreach (Match link in MarkdownLink().Matches(text))
             {
                 string target = link.Groups["target"].Value;
+                if (target.StartsWith(RepoBlobPrefix, StringComparison.Ordinal))
+                {
+                    string local = target[RepoBlobPrefix.Length..];
+                    int hashInUrl = local.IndexOf('#', StringComparison.Ordinal);
+                    string localPath = hashInUrl >= 0 ? local[..hashInUrl] : local;
+                    Assert.IsTrue(File.Exists(Path.Combine(Root, localPath)) || Directory.Exists(Path.Combine(Root, localPath)), $"{Relative(file)}: repository link '{target}' has no local counterpart");
+                    continue;
+                }
+
                 if (target.StartsWith("http://", StringComparison.Ordinal) || target.StartsWith("https://", StringComparison.Ordinal) || target.StartsWith("mailto:", StringComparison.Ordinal))
                 {
                     continue;
@@ -76,15 +112,174 @@ public sealed partial class DocumentationTests
 
                 string resolved = path.Length == 0 ? file : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, path));
                 Assert.IsTrue(File.Exists(resolved) || Directory.Exists(resolved), $"{Relative(file)}: link '{target}' does not resolve");
-                Assert.IsFalse(resolved.Contains("/deps/", StringComparison.Ordinal) || resolved.Contains("/docs/specs", StringComparison.Ordinal) || resolved.Contains("/scratchpad/", StringComparison.Ordinal), $"{Relative(file)}: link '{target}' points at a git-ignored local folder");
+
+                // Test the repository-relative path, not the absolute one, so a checkout under a folder called deps or scratchpad still works.
+                string repoRelative = Path.GetRelativePath(Root, resolved).Replace('\\', '/');
+                Assert.IsFalse(
+                    repoRelative.StartsWith("deps/", StringComparison.Ordinal) || repoRelative.StartsWith("docs/specs", StringComparison.Ordinal) || repoRelative.StartsWith("scratchpad/", StringComparison.Ordinal),
+                    $"{Relative(file)}: link '{target}' points at a git-ignored local folder");
 
                 if (anchor is { Length: > 0 } && resolved.EndsWith(".md", StringComparison.Ordinal))
                 {
-                    HashSet<string> slugs = Headings(resolved);
-                    Assert.Contains(anchor, slugs, $"{Relative(file)}: link '{target}' has no matching heading");
+                    Assert.Contains(anchor, Headings(resolved), $"{Relative(file)}: link '{target}' has no matching heading");
                 }
             }
         }
+    }
+
+    [TestMethod]
+    public void EveryPageUnderDocs_IsLinkedFromTheDocsIndex()
+    {
+        string index = Path.Combine(Root, "docs", "README.md");
+        string indexText = File.ReadAllText(index);
+        HashSet<string> linked = [];
+        foreach (Match link in MarkdownLink().Matches(StripCode(indexText)))
+        {
+            string target = link.Groups["target"].Value;
+            int hash = target.IndexOf('#', StringComparison.Ordinal);
+            string path = hash >= 0 ? target[..hash] : target;
+            if (path.EndsWith(".md", StringComparison.Ordinal) && !path.StartsWith("http", StringComparison.Ordinal))
+            {
+                linked.Add(Path.GetRelativePath(Root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(index)!, path))).Replace('\\', '/'));
+            }
+        }
+
+        foreach (string file in DocumentFiles().Where(f => Relative(f).Replace('\\', '/').StartsWith("docs/", StringComparison.Ordinal)))
+        {
+            string relative = Relative(file).Replace('\\', '/');
+            if (relative == "docs/README.md" || relative.StartsWith("docs/performance-data/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Assert.Contains(relative, linked, $"{relative} is not linked from docs/README.md");
+        }
+    }
+
+    [TestMethod]
+    public void TheLimitsTables_MatchTheConstantsInCode()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        int rowsChecked = 0;
+        foreach (string relative in new[] { "docs/event-reference.md", "docs/memory-writer.md", "src/EccentricWare.Web3.Auditing/README.md" })
+        {
+            string[] lines = File.ReadAllLines(Path.Combine(Root, relative));
+            int header = Array.FindIndex(lines, l => l.TrimStart().StartsWith("| Limit | Value | Constant |", StringComparison.Ordinal));
+            Assert.IsGreaterThanOrEqualTo(0, header, $"{relative} has no '| Limit | Value | Constant |' table");
+
+            for (int i = header + 2; i < lines.Length && lines[i].TrimStart().StartsWith('|'); i++)
+            {
+                string[] cells = lines[i].Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray();
+                Assert.HasCount(3, cells, $"{relative}: malformed row {lines[i]}");
+                long documented = long.Parse(Regex.Match(cells[1], @"^[\d,]+").Value.Replace(",", string.Empty, StringComparison.Ordinal), System.Globalization.CultureInfo.InvariantCulture);
+                string constant = cells[2].Trim('`');
+                long actual = constant == "largest valid event" ? MaximalEvents.DecisionSize() : ReadConstant(constant);
+
+                Assert.AreEqual(documented, actual, $"{relative}: '{cells[0]}' documents {documented} but {constant} is {actual}");
+                rowsChecked++;
+            }
+        }
+
+        Assert.IsGreaterThanOrEqualTo(18, rowsChecked);
+    }
+
+    [TestMethod]
+    public void TheMultibyteSizeTable_MatchesTheCode()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        string[] lines = File.ReadAllLines(Path.Combine(Root, "docs", "encoded-size-model.md"));
+        int header = Array.FindIndex(lines, l => l.TrimStart().StartsWith("| Scope | Characters | UTF-8 bytes | Event size |", StringComparison.Ordinal));
+        Assert.IsGreaterThanOrEqualTo(0, header, "the multibyte table is missing");
+
+        int rows = 0;
+        for (int i = header + 2; i < lines.Length && lines[i].TrimStart().StartsWith('|'); i++)
+        {
+            string[] cells = lines[i].Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray();
+            string scope = Regex.Match(cells[0], "`([^`]+)`").Groups[1].Value;
+            int characters = int.Parse(Regex.Match(cells[1], @"^\d+").Value, System.Globalization.CultureInfo.InvariantCulture);
+            int bytes = int.Parse(cells[2], System.Globalization.CultureInfo.InvariantCulture);
+            int size = int.Parse(cells[3], System.Globalization.CultureInfo.InvariantCulture);
+
+            Assert.AreEqual(characters, scope.EnumerateRunes().Count(), $"characters of {scope}");
+            Assert.AreEqual(bytes, System.Text.Encoding.UTF8.GetByteCount(scope), $"UTF-8 bytes of {scope}");
+            Assert.AreEqual(size, (EventSpec.Smallest() with { Scope = scope }).Build().GetCanonicalEncodedSize(), $"event size with scope {scope}");
+            rows++;
+        }
+
+        Assert.AreEqual(4, rows);
+    }
+
+    [TestMethod]
+    public void TheDocumentedKnownAnswerFingerprintAndSizes_MatchTheCode()
+    {
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "encoded-size-model.md"));
+        Web3AuditEvent decision = new(
+            Web3AuditEventKind.Decision, "tenant-a", "security", "evt-1", "op-1", 0, "att-1",
+            DateTimeOffset.FromUnixTimeMilliseconds(1798021815123),
+            disposition: AuditDisposition.Allow, comparison: AuditComparison.Match, findingCodes: ["TX-01"]);
+
+        Assert.Contains($"`0x{decision.ContentFingerprint:x16}`", page, "the documented known-answer fingerprint");
+        Assert.Contains($"the {decision.GetCanonicalEncodedSize()}-byte decision record", page, "the documented decision size");
+        Assert.Contains($"{EventSpec.Smallest().Build().GetCanonicalEncodedSize()} bytes (the minimum per-event limit", page, "the documented smallest size");
+        Assert.Contains($"`\"a\"` (`0x{Fnv.Hash64("a"u8):x16}`)", page, "the published FNV vector for a");
+        Assert.Contains($"`\"foobar\"` (`0x{Fnv.Hash64("foobar"u8):x16}`)", page, "the published FNV vector for foobar");
+    }
+
+    [TestMethod]
+    public void ThePackageReadme_StatesTheMinimumPerEventLimitInProse()
+    {
+        // The one limit the README also states in a sentence (the rest are in the table that the limits test checks).
+        string readme = File.ReadAllText(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md"));
+        Assert.Contains($"below {MemoryAuditWriterOptions.MinimumEventBytes} bytes", readme);
+    }
+
+    [TestMethod]
+    public void TheConstructorSignatureBlock_MatchesTheReflectedConstructor()
+    {
+        string text = File.ReadAllText(Path.Combine(Root, "docs", "event-reference.md"));
+        Match block = Regex.Match(text, @"```text\r?\n(?<body>public Web3AuditEvent\(.*?\))\r?\n```", RegexOptions.Singleline);
+        Assert.IsTrue(block.Success, "docs/event-reference.md has no ```text block starting 'public Web3AuditEvent('");
+
+        string[] documented = block.Groups["body"].Value
+            .Split('\n')
+            .Skip(1)
+            .Select(l => l.Trim().TrimEnd(',', ')'))
+            .Where(l => l.Length > 0)
+            .ToArray();
+
+        ConstructorInfo ctor = typeof(Web3AuditEvent).GetConstructors().Single();
+        NullabilityInfoContext nullability = new();
+        string[] actual = ctor.GetParameters().Select(p =>
+        {
+            string type = CSharpName(p.ParameterType) + (nullability.Create(p).WriteState == NullabilityState.Nullable && !p.ParameterType.IsValueType ? "?" : string.Empty);
+            string defaultValue = p.HasDefaultValue ? " = " + DefaultText(p) : string.Empty;
+            return $"{type} {p.Name}{defaultValue}";
+        }).ToArray();
+
+        CollectionAssert.AreEqual(documented, actual, "the documented constructor block differs from the reflected constructor");
+    }
+
+    [TestMethod]
+    public void EveryJsonBlock_Parses_AndMatchesItsDeclaredSize()
+    {
+        int blocks = 0;
+        foreach (string file in DocumentFiles())
+        {
+            foreach (Match block in JsonBlock().Matches(File.ReadAllText(file)))
+            {
+                string json = block.Groups["body"].Value.TrimEnd('\r', '\n');
+                using JsonDocument doc = JsonDocument.Parse(json);
+                Assert.AreEqual(JsonValueKind.Object, doc.RootElement.ValueKind);
+                if (block.Groups["size"].Success)
+                {
+                    Assert.AreEqual(int.Parse(block.Groups["size"].Value, System.Globalization.CultureInfo.InvariantCulture), System.Text.Encoding.UTF8.GetByteCount(json), $"{Relative(file)}: the json block does not have its declared size");
+                }
+
+                blocks++;
+            }
+        }
+
+        Assert.IsGreaterThanOrEqualTo(1, blocks);
     }
 
     [TestMethod]
@@ -112,13 +307,17 @@ public sealed partial class DocumentationTests
             "docs/README.md",
             "docs/getting-started.md",
             "docs/concepts.md",
+            "docs/glossary-and-context.md",
             "docs/event-reference.md",
             "docs/encoded-size-model.md",
             "docs/memory-writer.md",
+            "docs/implementing-a-writer.md",
             "docs/privacy-and-data-handling.md",
             "docs/errors-and-outcomes.md",
+            "docs/troubleshooting.md",
             "docs/durable-evidence.md",
             "docs/deferred-and-compatibility.md",
+            "docs/compatibility-and-versioning.md",
             "docs/performance.md",
             "docs/agents/architecture-and-invariants.md",
             "docs/agents/testing-and-measurement.md",
@@ -130,6 +329,57 @@ public sealed partial class DocumentationTests
         {
             Assert.IsTrue(File.Exists(Path.Combine(Root, relative)), $"missing {relative}");
         }
+    }
+
+    private static long ReadConstant(string qualified)
+    {
+        string[] parts = qualified.Split('.');
+        Type type = typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing." + parts[0])
+            ?? throw new InvalidOperationException($"unknown type {parts[0]}");
+        FieldInfo field = type.GetField(parts[1], BindingFlags.Public | BindingFlags.Static)
+            ?? throw new InvalidOperationException($"unknown constant {qualified}");
+        return Convert.ToInt64(field.GetRawConstantValue(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string CSharpName(Type type)
+    {
+        if (type == typeof(string))
+        {
+            return "string";
+        }
+
+        if (type == typeof(int))
+        {
+            return "int";
+        }
+
+        if (type == typeof(bool))
+        {
+            return "bool";
+        }
+
+        if (type.IsGenericType)
+        {
+            return type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)] + "<" + string.Join(", ", type.GetGenericArguments().Select(CSharpName)) + ">";
+        }
+
+        return type.Name;
+    }
+
+    private static string DefaultText(ParameterInfo p)
+    {
+        object? value = p.DefaultValue;
+        if (value is null || value is DBNull)
+        {
+            return p.ParameterType.IsValueType ? "default" : "null";
+        }
+
+        if (value is bool b)
+        {
+            return b ? "true" : "false";
+        }
+
+        return p.ParameterType.IsEnum ? $"{p.ParameterType.Name}.{Enum.GetName(p.ParameterType, value)}" : value.ToString()!;
     }
 
     private static string FindRoot()
@@ -168,18 +418,46 @@ public sealed partial class DocumentationTests
         Dictionary<string, string> samples = [];
         foreach (Match region in SampleRegion().Matches(source))
         {
-            samples.Add(region.Groups["name"].Value, Normalise(region.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
+            samples.Add(region.Groups["name"].Value, Dedent(TrimBlankEdges(region.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))));
         }
 
         Assert.IsNotEmpty(samples);
         return samples;
     }
 
-    // Drops blank edges and a leading using block, removes common indentation and trailing spaces.
-    private static string Normalise(IEnumerable<string> lines)
+    // A documentation block is the sample, optionally wrapped: using lines first, then namespace and class lines with their
+    // braces, and closing braces last. The sample itself must appear unchanged in between.
+    private static string NormaliseDocBlock(string body, string expected)
+    {
+        List<string> lines = TrimBlankEdges(body.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'));
+        string[] expectedLines = expected.Split('\n');
+        string first = expectedLines[0].Trim();
+        int start = lines.FindIndex(l => l.Trim() == first);
+        Assert.IsGreaterThanOrEqualTo(0, start, $"the block does not contain the sample's first line: {first}");
+        int end = start + expectedLines.Length;
+        Assert.IsLessThanOrEqualTo(lines.Count, end, "the block is shorter than the sample");
+
+        for (int i = 0; i < start; i++)
+        {
+            string t = lines[i].Trim();
+            Assert.IsTrue(
+                t.Length == 0 || t.StartsWith("using ", StringComparison.Ordinal) || t.StartsWith("namespace ", StringComparison.Ordinal) || t == "{"
+                    || Regex.IsMatch(t, @"^(public|internal) (static )?(sealed )?class \w+"),
+                $"unexpected wrapper line before the sample: {t}");
+        }
+
+        for (int i = end; i < lines.Count; i++)
+        {
+            Assert.IsTrue(lines[i].Trim() is "}" or "", $"unexpected wrapper line after the sample: {lines[i].Trim()}");
+        }
+
+        return Dedent(lines.GetRange(start, expectedLines.Length));
+    }
+
+    private static List<string> TrimBlankEdges(IEnumerable<string> lines)
     {
         List<string> list = [.. lines.Select(l => l.TrimEnd())];
-        while (list.Count > 0 && (list[0].Length == 0 || list[0].StartsWith("using ", StringComparison.Ordinal)))
+        while (list.Count > 0 && list[0].Length == 0)
         {
             list.RemoveAt(0);
         }
@@ -189,8 +467,14 @@ public sealed partial class DocumentationTests
             list.RemoveAt(list.Count - 1);
         }
 
-        int indent = list.Where(l => l.Length > 0).Select(l => l.Length - l.TrimStart().Length).DefaultIfEmpty(0).Min();
-        return string.Join('\n', list.Select(l => l.Length == 0 ? l : l[indent..]));
+        return list;
+    }
+
+    // Removes the indentation of the first line from every line, so a sample indented inside a class compares equal.
+    private static string Dedent(List<string> lines)
+    {
+        int indent = lines[0].Length - lines[0].TrimStart().Length;
+        return string.Join('\n', lines.Select(l => l.Length >= indent && l[..indent].Trim().Length == 0 ? l[indent..] : l.TrimStart()));
     }
 
     private static string StripCode(string markdown)

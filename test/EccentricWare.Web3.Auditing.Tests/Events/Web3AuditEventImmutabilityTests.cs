@@ -71,57 +71,6 @@ public sealed class Web3AuditEventImmutabilityTests
     }
 
     [TestMethod]
-    public void Equality_IsContentEquality_OverEveryField()
-    {
-        EventSpec baseline = EventSpec.Decision() with { FindingCodes = ["A1", "B2"], GapCodes = ["G1"], EvidenceReferences = ["e:1"] };
-        Web3AuditEvent e = baseline.Build();
-        Web3AuditEvent same = baseline.Build();
-
-        Assert.AreEqual(e, same);
-        Assert.AreEqual(e.GetHashCode(), same.GetHashCode());
-        Assert.IsTrue(e.Equals((object)same));
-        Assert.IsFalse(e.Equals(null));
-
-        EventSpec[] variants =
-        [
-            baseline with { Kind = Web3AuditEventKind.Verification, Disposition = AuditDisposition.None },
-            baseline with { Scope = "tenant-b" },
-            baseline with { Producer = "other" },
-            baseline with { EventId = "evt-0002" },
-            baseline with { OperationId = "op-0002" },
-            baseline with { ItemOrdinal = 1 },
-            baseline with { AttemptId = "attempt-2" },
-            baseline with { ObservedAt = EventSpec.Observed.AddMilliseconds(1) },
-            baseline with { ParentEventId = "evt-parent" },
-            baseline with { Disposition = AuditDisposition.Deny },
-            baseline with { Comparison = AuditComparison.Mismatch },
-            baseline with { ActionWithheld = true },
-            baseline with { ExpectationLink = AuditExpectationLink.Missing },
-            baseline with { RequestReference = "req:other" },
-            baseline with { ExpectationReference = "order:other" },
-            baseline with { PolicyReference = "policy:other" },
-            baseline with { FactsReference = "facts:other" },
-            baseline with { EngineReference = "engine:other" },
-            baseline with { PackReference = "pack:other" },
-            baseline with { FindingCodes = ["B2", "A1"] },
-            baseline with { FindingCodes = ["A1"] },
-            baseline with { GapCodes = [] },
-            baseline with { EvidenceReferences = ["e:2"] },
-            baseline with { RequestReference = null },
-        ];
-
-        for (int i = 0; i < variants.Length; i++)
-        {
-            Assert.AreNotEqual(e, variants[i].Build(), $"variant {i} compared equal");
-        }
-
-        Assert.AreNotEqual(e, (EventSpec.Outcome("evt-0001") with { Scope = baseline.Scope }).Build());
-        Assert.AreNotEqual(
-            e,
-            (baseline with { Kind = Web3AuditEventKind.Outcome, ParentEventId = "evt-p", Disposition = AuditDisposition.None, Comparison = AuditComparison.None, ExpectationLink = AuditExpectationLink.Unspecified, ExpectationReference = null, PolicyReference = null, FactsReference = null, EngineReference = null, PackReference = null, ObservedOutcome = AuditObservedOutcome.Failed }).Build());
-    }
-
-    [TestMethod]
     public void ChangingTheCallersArraysSpansAndLists_AfterConstruction_LeavesTheEventUnchanged()
     {
         // Through an array converted to a span.

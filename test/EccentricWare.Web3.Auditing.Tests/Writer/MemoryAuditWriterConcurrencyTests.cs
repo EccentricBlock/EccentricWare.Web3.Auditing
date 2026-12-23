@@ -3,10 +3,12 @@ namespace EccentricWare.Web3.Auditing.Tests.Writer;
 [TestClass]
 public sealed class MemoryAuditWriterConcurrencyTests
 {
+    private static readonly TimeSpan BarrierTimeout = TimeSpan.FromSeconds(20);
     private const int Producers = 8;
     private const int WritesPerProducer = 2_000;
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ConcurrentProducersAndReaders_NeverBreakTheBoundsOrTheCounterArithmetic()
     {
         int size = TestEvents.Numbered(0).GetCanonicalEncodedSize();
@@ -20,7 +22,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
         Task[] producers = Enumerable.Range(0, Producers).Select(p => Task.Factory.StartNew(
             () =>
             {
-                barrier.SignalAndWait();
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
                 for (int i = 0; i < WritesPerProducer; i++)
                 {
                     // Unique IDs per producer, so every write is a new key.
@@ -39,14 +41,14 @@ public sealed class MemoryAuditWriterConcurrencyTests
         Task[] readers = Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(
             () =>
             {
-                barrier.SignalAndWait();
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
                 while (!stop.IsCancellationRequested)
                 {
                     MemoryAuditWriterStatistics s = writer.GetStatistics();
                     if (s.RetainedEvents > maxEvents
                         || s.RetainedEncodedBytes > maxTotal
-                        || s.AcceptedEvents - s.EvictedEvents != s.RetainedEvents
-                        || s.AcceptedEncodedBytes - s.EvictedEncodedBytes != s.RetainedEncodedBytes)
+                        || s.AppendedEvents - s.EvictedEvents != s.RetainedEvents
+                        || s.AppendedEncodedBytes - s.EvictedEncodedBytes != s.RetainedEncodedBytes)
                     {
                         Interlocked.Increment(ref violations);
                     }
@@ -68,7 +70,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default)).ToArray();
 
-        barrier.SignalAndWait();
+        Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
         await Task.WhenAll(producers);
         await stop.CancelAsync();
         await Task.WhenAll(readers);
@@ -76,8 +78,8 @@ public sealed class MemoryAuditWriterConcurrencyTests
         Assert.AreEqual(0, Interlocked.Read(ref violations));
         MemoryAuditWriterStatistics final = writer.GetStatistics();
         const long total = (long)Producers * WritesPerProducer;
-        Assert.AreEqual(total, final.AcceptedEvents);
-        Assert.AreEqual(total * size, final.AcceptedEncodedBytes);
+        Assert.AreEqual(total, final.AppendedEvents);
+        Assert.AreEqual(total * size, final.AppendedEncodedBytes);
         Assert.AreEqual(total - final.RetainedEvents, final.EvictedEvents);
         Assert.AreEqual(40, final.RetainedEvents);
         Assert.AreEqual(0, final.DuplicateRetries + final.RejectedConflicts + final.RejectedOversized + final.CancelledWrites);
@@ -87,6 +89,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ConcurrentIdenticalRetries_RetainExactlyOneRecord()
     {
         MemoryAuditWriter writer = new();
@@ -97,7 +100,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
             () =>
             {
                 Web3AuditEvent e = TestEvents.Decision("evt-same");
-                barrier.SignalAndWait();
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
                 return writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
             },
             CancellationToken.None,
@@ -113,6 +116,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ConcurrentConflictingContent_AcceptsOneWinner_AndRejectsTheRest()
     {
         MemoryAuditWriter writer = new();
@@ -124,7 +128,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
             {
                 // Same scoped event ID, a different finding code per caller.
                 Web3AuditEvent e = (EventSpec.Decision() with { EventId = "evt-race", FindingCodes = [$"CODE{i}"] }).Build();
-                barrier.SignalAndWait();
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
                 return writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
             },
             CancellationToken.None,
@@ -138,6 +142,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ConcurrentMixedTraffic_ConservesEveryWrite()
     {
         // Every write ends in exactly one counted outcome, whatever the interleaving.
@@ -151,7 +156,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
             () =>
             {
                 Random random = new(c);
-                barrier.SignalAndWait();
+                Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
                 for (int i = 0; i < perCaller; i++)
                 {
                     int key = random.Next(0, 40);
@@ -170,10 +175,10 @@ public sealed class MemoryAuditWriterConcurrencyTests
         MemoryAuditWriterStatistics s = writer.GetStatistics();
         Assert.AreEqual(
             (long)callers * perCaller,
-            s.AcceptedEvents + s.DuplicateRetries + s.RejectedConflicts + s.RejectedOversized + s.CancelledWrites);
+            s.AppendedEvents + s.DuplicateRetries + s.RejectedConflicts + s.RejectedOversized + s.CancelledWrites);
         Assert.IsLessThanOrEqualTo(16, s.RetainedEvents);
         Assert.IsLessThanOrEqualTo(size * 16L, s.RetainedEncodedBytes);
-        Assert.AreEqual(s.AcceptedEvents - s.EvictedEvents, s.RetainedEvents);
-        Assert.AreEqual(s.AcceptedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
+        Assert.AreEqual(s.AppendedEvents - s.EvictedEvents, s.RetainedEvents);
+        Assert.AreEqual(s.AppendedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
     }
 }

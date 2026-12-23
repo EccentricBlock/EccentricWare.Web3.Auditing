@@ -1,0 +1,29 @@
+# Glossary and context
+
+The user documentation is self-contained. The design documents behind this package are internal to the maintainers and are not linked here; wherever a rule from them matters, the rule is stated in the page that needs it.
+
+## Context
+
+- **The verification design** : an internal architecture decision review for verification and auditing in Chaindall. It defines the shared audit contract this package implements.
+- **Chaindall:** the host application that authenticates callers, selects a scope, decides policy, withholds or dispatches actions, and writes audit events.
+- **Security** (`EccentricWare.Web3.Security`): a separate package that evaluates a bounded request against trusted facts and policy. It will project its results into audit events. This package does not depend on it.
+- **RPC** (`EccentricWare.Web3.RPC`): a separate JSON-RPC 2.0 request codec package with an event sink. The host adapts its sink. This package does not depend on it.
+- **DataTypes** (`EccentricWare.Web3.DataTypes`): a separate package of EVM data types. This package does not depend on it.
+- **Package family:** this package is the shared contract. EF Core and JSONL writers, a logging adapter and the Security projection are later work ([Deferred features](deferred-and-compatibility.md)).
+
+## Terms
+
+- **Host:** the application that uses this package (for example Chaindall). It owns scope, routes, policy selection, the withhold decision and the audit requirement.
+- **Scope:** the trusted tenant or account boundary the host chose. Part of the audit key.
+- **Event ID:** the host-minted identifier of one audit event. With the scope it is the audit key.
+- **Operation:** the workflow an event belongs to (`OperationId`). **Item ordinal:** the position of an item within it. **Attempt:** one try of the operation (`AttemptId`).
+- **Event kinds:** verification (what was compared), decision (what policy said, and whether the action was withheld) and outcome (what was observed after a planned action).
+- **Evidence reference:** an identifier that points to independently retained evidence (a captured request, a facts snapshot). It is a pointer, not the data.
+- **Finding code, gap code:** short ASCII codes for what was found and for what evidence was missing.
+- **Withheld:** the host did not let the action proceed. A denied or incomplete decision should be withheld by the host (the type does not enforce it: a `Deny` with `ActionWithheld` false constructs, and means a shadow or inspection route). A decision that was allowed can still be withheld, for example when durable evidence is required and unavailable.
+- **Writer:** an `IAuditWriter`: something that takes an event and returns a receipt.
+- **Receipt:** the writer's answer for one append: a status, a reason, the writer's identity and a copy of the event's identity and fingerprint.
+- **COMMITTED, ACCEPTED, FAILED, UNKNOWN:** the four receipt statuses. COMMITTED: durably committed by an authoritative writer. ACCEPTED: held by a volatile or best-effort destination. FAILED: this append stored nothing. UNKNOWN: ambiguous. See [Concepts](concepts.md#receipts).
+- **Authoritative writer:** the one writer instance, with a configured identity, that a route trusts for durable evidence.
+- **Canonical record, encoded size, content fingerprint:** see the [encoded-size model](encoded-size-model.md).
+- **Eviction:** the memory writer dropping its oldest retained events to stay within its bounds. It is counted in the statistics.

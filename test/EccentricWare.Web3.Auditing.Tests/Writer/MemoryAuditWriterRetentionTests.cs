@@ -25,7 +25,7 @@ public sealed class MemoryAuditWriterRetentionTests
         Assert.IsTrue(byContent.IsBoundTo(writer.WriterId, separateButIdentical));
         MemoryAuditWriterStatistics s = writer.GetStatistics();
         Assert.AreEqual(1, s.RetainedEvents);
-        Assert.AreEqual(1, s.AcceptedEvents);
+        Assert.AreEqual(1, s.AppendedEvents);
         Assert.AreEqual(2, s.DuplicateRetries);
         Assert.AreSame(first, writer.GetRetainedEvents()[0], "the original instance stays");
     }
@@ -173,6 +173,7 @@ public sealed class MemoryAuditWriterRetentionTests
     [TestMethod]
     public async Task PerEventLimit_IsMeasuredInUtf8Bytes_NotCharacters()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         // Same number of characters, different encoded size.
         Web3AuditEvent ascii = (EventSpec.Decision() with { Scope = new string('e', 32) }).Build();
         Web3AuditEvent twoByte = (EventSpec.Decision() with { Scope = new string('\u00E9', 32) }).Build();
@@ -200,7 +201,7 @@ public sealed class MemoryAuditWriterRetentionTests
         CollectionAssert.AreEqual(new[] { "evt-00000003", "evt-00000004", "evt-00000005" }, Ids(writer));
         MemoryAuditWriterStatistics s = writer.GetStatistics();
         Assert.AreEqual(3, s.RetainedEvents);
-        Assert.AreEqual(5, s.AcceptedEvents);
+        Assert.AreEqual(5, s.AppendedEvents);
         Assert.AreEqual(2, s.EvictedEvents);
         Assert.AreEqual(2L * size, s.EvictedEncodedBytes);
         Assert.AreEqual(3L * size, s.RetainedEncodedBytes);
@@ -305,7 +306,7 @@ public sealed class MemoryAuditWriterRetentionTests
         MemoryAuditWriterStatistics s = writer.GetStatistics();
         Assert.AreEqual(a.GetCanonicalEncodedSize() + (long)b.GetCanonicalEncodedSize(), s.EvictedEncodedBytes);
         Assert.AreEqual(c.GetCanonicalEncodedSize(), s.RetainedEncodedBytes);
-        Assert.AreEqual(s.AcceptedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
+        Assert.AreEqual(s.AppendedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
     }
 
     [TestMethod]
@@ -339,7 +340,7 @@ public sealed class MemoryAuditWriterRetentionTests
         Assert.IsTrue(receipt.IsBoundTo(writer.WriterId, e));
         MemoryAuditWriterStatistics s = writer.GetStatistics();
         Assert.AreEqual(0, s.RetainedEvents);
-        Assert.AreEqual(0, s.AcceptedEvents);
+        Assert.AreEqual(0, s.AppendedEvents);
         Assert.AreEqual(1, s.CancelledWrites);
         Assert.IsEmpty(writer.GetRetainedEvents());
     }
@@ -405,8 +406,8 @@ public sealed class MemoryAuditWriterRetentionTests
         MemoryAuditWriterStatistics s = writer.GetStatistics();
         Assert.AreEqual(2, s.RetainedEvents);
         Assert.AreEqual(2L * size, s.RetainedEncodedBytes);
-        Assert.AreEqual(3, s.AcceptedEvents);
-        Assert.AreEqual(3L * size, s.AcceptedEncodedBytes);
+        Assert.AreEqual(3, s.AppendedEvents);
+        Assert.AreEqual(3L * size, s.AppendedEncodedBytes);
         Assert.AreEqual(2, s.DuplicateRetries);
         Assert.AreEqual(1, s.EvictedEvents);
         Assert.AreEqual((long)size, s.EvictedEncodedBytes);
@@ -431,9 +432,9 @@ public sealed class MemoryAuditWriterRetentionTests
         Assert.AreEqual(256, s.RetainedEvents);
         Assert.AreEqual(256L * size, s.RetainedEncodedBytes);
         Assert.IsLessThanOrEqualTo(1024 * 1024, s.RetainedEncodedBytes);
-        Assert.AreEqual(writes, s.AcceptedEvents);
+        Assert.AreEqual(writes, s.AppendedEvents);
         Assert.AreEqual(writes - 256, s.EvictedEvents);
-        Assert.AreEqual(s.AcceptedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
+        Assert.AreEqual(s.AppendedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
         Assert.AreEqual($"evt-{writes - 256:D8}", writer.GetRetainedEvents()[0].EventId);
         Assert.AreEqual($"evt-{writes - 1:D8}", writer.GetRetainedEvents()[^1].EventId);
     }

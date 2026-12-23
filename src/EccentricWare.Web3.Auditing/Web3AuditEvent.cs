@@ -15,6 +15,8 @@ namespace EccentricWare.Web3.Auditing;
 /// Equality is content equality over every field, including <see cref="ObservedAt"/> to the millisecond. Writers use it to
 /// tell an identical retry from a conflict for the same <see cref="Scope"/> and <see cref="EventId"/>. To retry safely, keep
 /// the event and send the same object again: an event rebuilt with a fresh timestamp is different content and conflicts.
+/// There is deliberately no <c>==</c> operator: <c>a == b</c> compares references, while <see cref="Equals(Web3AuditEvent?)"/>
+/// and <see cref="GetHashCode"/> compare content.
 /// </para>
 /// </remarks>
 public sealed class Web3AuditEvent : IEquatable<Web3AuditEvent>
@@ -36,6 +38,13 @@ public sealed class Web3AuditEvent : IEquatable<Web3AuditEvent>
 
     private readonly long _observedAtUnixMilliseconds;
 
+    // Lazily computed, once, in the single canonical pass. _encodedSize is 0 until the pair is published: a valid event is
+    // never smaller than 128 bytes. The fingerprint is written first and the size last, both with release semantics. Two
+    // threads that race both compute and write identical values, so the race is benign and the event stays observably
+    // immutable.
+    private int _encodedSize;
+    private ulong _contentFingerprint;
+
     /// <summary>Creates and validates an audit event. Any rule violation throws and nothing is created.</summary>
     /// <param name="kind">The role of the event. Must be defined and not <see cref="Web3AuditEventKind.None"/>.</param>
     /// <param name="scope">The trusted scope (tenant or account boundary), chosen by the host, never by the client.</param>
@@ -44,7 +53,7 @@ public sealed class Web3AuditEvent : IEquatable<Web3AuditEvent>
     /// <param name="operationId">The workflow or operation the event belongs to.</param>
     /// <param name="itemOrdinal">The zero-based position of the item within the operation.</param>
     /// <param name="attemptId">The attempt of the operation the event belongs to.</param>
-    /// <param name="observedAt">When the host observed the fact. Normalised to UTC and truncated to whole milliseconds. Must not precede 1970-01-01.</param>
+    /// <param name="observedAt">When the host observed the fact. Normalised to UTC (a non-UTC offset is converted) and truncated to whole milliseconds. Must not precede 1970-01-01 UTC; there is no upper bound below year 9999. A <see cref="DateTime"/> of kind Unspecified converts through .NET local-time rules, so pass a UTC value.</param>
     /// <param name="parentEventId">The event this one follows in the same scope. Required for an outcome, optional otherwise. Only its form is checked: the constructor and the writers do not check that the parent exists or is retained.</param>
     /// <param name="disposition">The policy decision. Required for a decision, <see cref="AuditDisposition.None"/> or <see cref="AuditDisposition.NotRun"/> for a verification, <see cref="AuditDisposition.None"/> for an outcome.</param>
     /// <param name="comparison">The expectation comparison. Not allowed on an outcome.</param>
@@ -214,10 +223,45 @@ public sealed class Web3AuditEvent : IEquatable<Web3AuditEvent>
     public ImmutableArray<string> EvidenceReferences { get; }
 
     /// <summary>
-    /// Returns the size in bytes of the canonical UTF-8 record (see the encoded-size model in the package README).
-    /// One non-allocating pass; nothing is serialised. It is an encoded size, not managed memory.
+    /// The size in bytes of the canonical UTF-8 record. It is computed once, in the same single non-allocating pass as
+    /// <see cref="ContentFingerprint"/>, and cached; later calls are a field read. Nothing is serialised. It is an encoded size,
+    /// not managed memory. The model is specified at https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/encoded-size-model.md.
     /// </summary>
-    public int GetCanonicalEncodedSize() => AuditEncodedSize.Measure(this);
+    public int GetCanonicalEncodedSize()
+    {
+        int size = Volatile.Read(ref _encodedSize);
+        return size != 0 ? size : ComputeCanonical();
+    }
+
+    /// <summary>
+    /// A 64-bit fingerprint of the content: the FNV-1a hash (offset basis <c>0xcbf29ce484222325</c>, prime <c>0x100000001b3</c>)
+    /// over exactly the canonical UTF-8 record bytes whose length is <see cref="GetCanonicalEncodedSize"/>. It is stable across
+    /// processes, runtimes and releases of the same schema, so a durable writer in another package can reproduce it. Equal
+    /// events have equal fingerprints. It is a guard against mixing up events and receipts, not tamper evidence: FNV-1a is not
+    /// a cryptographic hash and an attacker can construct collisions. Computed once and cached with the size. Use it as an index
+    /// key or a quick reject, never as the proof that two events have identical content: to decide that, compare the events
+    /// with <see cref="Equals(Web3AuditEvent?)"/> or compare the stored canonical records.
+    /// </summary>
+    public ulong ContentFingerprint
+    {
+        get
+        {
+            if (Volatile.Read(ref _encodedSize) == 0)
+            {
+                ComputeCanonical();
+            }
+
+            return Volatile.Read(ref _contentFingerprint);
+        }
+    }
+
+    private int ComputeCanonical()
+    {
+        int size = AuditEncodedSize.Measure(this, out ulong fingerprint);
+        Volatile.Write(ref _contentFingerprint, fingerprint);
+        Volatile.Write(ref _encodedSize, size);
+        return size;
+    }
 
     /// <summary>Content equality over every field. Order of codes and references matters.</summary>
     /// <param name="other">The event to compare with.</param>

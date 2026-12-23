@@ -1,57 +1,70 @@
 # Getting started
 
-This page takes you from nothing to one retained audit event and one receipt. No keys, network or database are involved.
+This page takes you from nothing to one retained audit event and one receipt. No keys, network or database are involved. Terms are in the [glossary](glossary-and-context.md).
 
 ## Install
 
-No version of `EccentricWare.Web3.Auditing` has been released. Once one is, add it from nuget.org:
+**No version of `EccentricWare.Web3.Auditing` has been published.** Once one is, add it from nuget.org:
 
 ```text
 dotnet add package EccentricWare.Web3.Auditing
 ```
 
-The package targets `net10.0` and has no runtime package dependencies. Until a release exists, work from this repository's source.
+Before a release, reference the project (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0` and has no runtime package dependencies.
+
+**Keep your own project outside this repository.** A project placed under the repository root inherits its `Directory.Build.props`: warnings are errors and the analyzers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
 
 ## Write one event
 
+The samples below are complete methods. Put them in a static class in your own namespace, with `using EccentricWare.Web3.Auditing;` (the first sample shows the wrapper). They assume implicit usings (`System`, `System.Threading`, `System.Threading.Tasks`, `System.Collections.Generic`), which a default `net10.0` project enables. Without them, add those `using` lines.
+
+<!-- sample: quick-start -->
 ```csharp
-// sample: quick-start
-public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+using EccentricWare.Web3.Auditing;
+
+namespace MyHost;
+
+public static class AuditExamples
 {
-    // Build the event once and keep it. To retry, send this same object again: an event rebuilt
-    // with a fresh timestamp is different content, and the writer rejects it as a conflict.
-    Web3AuditEvent decision = new(
-        Web3AuditEventKind.Decision,
-        scope: "tenant-a",
-        producer: "chaindall.host",
-        eventId: "evt-0001",
-        operationId: "op-0001",
-        itemOrdinal: 0,
-        attemptId: "attempt-1",
-        observedAt: DateTimeOffset.UtcNow,
-        disposition: AuditDisposition.Deny,
-        comparison: AuditComparison.Mismatch,
-        actionWithheld: true,
-        requestReference: "req:0001",
-        findingCodes: ["AMOUNT_MISMATCH"]);
+    public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+    {
+        // Build the event once and keep it. To retry, send this same object again: an event rebuilt
+        // with a fresh timestamp is different content, and the writer rejects it as a conflict.
+        Web3AuditEvent decision = new(
+            Web3AuditEventKind.Decision,
+            scope: "tenant-a",
+            producer: "chaindall.host",
+            eventId: "evt-0001",
+            operationId: "op-0001",
+            itemOrdinal: 0,
+            attemptId: "attempt-1",
+            observedAt: DateTimeOffset.UtcNow,
+            disposition: AuditDisposition.Deny,
+            comparison: AuditComparison.Mismatch,
+            actionWithheld: true,
+            requestReference: "req:0001",
+            findingCodes: ["AMOUNT_MISMATCH"]);
 
-    AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+        AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
 
-    // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
-    return receipt;
+        // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
+        return receipt;
+    }
 }
 ```
 
 What happens:
 
-1. The `Web3AuditEvent` constructor validates every field. A violation throws and nothing is created. See [Event reference](event-reference.md) and [Errors and outcomes](errors-and-outcomes.md).
-2. `MemoryAuditWriter.WriteAsync` measures the canonical encoded size once, then retains the event if it fits. The returned task is already complete.
-3. The receipt says `Accepted` with reason `Retained`. That means "held in volatile memory". It does not mean "durably stored". See [Concepts and delivery semantics](concepts.md).
+1. The `Web3AuditEvent` constructor validates every field. A violation throws and nothing is created ([Event reference](event-reference.md), [Errors and outcomes](errors-and-outcomes.md)). The code lists take arrays or collection expressions; for a `List<string>` use `.ToArray()`.
+2. `MemoryAuditWriter.WriteAsync` retains the event if it fits. The returned task is already complete.
+3. The receipt says ACCEPTED with reason `Retained`: held in volatile memory, not durable ([Concepts](concepts.md)).
 
 ## Read it back
 
+The following sample also needs `using System.Collections.Immutable;`.
+
+<!-- sample: inspect -->
 ```csharp
-// sample: inspect
 public static (ImmutableArray<Web3AuditEvent> Events, MemoryAuditWriterStatistics Statistics) Inspect(MemoryAuditWriter writer)
 {
     // Both are immutable copies. Events are immutable, so keeping the snapshot is safe.
@@ -59,7 +72,7 @@ public static (ImmutableArray<Web3AuditEvent> Events, MemoryAuditWriterStatistic
     MemoryAuditWriterStatistics statistics = writer.GetStatistics();
 
     // Retained and lost evidence always balance.
-    long evicted = statistics.AcceptedEvents - statistics.RetainedEvents;
+    long evicted = statistics.AppendedEvents - statistics.RetainedEvents;
     if (evicted != statistics.EvictedEvents)
     {
         throw new InvalidOperationException("The counters do not balance.");
@@ -71,10 +84,10 @@ public static (ImmutableArray<Web3AuditEvent> Events, MemoryAuditWriterStatistic
 
 ## Choose limits
 
-`new MemoryAuditWriter()` uses the trial defaults: 4 KiB per encoded event, 256 events and 1 MiB in total. For tests you can go smaller:
+`new MemoryAuditWriter()` uses the defaults in [Memory writer](memory-writer.md#options-and-limits). For tests you can go smaller:
 
+<!-- sample: writer-options -->
 ```csharp
-// sample: writer-options
 public static MemoryAuditWriter SmallWriterForATest() => new(new MemoryAuditWriterOptions
 {
     MaxEventBytes = 1024,
@@ -84,10 +97,9 @@ public static MemoryAuditWriter SmallWriterForATest() => new(new MemoryAuditWrit
 });
 ```
 
-See [Memory writer](memory-writer.md) for what each limit does.
-
 ## Next
 
 - Record a verification, a decision and a linked outcome: [Event reference](event-reference.md).
 - Decide what your host does when evidence cannot be made durable: [Requiring durable evidence](durable-evidence.md).
 - Understand what you lose when the writer evicts: [Memory writer](memory-writer.md).
+- Something rejected? [Troubleshooting](troubleshooting.md).

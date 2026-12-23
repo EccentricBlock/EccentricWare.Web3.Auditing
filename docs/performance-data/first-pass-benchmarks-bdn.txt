@@ -1,0 +1,16 @@
+```
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]    : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  FirstPass : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=FirstPass  InvocationCount=4096  IterationCount=25  
+LaunchCount=1  RunStrategy=Throughput  WarmupCount=3  
+
+```
+| Method                                                                                        | Mean     | Error    | StdDev   | Allocated |
+|---------------------------------------------------------------------------------------------- |---------:|---------:|---------:|----------:|
+| "First size and fingerprint pass on a fresh 562-byte event"                                   | 574.8 ns | 20.30 ns | 24.92 ns |         - |
+| "First append of a fresh event, evicting one (first pass plus append, construction excluded)" | 685.9 ns | 22.94 ns | 27.31 ns |     152 B |

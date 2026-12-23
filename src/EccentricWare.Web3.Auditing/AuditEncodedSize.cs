@@ -4,170 +4,221 @@ using System.Text;
 namespace EccentricWare.Web3.Auditing;
 
 /// <summary>
-/// The canonical encoded-size model. The size of an event is the UTF-8 byte length of one compact JSON object, with no
-/// trailing newline, fixed field order, and absent optional fields omitted. Nothing is built: this adds up lengths in one
-/// pass. Validation guarantees that no value needs JSON escaping, so the model stays exact. The README states the model
-/// field by field and the tests compare it with an independent encoder.
+/// The canonical record, measured and fingerprinted in one pass. The canonical encoded size of an event is the UTF-8 byte
+/// length of one compact JSON object, with no trailing newline, a fixed member order and absent optional members omitted.
+/// The content fingerprint is the FNV-1a 64-bit hash of exactly those bytes. Nothing is built: each piece of the record is
+/// counted and hashed as it is produced. Validation guarantees that no value needs JSON escaping, so the model stays exact.
+/// The model and the fingerprint are specified at https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/encoded-size-model.md, and the tests compare both with an
+/// independent encoder.
 /// </summary>
 internal static class AuditEncodedSize
 {
-    // The overhead of one object member, `,"key":`, is key length + 4. The first member has no comma; see Measure.
-    private const int MemberOverhead = 4;
+    private const ulong FnvOffsetBasis = 0xcbf29ce484222325;
+    private const ulong FnvPrime = 0x100000001b3;
 
-    // Field names, in canonical order. Only their lengths matter here; the tests carry their own copy of the names.
-    private const string VersionKey = "v";
-    private const string KindKey = "kind";
-    private const string ScopeKey = "scope";
-    private const string ProducerKey = "producer";
-    private const string EventIdKey = "eventId";
-    private const string OperationIdKey = "operationId";
-    private const string ItemKey = "item";
-    private const string AttemptIdKey = "attemptId";
-    private const string ObservedAtKey = "observedAt";
-    private const string ParentEventIdKey = "parentEventId";
-    private const string DispositionKey = "disposition";
-    private const string ComparisonKey = "comparison";
-    private const string WithheldKey = "withheld";
-    private const string OutcomeKey = "outcome";
-    private const string ExpectationLinkKey = "expectationLink";
-    private const string RequestRefKey = "requestRef";
-    private const string ExpectationRefKey = "expectationRef";
-    private const string PolicyRefKey = "policyRef";
-    private const string FactsRefKey = "factsRef";
-    private const string EngineRefKey = "engineRef";
-    private const string PackRefKey = "packRef";
-    private const string FindingsKey = "findings";
-    private const string GapsKey = "gaps";
-    private const string EvidenceKey = "evidence";
+    // Identifiers are at most 64 UTF-8 bytes and codes at most 48 ASCII bytes. 256 leaves room for any one value.
+    private const int ValueBufferBytes = 256;
 
-    internal static int Measure(Web3AuditEvent e)
+    /// <summary>Measures and fingerprints <paramref name="e"/>. The size is also the length of the hashed byte sequence.</summary>
+    internal static int Measure(Web3AuditEvent e, out ulong fingerprint)
     {
-        // Two braces, less the comma every member adds in front of itself and the first member does not need.
-        int size = 1;
+        Accumulator a = new(FnvOffsetBasis);
 
-        size += MemberOverhead + VersionKey.Length + Digits(Web3AuditEvent.CurrentSchemaVersion);
-        size += Text(KindKey, KindName(e.Kind));
-        size += Text(ScopeKey, e.Scope);
-        size += Text(ProducerKey, e.Producer);
-        size += Text(EventIdKey, e.EventId);
-        size += Text(OperationIdKey, e.OperationId);
-        size += MemberOverhead + ItemKey.Length + Digits(e.ItemOrdinal);
-        size += Text(AttemptIdKey, e.AttemptId);
-        size += MemberOverhead + ObservedAtKey.Length + Digits(e.ObservedAtUnixMilliseconds);
+        a.Raw("{\"v\":"u8);
+        a.Number(Web3AuditEvent.CurrentSchemaVersion);
+        a.Raw(",\"kind\":"u8);
+        a.Raw(KindName(e.Kind));
+        a.Text(",\"scope\":"u8, e.Scope);
+        a.Text(",\"producer\":"u8, e.Producer);
+        a.Text(",\"eventId\":"u8, e.EventId);
+        a.Text(",\"operationId\":"u8, e.OperationId);
+        a.Raw(",\"item\":"u8);
+        a.Number(e.ItemOrdinal);
+        a.Text(",\"attemptId\":"u8, e.AttemptId);
+        a.Raw(",\"observedAt\":"u8);
+        a.Number(e.ObservedAtUnixMilliseconds);
 
         if (e.ParentEventId is not null)
         {
-            size += Text(ParentEventIdKey, e.ParentEventId);
+            a.Text(",\"parentEventId\":"u8, e.ParentEventId);
         }
 
         if (e.Disposition != AuditDisposition.None)
         {
-            size += Text(DispositionKey, DispositionName(e.Disposition));
+            a.Raw(",\"disposition\":"u8);
+            a.Raw(DispositionName(e.Disposition));
         }
 
         if (e.Comparison != AuditComparison.None)
         {
-            size += Text(ComparisonKey, ComparisonName(e.Comparison));
+            a.Raw(",\"comparison\":"u8);
+            a.Raw(ComparisonName(e.Comparison));
         }
 
         if (e.ActionWithheld)
         {
-            size += MemberOverhead + WithheldKey.Length + 4; // true
+            a.Raw(",\"withheld\":true"u8);
         }
 
         if (e.ObservedOutcome != AuditObservedOutcome.None)
         {
-            size += Text(OutcomeKey, OutcomeName(e.ObservedOutcome));
+            a.Raw(",\"outcome\":"u8);
+            a.Raw(OutcomeName(e.ObservedOutcome));
         }
 
         if (e.ExpectationLink != AuditExpectationLink.Unspecified)
         {
-            size += Text(ExpectationLinkKey, ExpectationLinkName(e.ExpectationLink));
+            a.Raw(",\"expectationLink\":"u8);
+            a.Raw(ExpectationLinkName(e.ExpectationLink));
         }
 
-        size += OptionalText(RequestRefKey, e.RequestReference);
-        size += OptionalText(ExpectationRefKey, e.ExpectationReference);
-        size += OptionalText(PolicyRefKey, e.PolicyReference);
-        size += OptionalText(FactsRefKey, e.FactsReference);
-        size += OptionalText(EngineRefKey, e.EngineReference);
-        size += OptionalText(PackRefKey, e.PackReference);
-        size += List(FindingsKey, e.FindingCodes);
-        size += List(GapsKey, e.GapCodes);
-        size += List(EvidenceKey, e.EvidenceReferences);
-        return size;
+        if (e.RequestReference is not null)
+        {
+            a.Text(",\"requestRef\":"u8, e.RequestReference);
+        }
+
+        if (e.ExpectationReference is not null)
+        {
+            a.Text(",\"expectationRef\":"u8, e.ExpectationReference);
+        }
+
+        if (e.PolicyReference is not null)
+        {
+            a.Text(",\"policyRef\":"u8, e.PolicyReference);
+        }
+
+        if (e.FactsReference is not null)
+        {
+            a.Text(",\"factsRef\":"u8, e.FactsReference);
+        }
+
+        if (e.EngineReference is not null)
+        {
+            a.Text(",\"engineRef\":"u8, e.EngineReference);
+        }
+
+        if (e.PackReference is not null)
+        {
+            a.Text(",\"packRef\":"u8, e.PackReference);
+        }
+
+        a.List(",\"findings\":["u8, e.FindingCodes);
+        a.List(",\"gaps\":["u8, e.GapCodes);
+        a.List(",\"evidence\":["u8, e.EvidenceReferences);
+        a.Raw("}"u8);
+
+        fingerprint = a.Hash;
+        return a.Size;
     }
 
-    private static int Text(string key, string value) =>
-        MemberOverhead + key.Length + 2 + Encoding.UTF8.GetByteCount(value);
-
-    private static int OptionalText(string key, string? value) => value is null ? 0 : Text(key, value);
-
-    private static int List(string key, ImmutableArray<string> values)
+    private struct Accumulator(ulong hash)
     {
-        if (values.Length == 0)
+        internal int Size;
+        internal ulong Hash = hash;
+
+        internal void Raw(ReadOnlySpan<byte> bytes)
         {
-            return 0;
+            ulong h = Hash;
+            foreach (byte b in bytes)
+            {
+                h = (h ^ b) * FnvPrime;
+            }
+
+            Hash = h;
+            Size += bytes.Length;
         }
 
-        // `[`, `]`, a comma between elements, and each element in quotes.
-        int size = MemberOverhead + key.Length + 2 + (values.Length - 1);
-        for (int i = 0; i < values.Length; i++)
+        // key is the member prefix, for example ,"scope": . The value follows in quotes.
+        internal void Text(ReadOnlySpan<byte> key, string value)
         {
-            size += 2 + Encoding.UTF8.GetByteCount(values[i]);
+            Raw(key);
+            Raw("\""u8);
+            Value(value);
+            Raw("\""u8);
         }
 
-        return size;
+        internal void List(ReadOnlySpan<byte> key, ImmutableArray<string> values)
+        {
+            if (values.Length == 0)
+            {
+                return;
+            }
+
+            Raw(key);
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (i > 0)
+                {
+                    Raw(","u8);
+                }
+
+                Raw("\""u8);
+                Value(values[i]);
+                Raw("\""u8);
+            }
+
+            Raw("]"u8);
+        }
+
+        internal void Number(long value)
+        {
+            Span<byte> digits = stackalloc byte[20];
+            int i = digits.Length;
+            do
+            {
+                digits[--i] = (byte)('0' + (value % 10));
+                value /= 10;
+            }
+            while (value != 0);
+
+            Raw(digits[i..]);
+        }
+
+        private void Value(string value)
+        {
+            Span<byte> buffer = stackalloc byte[ValueBufferBytes];
+            int written = Encoding.UTF8.GetBytes(value, buffer);
+            Raw(buffer[..written]);
+        }
     }
 
-    private static int Digits(long value)
+    private static ReadOnlySpan<byte> KindName(Web3AuditEventKind kind) => kind switch
     {
-        int digits = 1;
-        while (value >= 10)
-        {
-            value /= 10;
-            digits++;
-        }
-
-        return digits;
-    }
-
-    private static string KindName(Web3AuditEventKind kind) => kind switch
-    {
-        Web3AuditEventKind.Verification => "verification",
-        Web3AuditEventKind.Decision => "decision",
-        _ => "outcome",
+        Web3AuditEventKind.Verification => "\"verification\""u8,
+        Web3AuditEventKind.Decision => "\"decision\""u8,
+        _ => "\"outcome\""u8,
     };
 
-    private static string DispositionName(AuditDisposition value) => value switch
+    private static ReadOnlySpan<byte> DispositionName(AuditDisposition value) => value switch
     {
-        AuditDisposition.Allow => "allow",
-        AuditDisposition.Deny => "deny",
-        AuditDisposition.Review => "review",
-        AuditDisposition.Unknown => "unknown",
-        _ => "notRun",
+        AuditDisposition.Allow => "\"allow\""u8,
+        AuditDisposition.Deny => "\"deny\""u8,
+        AuditDisposition.Review => "\"review\""u8,
+        AuditDisposition.Unknown => "\"unknown\""u8,
+        _ => "\"notRun\""u8,
     };
 
-    private static string ComparisonName(AuditComparison value) => value switch
+    private static ReadOnlySpan<byte> ComparisonName(AuditComparison value) => value switch
     {
-        AuditComparison.Match => "match",
-        AuditComparison.Mismatch => "mismatch",
-        AuditComparison.NotRequested => "notRequested",
-        _ => "incomplete",
+        AuditComparison.Match => "\"match\""u8,
+        AuditComparison.Mismatch => "\"mismatch\""u8,
+        AuditComparison.NotRequested => "\"notRequested\""u8,
+        _ => "\"incomplete\""u8,
     };
 
-    private static string OutcomeName(AuditObservedOutcome value) => value switch
+    private static ReadOnlySpan<byte> OutcomeName(AuditObservedOutcome value) => value switch
     {
-        AuditObservedOutcome.NotDispatched => "notDispatched",
-        AuditObservedOutcome.Succeeded => "succeeded",
-        AuditObservedOutcome.Failed => "failed",
-        _ => "unknown",
+        AuditObservedOutcome.NotDispatched => "\"notDispatched\""u8,
+        AuditObservedOutcome.Succeeded => "\"succeeded\""u8,
+        AuditObservedOutcome.Failed => "\"failed\""u8,
+        _ => "\"unknown\""u8,
     };
 
-    private static string ExpectationLinkName(AuditExpectationLink value) => value switch
+    private static ReadOnlySpan<byte> ExpectationLinkName(AuditExpectationLink value) => value switch
     {
-        AuditExpectationLink.Linked => "linked",
-        AuditExpectationLink.Missing => "missing",
-        AuditExpectationLink.SuppliedIncomplete => "suppliedIncomplete",
-        _ => "optionalAbsent",
+        AuditExpectationLink.Linked => "\"linked\""u8,
+        AuditExpectationLink.Missing => "\"missing\""u8,
+        AuditExpectationLink.SuppliedIncomplete => "\"suppliedIncomplete\""u8,
+        _ => "\"optionalAbsent\""u8,
     };
 }

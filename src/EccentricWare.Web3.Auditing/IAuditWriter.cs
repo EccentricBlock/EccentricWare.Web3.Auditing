@@ -9,7 +9,10 @@ public interface IAuditWriter
     /// A token that can abandon the append before it is retained. A writer reports cancellation through
     /// the receipt, not an exception, so the caller can tell that nothing was stored.
     /// </param>
-    /// <returns>A receipt bound to this writer, the event's scope and the event's ID.</returns>
+    /// <returns>
+    /// A receipt bound to this writer's identity and to the exact event: its scope, event ID, kind, operation ID, item ordinal,
+    /// attempt ID and content fingerprint.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken);
 }

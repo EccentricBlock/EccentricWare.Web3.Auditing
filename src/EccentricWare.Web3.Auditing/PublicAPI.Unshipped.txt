@@ -25,9 +25,15 @@ EccentricWare.Web3.Auditing.AuditObservedOutcome.NotDispatched = 1 -> EccentricW
 EccentricWare.Web3.Auditing.AuditObservedOutcome.Succeeded = 2 -> EccentricWare.Web3.Auditing.AuditObservedOutcome
 EccentricWare.Web3.Auditing.AuditObservedOutcome.Unknown = 4 -> EccentricWare.Web3.Auditing.AuditObservedOutcome
 EccentricWare.Web3.Auditing.AuditReceipt
-EccentricWare.Web3.Auditing.AuditReceipt.AuditReceipt(EccentricWare.Web3.Auditing.AuditReceiptStatus status, EccentricWare.Web3.Auditing.AuditReceiptReason reason, string! writerId, string! scope, string! eventId) -> void
+EccentricWare.Web3.Auditing.AuditReceipt.AttemptId.get -> string!
+EccentricWare.Web3.Auditing.AuditReceipt.AuditReceipt(EccentricWare.Web3.Auditing.AuditReceiptStatus status, EccentricWare.Web3.Auditing.AuditReceiptReason reason, string! writerId, EccentricWare.Web3.Auditing.Web3AuditEvent! entry) -> void
+EccentricWare.Web3.Auditing.AuditReceipt.ContentFingerprint.get -> ulong
 EccentricWare.Web3.Auditing.AuditReceipt.EventId.get -> string!
 EccentricWare.Web3.Auditing.AuditReceipt.IsBoundTo(string! writerId, EccentricWare.Web3.Auditing.Web3AuditEvent! entry) -> bool
+EccentricWare.Web3.Auditing.AuditReceipt.IsCommittedFor(string! writerId, EccentricWare.Web3.Auditing.Web3AuditEvent! entry) -> bool
+EccentricWare.Web3.Auditing.AuditReceipt.ItemOrdinal.get -> int
+EccentricWare.Web3.Auditing.AuditReceipt.Kind.get -> EccentricWare.Web3.Auditing.Web3AuditEventKind
+EccentricWare.Web3.Auditing.AuditReceipt.OperationId.get -> string!
 EccentricWare.Web3.Auditing.AuditReceipt.Reason.get -> EccentricWare.Web3.Auditing.AuditReceiptReason
 EccentricWare.Web3.Auditing.AuditReceipt.Scope.get -> string!
 EccentricWare.Web3.Auditing.AuditReceipt.Status.get -> EccentricWare.Web3.Auditing.AuditReceiptStatus
@@ -64,8 +70,8 @@ EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.MemoryAuditWriterOptions() 
 EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.WriterId.get -> string?
 EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.WriterId.init -> void
 EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics
-EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.AcceptedEncodedBytes.get -> long
-EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.AcceptedEvents.get -> long
+EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.AppendedEncodedBytes.get -> long
+EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.AppendedEvents.get -> long
 EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.CancelledWrites.get -> long
 EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.DuplicateRetries.get -> long
 EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics.EvictedEncodedBytes.get -> long
@@ -78,6 +84,7 @@ EccentricWare.Web3.Auditing.Web3AuditEvent
 EccentricWare.Web3.Auditing.Web3AuditEvent.ActionWithheld.get -> bool
 EccentricWare.Web3.Auditing.Web3AuditEvent.AttemptId.get -> string!
 EccentricWare.Web3.Auditing.Web3AuditEvent.Comparison.get -> EccentricWare.Web3.Auditing.AuditComparison
+EccentricWare.Web3.Auditing.Web3AuditEvent.ContentFingerprint.get -> ulong
 EccentricWare.Web3.Auditing.Web3AuditEvent.Disposition.get -> EccentricWare.Web3.Auditing.AuditDisposition
 EccentricWare.Web3.Auditing.Web3AuditEvent.EngineReference.get -> string?
 EccentricWare.Web3.Auditing.Web3AuditEvent.Equals(EccentricWare.Web3.Auditing.Web3AuditEvent? other) -> bool

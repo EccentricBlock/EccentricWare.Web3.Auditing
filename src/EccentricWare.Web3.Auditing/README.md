@@ -1,36 +1,41 @@
 # EccentricWare.Web3.Auditing
 
-An immutable, validated audit event, a compact receipt, an `IAuditWriter` and one bounded in-memory writer, for recording EVM verification and decision evidence. No runtime package dependencies. Targets `net10.0`.
-
-**Status.** No version has been released. This page describes the source; the first release version is a human decision.
+An immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter` and one bounded in-memory writer, for recording EVM verification and decision evidence. No runtime package dependencies. Targets `net10.0`.
 
 ## Usage
 
+<!-- sample: quick-start -->
 ```csharp
-// sample: quick-start
-public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+using EccentricWare.Web3.Auditing;
+
+namespace MyHost;
+
+public static class AuditExamples
 {
-    // Build the event once and keep it. To retry, send this same object again: an event rebuilt
-    // with a fresh timestamp is different content, and the writer rejects it as a conflict.
-    Web3AuditEvent decision = new(
-        Web3AuditEventKind.Decision,
-        scope: "tenant-a",
-        producer: "chaindall.host",
-        eventId: "evt-0001",
-        operationId: "op-0001",
-        itemOrdinal: 0,
-        attemptId: "attempt-1",
-        observedAt: DateTimeOffset.UtcNow,
-        disposition: AuditDisposition.Deny,
-        comparison: AuditComparison.Mismatch,
-        actionWithheld: true,
-        requestReference: "req:0001",
-        findingCodes: ["AMOUNT_MISMATCH"]);
+    public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+    {
+        // Build the event once and keep it. To retry, send this same object again: an event rebuilt
+        // with a fresh timestamp is different content, and the writer rejects it as a conflict.
+        Web3AuditEvent decision = new(
+            Web3AuditEventKind.Decision,
+            scope: "tenant-a",
+            producer: "chaindall.host",
+            eventId: "evt-0001",
+            operationId: "op-0001",
+            itemOrdinal: 0,
+            attemptId: "attempt-1",
+            observedAt: DateTimeOffset.UtcNow,
+            disposition: AuditDisposition.Deny,
+            comparison: AuditComparison.Mismatch,
+            actionWithheld: true,
+            requestReference: "req:0001",
+            findingCodes: ["AMOUNT_MISMATCH"]);
 
-    AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+        AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
 
-    // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
-    return receipt;
+        // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
+        return receipt;
+    }
 }
 ```
 
@@ -42,48 +47,59 @@ Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationTok
 
 One event in, one receipt out. Cancellation, conflicts and oversize come back as receipts, not exceptions.
 
-### Public types
-
-`Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `IAuditWriter`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`.
+Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `IAuditWriter`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`.
 
 ## Delivery semantics
 
-| Status | Meaning |
-| --- | --- |
-| `Committed` | The exact event is durably committed by an authoritative writer. |
-| `Accepted` | A volatile or best-effort destination holds it. Not durable. |
-| `Failed` | This append stored nothing. An earlier copy may still be retained (a pre-cancelled retry of a retained event returns `Failed` while the original stays). |
-| `Unknown` | Ambiguous (a timeout, a lost acknowledgement). Also `default`, so an unset status never reads as success. |
-
-`MemoryAuditWriter` returns `Accepted` only when it retains an event or recognises an identical retry, and `Failed` otherwise. **It never returns `Committed`** (or `Unknown`). A route that needs durable evidence cannot use it and must withhold the action. Check `receipt.IsBoundTo(writerId, entry)` before relying on a status: a receipt is bound to its writer, scope and event ID, and a receipt from another writer or for another event does not satisfy the check. Anyone can create a receipt, so a receipt proves nothing about its issuer beyond the `WriterId` string: take receipts only from the writer instance you hold and compare `WriterId` with its configured identity. The audit key is the scope plus the host-minted event ID. A client-supplied JSON-RPC ID is never the key and is not a field.
+- **COMMITTED:** the exact event is durably committed by an authoritative writer.
+- **ACCEPTED:** a volatile or best-effort destination holds it. Not durable.
+- **FAILED:** this append stored nothing (see [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md#receipts) for what that does not say).
+- **UNKNOWN:** ambiguous, a timeout or a lost acknowledgement. Also `default`, so an unset status never reads as success.
+- **The memory writer never returns COMMITTED.** It returns ACCEPTED when it retains an event or recognises an identical retry, and FAILED otherwise. A route that needs durable evidence cannot use it and must withhold the action.
+- **Receipts bind to the exact event.** Gate on `receipt.IsCommittedFor(writerId, entry)`, not on the status alone. A receipt can be created by any code in the process, so take receipts only from the writer instance you hold and configured as authoritative. [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md) explains the trust model.
+- **The audit key is scope plus a host-minted event ID.** A client JSON-RPC ID is never the key and is not a field.
+- **A retry must be the same event.** Keep the event object. A rebuilt event with a new `ObservedAt` is different content and conflicts. See [Memory writer](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/memory-writer.md#retrying-safely).
 
 ## Limits
 
-| Limit | Value |
-| --- | --- |
-| Per encoded event (memory writer default) | 4 KiB (minimum accepted: 128 bytes, the smallest valid event) |
-| Events retained (default) | 256 |
-| Total encoded payload retained (default) | 1 MiB |
-| Identifier or reference | 64 UTF-8 bytes (not characters) |
-| Finding code or gap code | 48 ASCII characters, 16 per list |
-| Evidence references | 8 |
+The table is checked against the constants in code. The writer defaults are trial starting limits, not measured requirements, and smaller values are allowed.
 
-The writer limits are trial values from the verification design, not measured requirements. Smaller values are allowed. Impossible settings (non-positive values, a per-event limit larger than the total or below 128 bytes) are rejected. When a new event would break the count or byte limit the writer evicts the oldest events first and counts them in `MemoryAuditWriterStatistics`. An oversized event is rejected without evicting anything. An identical retry inside the retained window returns `Accepted` with reason `DuplicateRetry` and adds no record. "Identical" means the same event object, or equal in every field including `ObservedAt` to the millisecond, so keep the event and retry with it: an event rebuilt with a fresh timestamp conflicts. Different content for a retained scope and event ID is rejected with reason `Conflict`. **Eviction ends local deduplication**: after an event is evicted a retry, or a conflicting rewrite, is accepted as new.
+| Limit | Value | Constant |
+| --- | ---: | --- |
+| Writer default: events retained | 256 | `MemoryAuditWriterOptions.DefaultMaxEvents` |
+| Writer default: per-event limit, canonical encoded bytes (4 KiB) | 4,096 | `MemoryAuditWriterOptions.DefaultMaxEventBytes` |
+| Writer default: total retained, canonical encoded bytes (1 MiB) | 1,048,576 | `MemoryAuditWriterOptions.DefaultMaxTotalBytes` |
+| Smallest accepted per-event limit (the smallest valid event) | 128 | `MemoryAuditWriterOptions.MinimumEventBytes` |
+| Identifier or reference, in UTF-8 bytes | 64 | `Web3AuditEvent.MaxIdentifierUtf8Bytes` |
+| Finding or gap code, in ASCII characters | 48 | `Web3AuditEvent.MaxCodeLength` |
+| Finding codes, and gap codes, per event | 16 | `Web3AuditEvent.MaxCodesPerList` |
+| Evidence references per event | 8 | `Web3AuditEvent.MaxEvidenceReferences` |
+| Schema version | 1 | `Web3AuditEvent.CurrentSchemaVersion` |
+| Canonical size of the largest valid event, in bytes | 3,332 | `largest valid event` |
 
-## Encoded size
+- Every valid event fits the default per-event limit.
+- Impossible settings (non-positive values, a per-event limit above the total, a per-event limit below 128 bytes) are rejected.
+- When a new event would break the count or byte limit the writer evicts the oldest events first and counts them. An oversized event is rejected without evicting anything. **Eviction ends local deduplication.**
+- Details: the [event reference](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/event-reference.md#limits) and the [memory writer page](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/memory-writer.md#options-and-limits).
 
-The writer enforces its byte limits on the **canonical encoded size**: the UTF-8 length of one compact JSON object with a fixed member order, absent optional members omitted, values never escaped (validation guarantees none needs it) and no trailing newline. `Web3AuditEvent.GetCanonicalEncodedSize()` computes it in one non-allocating pass. A later JSONL writer must produce the same record. The model is in [docs/encoded-size-model.md](../../docs/encoded-size-model.md). The smallest valid event is 128 bytes. The largest valid event is 3,332 bytes.
+## Encoded size and fingerprint
 
-**Encoded size is not managed memory.** The writer retains the immutable event object, not encoded bytes, and the .NET heap cost per event depends on object overhead, UTF-16 strings and how many strings events share. Do not derive a process memory budget from the encoded limit.
+- The writer enforces its byte limits on the **canonical encoded size**: the UTF-8 length of one compact JSON record with a fixed member order and absent optional members omitted. `GetCanonicalEncodedSize()` computes it once and caches it.
+- `ContentFingerprint` is the FNV-1a 64-bit hash of those bytes. Receipts carry it. It guards against mix-ups and is not tamper evidence.
+- **Encoded size is not managed memory.** The writer retains the event object, not bytes.
+- Details and worked examples: [encoded-size model](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/encoded-size-model.md).
 
 ## Privacy exclusions
 
-An event holds identifiers, enums, short codes and one timestamp, and nothing else. There is no payload bag, free-text field, URL, secret, signature, raw request, exception text or borrowed memory (`Span`, `Memory`, `ReadOnlySequence`). Strings must pass an allowlist (letters and digits of any script plus `_ - . :`, no control, format or whitespace characters) and a heuristic backstop that rejects long hexadecimal runs and credential-like markers (which can also reject vocabulary such as `AUTHORIZATION_MISSING`). Codes are validated ASCII strings, not enums, and an unknown code is kept, never dropped. Everything is validated before retention. A full 64-digit hex digest is rejected as a reference; use a truncated digest, base32 or base64url with a prefix, or a scoped revision identifier. `ParentEventId` is checked for form only, not for existence. See [docs/privacy-and-data-handling.md](../../docs/privacy-and-data-handling.md).
+- An event holds identifiers, enums, short codes and one timestamp, and nothing else: no payload bag, free text, secret, signature, raw request, exception text or borrowed memory.
+- Strings pass an allowlist (Unicode letters and decimal digits in Normalization Form C, plus `_ - . :`) and a backstop for long hexadecimal runs and credential-like markers. The backstop is a typo guard, not a security control.
+- Do not put personal data in identifiers.
+- Details and what the checks cannot catch: [privacy and data handling](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/privacy-and-data-handling.md).
 
 ## Deferred
 
-Not in this package yet: a JSONL file writer, EF Core integration (a separate companion package), an `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters, and host integration. See [docs/deferred-and-compatibility.md](../../docs/deferred-and-compatibility.md).
+A JSONL file writer, EF Core integration (a separate companion package), an `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters and host integration are not in this package yet. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
 
 ## More documentation
 
-[docs/README.md](../../docs/README.md) indexes the full documentation: getting started, concepts, the event field reference, the encoded-size model, the memory writer, privacy, errors and outcomes, requiring durable evidence, deferred features and measured performance.
+The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/README.md) covers getting started, concepts, the event reference, the encoded-size model, the memory writer, privacy, errors, troubleshooting, durable evidence, implementing a writer, compatibility and measured performance.

@@ -104,7 +104,7 @@ public sealed class MemoryAuditWriterBasicsTests
         {
             Assert.IsTrue(r.Status is AuditReceiptStatus.Accepted or AuditReceiptStatus.Failed, $"{r.Status}/{r.Reason}");
             // Re-creating the same receipt through the validating public constructor proves the combination is coherent.
-            AuditReceipt copy = new(r.Status, r.Reason, r.WriterId, r.Scope, r.EventId);
+            AuditReceipt copy = new(r.Status, r.Reason, r.WriterId, first);
             Assert.AreEqual(r.Reason, copy.Reason);
         }
 

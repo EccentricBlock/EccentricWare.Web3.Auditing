@@ -18,6 +18,7 @@ public class AppendBenchmarks
     private MemoryAuditWriter _evictByCount = null!;
     private MemoryAuditWriter _evictByBytes = null!;
     private MemoryAuditWriter _duplicate = null!;
+    private Web3AuditEvent _equalTwin = null!;
     private int _next;
 
     [GlobalSetup]
@@ -40,6 +41,8 @@ public class AppendBenchmarks
         // The same event again and again: the duplicate-retry path.
         _duplicate = BenchEvents.Writer(4096, 256, 1024 * 1024);
         _duplicate.WriteAsync(_events[0], CancellationToken.None).GetAwaiter().GetResult();
+        _equalTwin = BenchEvents.Create(0); // equal to _events[0] but a different instance: no ReferenceEquals shortcut
+        _equalTwin.GetCanonicalEncodedSize(); // a rebuilt event pays its first size pass once; warm it so the benchmark isolates the retry
 
         // Fill both eviction writers so the measured appends are steady state.
         for (int i = 0; i < PoolSize; i++)
@@ -57,13 +60,31 @@ public class AppendBenchmarks
     public AuditReceipt AppendEvictByBytes() =>
         _evictByBytes.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).GetAwaiter().GetResult();
 
-    [Benchmark(Description = "Identical retry (duplicate, no new record)")]
-    public AuditReceipt IdenticalRetry() =>
+    [Benchmark(Description = "Duplicate retry, same instance (ReferenceEquals shortcut)")]
+    public AuditReceipt DuplicateSameInstance() =>
         _duplicate.WriteAsync(_events[0], CancellationToken.None).GetAwaiter().GetResult();
 
-    [Benchmark(Description = "Canonical encoded size only")]
-    public int EncodedSizeOnly() => _events[_next++ & (PoolSize - 1)].GetCanonicalEncodedSize();
+    [Benchmark(Description = "Duplicate retry, equal but distinct instance (full content comparison)")]
+    public AuditReceipt DuplicateEqualInstance() =>
+        _duplicate.WriteAsync(_equalTwin, CancellationToken.None).GetAwaiter().GetResult();
 
-    [Benchmark(Description = "Event construction and validation (not part of append)")]
+    [Benchmark(Description = "Cached size read (already computed)")]
+    public int EncodedSizeCached() => _events[_next++ & (PoolSize - 1)].GetCanonicalEncodedSize();
+
+    [Benchmark(Description = "Cached fingerprint read (already computed)")]
+    public ulong FingerprintCached() => _events[_next++ & (PoolSize - 1)].ContentFingerprint;
+
+    [Benchmark(Baseline = true, Description = "Construct one event (interpolated strings and fresh arrays included)")]
     public Web3AuditEvent ConstructEvent() => BenchEvents.Create(_next++);
+
+    [Benchmark(Description = "Construct one event and run its first size and fingerprint pass")]
+    public int ConstructEventAndFirstPass()
+    {
+        Web3AuditEvent e = BenchEvents.Create(_next++);
+        return e.GetCanonicalEncodedSize();
+    }
+
+    [Benchmark(Description = "Construct a new event and append it, evicting one (first pass included)")]
+    public AuditReceipt ConstructAndAppendEvict() =>
+        _evictByCount.WriteAsync(BenchEvents.Create(1_000_000 + _next++), CancellationToken.None).GetAwaiter().GetResult();
 }

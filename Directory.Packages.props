@@ -6,7 +6,7 @@
 
   <!-- Pins reuse the versions the sibling RPC package already uses. The shipping project has no runtime package dependency. -->
   <ItemGroup>
-    <!-- Build-time only (private asset). 5.0.0 matches the Roslyn 5.0 compiler in SDK 10.0.1xx; 5.3 and later need a newer compiler. -->
+    <!-- Build-time only (private asset). 5.0.0 is the version the sibling RPC package pins, which the maintainer approved reusing. A newer version needs a maintainer decision. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.0.0" />
 
     <!-- Tests and benchmarks only. -->

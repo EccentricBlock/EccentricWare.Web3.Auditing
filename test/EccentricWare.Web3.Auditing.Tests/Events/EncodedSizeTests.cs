@@ -6,26 +6,7 @@ namespace EccentricWare.Web3.Auditing.Tests.Events;
 [TestClass]
 public sealed class EncodedSizeTests
 {
-    // The smallest valid event: one-character identifiers, no optional field, no codes.
-    private static EventSpec Smallest() => new()
-    {
-        Kind = Web3AuditEventKind.Verification,
-        Scope = "s",
-        Producer = "p",
-        EventId = "e",
-        OperationId = "o",
-        AttemptId = "a",
-        ObservedAt = DateTimeOffset.UnixEpoch,
-        Disposition = AuditDisposition.None,
-        Comparison = AuditComparison.None,
-        ExpectationLink = AuditExpectationLink.Unspecified,
-        RequestReference = null,
-        ExpectationReference = null,
-        PolicyReference = null,
-        FactsReference = null,
-        EngineReference = null,
-        PackReference = null,
-    };
+    private static EventSpec Smallest() => EventSpec.Smallest();
 
     [TestMethod]
     public void SmallestEvent_HasTheDocumentedWorkedExampleSize()
@@ -91,6 +72,7 @@ public sealed class EncodedSizeTests
     [TestMethod]
     public void MultibyteWorkedExample_CountsBytesNotCharacters()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         Web3AuditEvent ascii = (Smallest() with { Scope = "cafe" }).Build();
         Web3AuditEvent twoByte = (Smallest() with { Scope = "caf\u00E9" }).Build();
         Web3AuditEvent threeByte = (Smallest() with { Scope = "\u65E5\u672C" }).Build();
@@ -154,63 +136,65 @@ public sealed class EncodedSizeTests
     [TestMethod]
     public void Model_AgreesWithTheIndependentEncoder_ForRandomEventsWithMultibyteValues()
     {
-        Random random = new(20261223);
-        string[] alphabet = ["a", "Z", "7", "_", "-", ".", ":", "\u00E9", "\u00FC", "\u65E5", "\u0645", "\U0001D49C", "\U00020BB7"];
-
-        for (int n = 0; n < 2000; n++)
+        TestEnv.RequireNonAsciiIdentifiers();
+        int count = 0;
+        foreach (Web3AuditEvent e in RandomEvents.Generate(2000, 20261223))
         {
-            string Id(int maxBytes)
-            {
-                StringBuilder sb = new();
-                int bytes = 0;
-                int target = random.Next(1, 12);
-                for (int i = 0; i < target; i++)
-                {
-                    string piece = i == 0 ? alphabet[random.Next(0, 3)] : alphabet[random.Next(alphabet.Length)];
-                    int pieceBytes = Encoding.UTF8.GetByteCount(piece);
-                    if (bytes + pieceBytes > maxBytes)
-                    {
-                        break;
-                    }
-
-                    sb.Append(piece);
-                    bytes += pieceBytes;
-                }
-
-                return sb.ToString();
-            }
-
-            string[] Codes(int max) => Enumerable.Range(0, random.Next(0, max + 1)).Select(i => "C" + i + new string('x', random.Next(0, 20))).ToArray();
-            string[] Refs(int max) => Enumerable.Range(0, random.Next(0, max + 1)).Select(i => Id(60) + i).Select(s => s.Length > 0 ? s : "r").ToArray();
-
-            EventSpec spec = EventSpec.Decision() with
-            {
-                Scope = Id(64),
-                Producer = Id(64),
-                EventId = Id(63) + "e",
-                OperationId = Id(64),
-                AttemptId = Id(64),
-                ItemOrdinal = random.Next(),
-                ObservedAt = DateTimeOffset.FromUnixTimeMilliseconds(random.NextInt64(0, 253_402_300_799_999)),
-                RequestReference = random.Next(2) == 0 ? null : Id(64),
-                PolicyReference = random.Next(2) == 0 ? null : Id(64),
-                FindingCodes = Codes(16),
-                GapCodes = Codes(16).Select(c => "G" + c).ToArray(),
-                EvidenceReferences = Refs(8),
-                ActionWithheld = random.Next(2) == 0,
-                Disposition = (AuditDisposition)random.Next(1, 6),
-                Comparison = (AuditComparison)random.Next(0, 5),
-            };
-
-            Web3AuditEvent e = spec.Build();
             string json = ReferenceEncoder.Encode(e);
             Assert.AreEqual(Encoding.UTF8.GetByteCount(json), e.GetCanonicalEncodedSize(), json);
+            count++;
+        }
+
+        Assert.AreEqual(2000, count);
+    }
+
+    [TestMethod]
+    public void SchemaVersion_IsOne_SoTheIndependentEncoderMayUseALiteral()
+    {
+        Assert.AreEqual(1, Web3AuditEvent.CurrentSchemaVersion);
+        Assert.AreEqual(1, EventSpec.Decision().Build().SchemaVersion);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void ConcurrentFirstUse_OfSizeAndFingerprint_YieldsIdenticalValuesOnEveryThread()
+    {
+        for (int round = 0; round < 200; round++)
+        {
+            Web3AuditEvent e = (EventSpec.Decision() with { FindingCodes = ["A", "B"], EventId = $"evt-{round}" }).Build();
+            int expected = ReferenceEncoder.EncodedBytes(e);
+            ulong expectedFingerprint = Fnv.Hash64(System.Text.Encoding.UTF8.GetBytes(ReferenceEncoder.Encode(e)));
+            using Barrier barrier = new(8);
+
+            (int Size, ulong Fingerprint)[] results = Enumerable.Range(0, 8).Select(i => Task.Factory.StartNew(
+                () =>
+                {
+                    barrier.SignalAndWait(TimeSpan.FromSeconds(10));
+                    if (i % 2 == 0)
+                    {
+                        int size = e.GetCanonicalEncodedSize();
+                        return (size, e.ContentFingerprint);
+                    }
+
+                    ulong fingerprint = e.ContentFingerprint;
+                    return (e.GetCanonicalEncodedSize(), fingerprint);
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default)).ToArray().Select(t => t.GetAwaiter().GetResult()).ToArray();
+
+            foreach ((int size, ulong fingerprint) in results)
+            {
+                Assert.AreEqual(expected, size);
+                Assert.AreEqual(expectedFingerprint, fingerprint);
+            }
         }
     }
 
     [TestMethod]
     public void CanonicalRecord_IsValidJson_WhoseValuesNeedNoEscaping()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         // Because identifiers and codes are restricted, the naive text is valid JSON and parses back to the same values.
         Web3AuditEvent e = (EventSpec.Decision() with
         {
@@ -232,40 +216,68 @@ public sealed class EncodedSizeTests
     [TestMethod]
     public void LargestValidDecision_FitsTheDefaultPerEventLimit()
     {
-        string four = string.Concat(Enumerable.Repeat("\U0001D400", 16)); // 64 bytes of 4-byte characters
-        string[] codes = Enumerable.Range(0, 16).Select(i => string.Concat("Z", new string('Z', 46), (char)('a' + i))).ToArray();
-        string[] refs = Enumerable.Range(0, 8).Select(i => string.Concat(Enumerable.Repeat("\U0001D400", 15)) + char.ConvertFromUtf32(0x1D400 + i)).ToArray();
-
-        // Longest names and every optional field present on a decision.
-        Web3AuditEvent e = new(
-            Web3AuditEventKind.Decision,
-            four,
-            Rotate(four, 1),
-            Rotate(four, 2),
-            Rotate(four, 3),
-            int.MaxValue,
-            Rotate(four, 4),
-            DateTimeOffset.FromUnixTimeMilliseconds(253_402_300_799_999),
-            parentEventId: Rotate(four, 5),
-            disposition: AuditDisposition.Unknown,
-            comparison: AuditComparison.NotRequested,
-            actionWithheld: true,
-            expectationLink: AuditExpectationLink.SuppliedIncomplete,
-            requestReference: Rotate(four, 6),
-            expectationReference: Rotate(four, 7),
-            policyReference: Rotate(four, 8),
-            factsReference: Rotate(four, 9),
-            engineReference: Rotate(four, 10),
-            packReference: Rotate(four, 11),
-            findingCodes: codes,
-            gapCodes: codes.Select(c => "G" + c[1..]).ToArray(),
-            evidenceReferences: refs);
-
+        TestEnv.RequireNonAsciiIdentifiers();
+        Web3AuditEvent e = MaximalEvents.Spec().Build();
         int size = e.GetCanonicalEncodedSize();
 
         Assert.AreEqual(ReferenceEncoder.EncodedBytes(e), size);
         Assert.IsLessThan(MemoryAuditWriterOptions.DefaultMaxEventBytes, size, $"worst-case event is {size} bytes");
         Assert.AreEqual(3_332, size);
+    }
+
+    [TestMethod]
+    public void NoValidEventOfAnyKind_CanExceedTheDefaultPerEventLimit()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        // Required identity and reasons always fit the default limit: the largest event each kind can hold is below 4 KiB,
+        // and the decision is the largest of the three.
+        int decision = MaximalEvents.Spec().Build().GetCanonicalEncodedSize();
+        int verification = MaximalEvents.VerificationSpec().Build().GetCanonicalEncodedSize();
+        int outcome = MaximalEvents.OutcomeSpec().Build().GetCanonicalEncodedSize();
+
+        Assert.AreEqual(3_332, decision);
+        Assert.IsLessThan(decision, verification);
+        Assert.IsLessThan(decision, outcome);
+        Assert.IsLessThan(MemoryAuditWriterOptions.DefaultMaxEventBytes, Math.Max(decision, Math.Max(verification, outcome)));
+    }
+
+    [TestMethod]
+    public void NoBuiltInJsonEncoder_ReproducesTheModelForNonAsciiValues()
+    {
+        // The model writes non-ASCII characters as raw UTF-8. System.Text.Json escapes them, so a JSONL writer built on it would
+        // not match the model: it must write the canonical form by hand, or with a custom encoder, and test against the model.
+        static int Written(string value, System.Text.Encodings.Web.JavaScriptEncoder encoder)
+        {
+            System.Buffers.ArrayBufferWriter<byte> buffer = new();
+            using (System.Text.Json.Utf8JsonWriter writer = new(buffer, new System.Text.Json.JsonWriterOptions { Encoder = encoder }))
+            {
+                writer.WriteStringValue(value);
+            }
+
+            return buffer.WrittenCount;
+        }
+
+        static int Model(string value) => 2 + Encoding.UTF8.GetByteCount(value);
+
+        System.Text.Encodings.Web.JavaScriptEncoder defaultEncoder = System.Text.Encodings.Web.JavaScriptEncoder.Default;
+        System.Text.Encodings.Web.JavaScriptEncoder relaxed = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+
+        // ASCII from the allowlist needs no escaping, so every encoder agrees with the model.
+        Assert.AreEqual(Model("tenant-a_1.2:3"), Written("tenant-a_1.2:3", defaultEncoder));
+        Assert.AreEqual(Model("tenant-a_1.2:3"), Written("tenant-a_1.2:3", relaxed));
+
+        // The default encoder escapes every non-ASCII character as \uXXXX.
+        foreach (string value in new[] { "caf\u00E9", "\u65E5\u672C", "\U0001D49C" })
+        {
+            Assert.AreNotEqual(Model(value), Written(value, defaultEncoder), $"default encoder, {value}");
+        }
+
+        // The relaxed encoder keeps BMP characters raw but escapes a supplementary-plane character as two \uXXXX escapes (12 bytes
+        // plus quotes, against 4 plus quotes in the model).
+        Assert.AreEqual(Model("caf\u00E9"), Written("caf\u00E9", relaxed));
+        Assert.AreEqual(Model("\u65E5\u672C"), Written("\u65E5\u672C", relaxed));
+        Assert.AreEqual(14, Written("\U0001D49C", relaxed));
+        Assert.AreEqual(6, Model("\U0001D49C"));
     }
 
     [TestMethod]
@@ -277,18 +289,5 @@ public sealed class EncodedSizeTests
 
         Assert.AreEqual(a.GetCanonicalEncodedSize(), a.GetCanonicalEncodedSize());
         Assert.AreEqual(a.GetCanonicalEncodedSize(), b.GetCanonicalEncodedSize());
-    }
-
-    // Rotates the leading four-byte characters so the 11 identifiers differ without changing their byte length.
-    private static string Rotate(string value, int step)
-    {
-        char[] chars = value.ToCharArray();
-        // Each four-byte character is a surrogate pair; the low surrogate picks one of the 26 bold capital letters U+1D400..U+1D419.
-        for (int i = 1; i < chars.Length; i += 2)
-        {
-            chars[i] = (char)(0xDC00 + ((step + (i / 2)) % 26));
-        }
-
-        return new string(chars);
     }
 }

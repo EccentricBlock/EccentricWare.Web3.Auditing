@@ -6,7 +6,11 @@ public enum Web3AuditEventKind
     /// <summary>Not a valid kind. A default value is rejected.</summary>
     None = 0,
 
-    /// <summary>A standalone verification result: comparison, findings and gaps, with no policy decision.</summary>
+    /// <summary>
+    /// A standalone verification result: comparison, findings and gaps. It records no policy decision (its disposition is
+    /// <see cref="AuditDisposition.None"/> or <see cref="AuditDisposition.NotRun"/>), although it may name the policy revision it
+    /// compared under through <see cref="Web3AuditEvent.PolicyReference"/>.
+    /// </summary>
     Verification = 1,
 
     /// <summary>A policy decision, including a decision whose action the host withheld.</summary>

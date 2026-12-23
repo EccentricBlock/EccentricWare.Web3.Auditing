@@ -16,7 +16,11 @@
     <Deterministic>true</Deterministic>
     <!-- Only the library is packed; it opts back in. -->
     <IsPackable>false</IsPackable>
-    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+  </PropertyGroup>
+
+  <!-- Deterministic, source-linked builds on CI. Not set locally so debugging keeps local paths. -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true' Or '$(CI)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
 </Project>

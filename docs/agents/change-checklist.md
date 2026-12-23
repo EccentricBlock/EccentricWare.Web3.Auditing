@@ -4,58 +4,73 @@ Use this for any change to behaviour or public API. Entry point: [agent-start-he
 
 ## Before you edit
 
-- [ ] Read the affected code, its callers, its tests, the documentation page that describes it and the invariants in [architecture-and-invariants](architecture-and-invariants.md).
+- [ ] Read the affected code, its callers, its tests, the documentation page that owns it and the invariants in [architecture and invariants](architecture-and-invariants.md).
 - [ ] Check repository state: branch, protection, unrelated staged or unstaged work. Preserve it. Only the main thread stages, commits or pushes.
-- [ ] State the observable acceptance criteria. Decide whether the change touches a contract: the receipt semantics, a limit, the allowlist, the encoded-size model, the schema version, or the public API.
-- [ ] If the change adds a package, stop and ask the maintainer. If it needs a change in `deps/` (RPC or DataTypes), prepare a separate change in that repository. Do not edit `deps/` here.
+- [ ] State the observable acceptance criteria. Decide whether the change touches a contract: receipt semantics, a limit, the allowlist, the canonical record or fingerprint, the schema version or the public API.
+- [ ] If the change adds a package, stop and ask the maintainer. A needed change in `deps/` (RPC or DataTypes) is a separate change in that repository.
 
 ## Test first
 
-- [ ] Add or update an automated test that fails for the reason you are fixing or adding. For a fix, confirm the test fails on the old code before you change it.
-- [ ] Cover normal behaviour, both sides of every boundary, invalid and adversarial input and failure paths. For limits, test in UTF-8 bytes with multibyte characters.
-- [ ] For writer changes, assert invariants under contention (bounds, `accepted - evicted == retained`).
+- [ ] Add or update an automated test that fails for the reason you are fixing or adding. **For a defect, run the new test on the unfixed code and see it fail for the stated reason before you fix it.**
+- [ ] Cover normal behaviour, both sides of every boundary (in UTF-8 bytes with multibyte characters), invalid and adversarial input and failure paths.
+- [ ] For writer changes, assert invariants under contention and extend the differential test if behaviour changes.
 - [ ] After the change, mutate the new logic once and confirm a test fails ([testing and measurement](testing-and-measurement.md)).
 
 ## Implement
 
 - [ ] Keep the simplest readable solution. No background queue, no `Task.Run`, no LINQ on the append path, no pooling, no custom allocator unless a measurement justifies it.
 - [ ] XML-document every public member.
-- [ ] Update `PublicAPI.Unshipped.txt` for every new, changed or removed public member (`*REMOVED*` for a removal). Do not edit `PublicAPI.Shipped.txt`.
-- [ ] Keep `PublicSurfaceTests` honest: a new public type is a deliberate decision. Update its list and the package README's type list.
+- [ ] Update `PublicAPI.Unshipped.txt`. Copy the line the RS0016 diagnostic prints for a new member; RS0017 names a stale line (a declared signature that no longer exists) to delete when a signature changes. For a change or removal before the first release, delete or edit the line; after a release use a `*REMOVED*` line for the old signature plus a line for the new one. `dotnet format analyzers` applies nothing here. Do not edit `PublicAPI.Shipped.txt`.
+- [ ] A constructor change affects every caller: parameter order and defaults are public API (compiled callers break). Add optional parameters at the end only, then update the constructor block in [event-reference](../event-reference.md) (a test compares it with the reflected constructor), `EventSpec.Build`, `RandomEvents`, `BenchEvents`, the samples and the tests that call it.
+- [ ] Update `PublicSurfaceTests` for a new public type and the package README type list.
 - [ ] Do not add a version or any release input.
 
-## If you change the encoded-size model
+## If you add or change an event field
 
-- [ ] Change `AuditEncodedSize` and the independent `ReferenceEncoder` together. Recompute the pinned figures in `EncodedSizeTests` (smallest event 128 bytes, the documented decision example, the multibyte examples and the largest valid decision, 3,332 bytes).
-- [ ] Check the largest valid event still fits `MemoryAuditWriterOptions.DefaultMaxEventBytes` (4,096). If it no longer does, that is a design decision for the maintainer: a valid event could then be rejected by default limits.
-- [ ] Raise `Web3AuditEvent.CurrentSchemaVersion` if records an earlier version produced would change.
-- [ ] Update [the model page](../encoded-size-model.md), the package README and [performance](../performance.md) if sizes quoted there change. Rerun the measurements if the cost of the size pass changed.
-- [ ] Say in the change description that retained totals and any matching JSONL file change.
+Every coupled place, in one change. "Enforced" names the test that fails if you forget it; "manual" means nothing fails, so check it yourself. A throwaway experiment (an optional `string?` field added to the constructor and the property, then reverted) showed which are which.
 
-## If you change a limit, allowlist rule, kind rule or field
+- [ ] The constructor parameter (position, default), its XML `param` tag (the build fails without it, CS1573) and its `PublicAPI.Unshipped.txt` lines (the build fails without them, RS0016). **Enforced by the build.**
+- [ ] The validation in `AuditFieldRules`, the kind rules in `ValidateKindRules` and the XML docs. **Manual**, except that a string property missing from the test helpers fails the next item.
+- [ ] `EventSpec.WithField` and the `EventSpec.RequiredIdentifierFields`, `OptionalIdentifierFields` and `AllIdentifierFields` lists (the per-field rejection tests walk them; `ReferenceFields` derives from them). **Enforced by** `EveryPublicStringProperty_IsInTheIdentifierFieldLists_OrDocumentedAsExcluded` and `TheIdentifierFieldLists_AreExactlyTheConstructorsStringParameters`. The hard-coded name lists that used to sit in `Web3AuditEventValidationTests` now derive from `EventSpec`. The two read-back switches there (`ReadField`, `ReadBack`) still need an arm for a new field: a missing arm fails loudly in the default branch, so this is enforced by those tests.
+- [ ] `EventSpec` itself (a property, and `EventSpec.Build`) and the variant table `EventVariants.Table()`. **Enforced by** `EveryPublicContentProperty_HasVariants_SoANewFieldCannotBeForgotten` and the equality and fingerprint tests that walk it.
+- [ ] `MaximalEvents` (decision and outcome specs): the field must be non-default in one of them. **Enforced by** `EveryContentProperty_IsNonDefaultInAMaximalEvent`. `EncodedSizeTests` uses `MaximalEvents`, not a second hand-built copy.
+- [ ] `Equals` and `GetHashCode`. **Enforced by** the variant tests (a field left out of `Equals` fails them).
+- [ ] The canonical size and fingerprint pass in `AuditEncodedSize` (one pass for both) and `Web3AuditEvent.ComputeCanonical`. **Manual** for a field nobody sets; once `MaximalEvents` sets it, `LargestValidDecision_FitsTheDefaultPerEventLimit` and the fingerprint tests compare it with the independent encoder.
+- [ ] The independent `ReferenceEncoder`. **Manual** (it must be updated by hand; the tests then compare it with the library).
+- [ ] The pinned figures in `EncodedSizeTests` (smallest event 128, the worked decision 225, the multibyte examples, the largest valid event) and the fingerprint known-answer vector. **Enforced by** `TheMultibyteSizeTable_MatchesTheCode` and `TheDocumentedKnownAnswerFingerprintAndSizes_MatchTheCode` for the documented figures.
+- [ ] `RandomEvents` (the 2,000-event generator) and `BenchEvents` (benchmark events). **Manual.**
+- [ ] The enum coverage in `EnumEncodingCoverageTests` if the field is an enum written by name. **Enforced by** `TheSpecs_CoverEveryValueOfEveryNamedEnum` for the existing enums. A new enum needs its own loop: **manual**.
+- [ ] Receipts, if the field should participate in binding (it already does through the fingerprint). **Manual.**
+- [ ] Documentation: [event-reference](../event-reference.md) (fields, rules by kind, limits table), the constructor block there (**enforced by** `TheConstructorSignatureBlock_MatchesTheReflectedConstructor`), [encoded-size-model](../encoded-size-model.md) (members table, worked examples, `json-size` figures: **enforced** for the figures), [errors-and-outcomes](../errors-and-outcomes.md), [privacy](../privacy-and-data-handling.md) and the package README. The prose is **manual**.
+- [ ] Raise `Web3AuditEvent.CurrentSchemaVersion` if records an earlier version produced would change, and note it in the [decision log](decision-log.md). **Manual.**
+- [ ] Rerun the measurements and update [performance](../performance.md) and `docs/performance-data/`. **Manual.**
+- [ ] A new field must be an owned, bounded, allowlisted value. No free text, no dictionary, no URL, no borrowed memory. **Review.**
 
-- [ ] Update [event-reference](../event-reference.md), [privacy](../privacy-and-data-handling.md), [errors](../errors-and-outcomes.md), the package README limits table and any sample in `DocSamples.cs`.
-- [ ] A new field must be an owned, bounded, allowlisted value. No free text, no dictionary, no URL, no borrowed memory. Add it to the canonical record in the same change.
-- [ ] Re-check that validation still rejects secrets and control characters at the new surface.
+## If you change a limit, allowlist rule or kind rule
+
+- [ ] Update the limits tables in [event-reference](../event-reference.md) and [memory-writer](../memory-writer.md) (a test compares them with the constants), the privacy page, the error table and the package README.
+- [ ] Re-check that validation still rejects secrets and control characters at the new surface, and run the false-positive corpus.
 
 ## If you change receipt or writer semantics
 
-- [ ] Re-prove the invariants: never `COMMITTED`, bounds before eviction, binding, counters balance, eviction ends deduplication.
-- [ ] Update [concepts](../concepts.md), [memory-writer](../memory-writer.md), [durable-evidence](../durable-evidence.md) and the package README.
+- [ ] Re-prove the invariants: never COMMITTED, bounds before eviction, binding, counters balance, eviction ends deduplication.
+- [ ] Update [concepts](../concepts.md) (the single source for receipt trust), [memory-writer](../memory-writer.md) (the single source for the retry rule), [durable-evidence](../durable-evidence.md), [implementing-a-writer](../implementing-a-writer.md) and [troubleshooting](../troubleshooting.md).
 - [ ] The no-key flow tests are the reference for how a host uses the contract. Keep them passing and truthful.
+
+## Documentation rules
+
+- One source of truth per fact; link instead of repeating. Single sources: limits in the two limits tables; the retry rule in memory-writer; receipt trust in concepts; hash references in event-reference; invariants in architecture-and-invariants.
+- Every C# block is copied from `DocSamples.cs` and preceded by `<!-- sample: name -->`. Edit the sample first.
+- User pages do not refer to "v3" or to documents readers cannot see. State the rule in the page.
 
 ## Verify
 
-- [ ] `dotnet build EccentricWare.Web3.Auditing.slnx -c Release` has no warnings.
-- [ ] `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` passes. `DocumentationTests` confirms samples, links and absolute paths.
+- [ ] `dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental` has no warnings.
+- [ ] `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` passes, including `DocumentationTests` and `BuildInputTests`.
 - [ ] `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive`: no new runtime dependency.
 - [ ] Nothing under `deps/`, `docs/specs/` or `scratchpad/` is a build input or is staged.
-- [ ] If the cost of an append may have changed, rerun both measurements and update [performance](../performance.md).
+- [ ] If the cost of an append may have changed, rerun the measurements.
 
-## Review and finish
+## Definition of done
 
-- [ ] Get an independent read-only review before any commit: give the reviewer the original requirements, the real artefacts and the checks, not your conclusions.
-- [ ] Resolve material findings or record explicit acceptance. Revalidate and re-review substantive corrections.
-- [ ] Update documentation and the [decision log](decision-log.md) for any decision or new open question, in the same change.
-- [ ] Commit related documentation with the change. The main thread commits and pushes, on the current feature branch, never to a release-triggering branch, and never tags.
-- [ ] Report honestly: what changed, what ran and the results, what was skipped, what is unresolved.
+Build with 0 warnings; tests green; `PublicAPI.Unshipped.txt` in step; documentation and the [decision log](decision-log.md) updated; independent read-only review done and material findings resolved or explicitly accepted; the version and any release stay a human gate. The main thread alone commits and pushes, on the current feature branch, and never tags.

@@ -1,82 +1,80 @@
 # Testing and measurement
 
-How to run, extend and trust the tests, and how to repeat the measurements. Entry point: [agent-start-here.md](../../agent-start-here.md).
+How to run, extend and trust the tests, and how to repeat the measurements. Entry point: [agent-start-here.md](../../agent-start-here.md). The invariants the tests hold are named in [architecture and invariants](architecture-and-invariants.md).
 
 ## Run
 
 ```text
 dotnet restore EccentricWare.Web3.Auditing.slnx
-dotnet build EccentricWare.Web3.Auditing.slnx -c Release
+dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental
 dotnet test EccentricWare.Web3.Auditing.slnx -c Release
+dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Web3AuditEventRaceTests"
 ```
 
-Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads and a barrier; the assembly is `DoNotParallelize`.
+Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]`; the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly (20 consecutive full-suite runs have been made and all passed; repeat them after changing a concurrency path).
+
+A filter takes `FullyQualifiedName~Fragment` (contains), for example a class name, a method name or a namespace such as `Documentation`. Combine with `|`.
 
 ## Layout
 
 | Folder | What it covers |
 | --- | --- |
-| `Events/` | Valid verification, decision and outcome events; every identifier and code rule; control characters; sensitive-looking input; exact UTF-8 byte boundaries with one-, two-, three- and four-byte characters; kind rules; time handling; immutability and equality; the encoded-size model against the independent encoder. |
-| `Writer/` | Receipts and binding; duplicates, conflicts, oversize; eviction by count and by bytes independently and together; exact boundaries; cancellation; loss counters; sustained eviction; options validation; concurrent producers and readers, identical retries, conflicting content and mixed traffic. |
-| `Flows/` | The no-key flow with synthetic assessments: a matching approval, a finite mismatch, a withheld action when durable evidence is required and only memory is available, a mirror's receipt, and repeated client RPC IDs. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. |
-| `Documentation/` | `DocSamples.cs` (the compiled source of every documentation sample), `DocSampleTests` (run them), `DocumentationTests` (samples match, links resolve, no absolute home paths). |
-| `TestSupport/` | `EventSpec` (a record to change one field with `with`), `TestEvents`, `ReferenceEncoder`. |
-| `PublicSurfaceTests.cs` | The exact set of public types, base-class-library-only references, the one-method writer interface. |
+| `Events/` | Valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
+| `Writer/` | Receipts, binding and `IsCommittedFor`; duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
+| `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. |
+| `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them) and `DocumentationTests` (what the page for docs lists). |
+| `TestSupport/` | `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
+| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references; no version or release input, no reference outside the repository, no publishing workflow. |
 
 ## Writing a test that can fail
 
 - Build the event through `EventSpec` and change one field. Assert the exception type and `ParamName`.
-- For limits, test both sides of the boundary, and test in bytes with multibyte characters, so a character-count mistake fails.
-- Do not use runs of 40 or more hex digits (`a`-`f`, `0`-`9`) as filler, because the allowlist rejects them. Use `z`.
-- For a writer boundary, derive the limit from `GetCanonicalEncodedSize()`, not from a literal, then test the limit and the limit minus one.
-- For concurrency, assert invariants that hold for any interleaving (bounds, `accepted - evicted == retained`, conservation of outcomes), never a fixed order.
+- For limits, test both sides of the boundary, in bytes with multibyte characters.
+- Do not use runs of 40 or more hex digits as filler: the allowlist rejects them, and a single separator does not break the run. Use `z`.
+- For a writer boundary, derive the limit from `GetCanonicalEncodedSize()`, then test the limit and the limit minus one. Per-event limits below 128 are rejected.
+- For concurrency, assert invariants that hold for any interleaving, never a fixed order. Give every concurrent test a `[Timeout]` and a barrier timeout.
+- A new public field of `Web3AuditEvent` fails `EveryPublicContentProperty_HasVariants...` until it has an entry in `EventVariants.Table()`.
+- A defect fix starts with a regression test that you run on the unfixed code and see fail for the stated reason.
 
 ## Mutation checks
 
-The first increment spot-checked that the tests catch real breakage. Repeat after a material change: copy the source file aside, apply one edit, run the tests, restore the file. Each of these must fail at least one test:
+Spot-check that the tests catch real breakage after a material change: copy the source file aside, apply one edit, run the tests, restore the file. Do not quote failure counts; they change. The edits that were checked, each failing at least one test:
 
-| Mutation | Caught by |
-| --- | --- |
-| `>=` to `>` on the count limit | exact count boundary, eviction tests (7 failures) |
-| `>` to `>=` on the total byte check | exact byte boundary tests (6) |
-| `>` to `>=` on the per-event limit | exact per-event boundary tests (9) |
-| Treat every key match as a duplicate | conflict tests (5) |
-| Return `Committed` instead of `Accepted` | never-committed, no-key flow tests (8) |
-| Ignore a cancelled token | cancellation tests (6) |
-| Do not remove an evicted event from the index | deduplication and eviction tests (2) |
-| Forget the evicted bytes | counter tests (7) |
-| Do not count duplicates | counter tests (4) |
-| Change the per-member punctuation or count characters instead of bytes in the size model | size, multibyte and writer boundary tests (4 to 6) |
-| Count identifier characters instead of UTF-8 bytes | multibyte boundary tests (5) |
-| Remove the hex-run check | sensitive input test (1) |
-| Accept any non-control character in an identifier, or non-ASCII letters in a code | allowlist and code tests (3 to 4) |
-| Remove the duplicate-code check, the parent requirement or the pre-epoch time check | one test each |
-| Replace the writer lock with a throwaway lock | all three concurrency tests (3) |
+- remove the copy-first step of `AuditFieldRules.List`;
+- drop the fingerprint comparison from `IsBoundTo`, or `Status == Committed` from `IsCommittedFor`;
+- drop one field (a reference, `ObservedAt`) from `Equals`;
+- stop a single separator keeping a hex run alive; apply the credential markers to codes; skip the NFC check;
+- change a count or byte comparison in the writer (`>=` for `>`), treat every key match as a duplicate, return COMMITTED, ignore a cancelled token, skip removing an evicted event from the index, stop counting evicted bytes or duplicates;
+- change the size model's punctuation, or count characters instead of bytes; stop the fingerprint folding in the `withheld` member;
+- replace the writer lock with a throwaway lock.
 
-(The counts are from the first increment. Recount; do not quote them.)
+One edit survives by design and is explained, not a gap: dropping the attempt (or operation, item or kind) comparison from `IsBoundTo`. The fingerprint already covers every field, so those comparisons only guard against a fingerprint collision, which a test cannot construct cheaply.
 
 ## Measurement
 
-There are two parts, both in `bench/EccentricWare.Web3.Auditing.Benchmarks`.
+Three programs live in `bench/EccentricWare.Web3.Auditing.Benchmarks`:
 
 ```text
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*' --artifacts artifacts/bdn
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- retained
+dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- contended 3
 ```
 
-- **BenchmarkDotNet (`AppendBenchmarks`)**: warmed append cost and allocated bytes per operation, with event construction measured separately. Events are prebuilt; a pool larger than the writer's capacity forces one eviction per append. Job: one launch, 5 warm-up and 15 measured iterations.
-- **Scenario (`retained`)**: a million appends per case with fixed limits. It reports mean time and allocation per append, retained and evicted counts, and managed heap growth after forced collections with freshly built events, so encoded size and managed memory can be compared. It warms up for two million appends and pauses so tiered JIT settles. Without that, the first case reads about three times slower.
+- **BenchmarkDotNet (`AppendBenchmarks` and `FirstPassBenchmarks`; the second isolates the once-per-event size and fingerprint pass with a per-iteration batch of fresh events)**: warm append cost and allocation (events prebuilt, a pool larger than the capacity forces one eviction per append), duplicate retries (same and equal-but-distinct instance), cached reads, and the cold costs of constructing an event, its first size and fingerprint pass, and a first append.
+- **`retained [writes]`**: `writes` is the number of appends per case (default 1,000,000). A million appends per case with fixed limits, retained and evicted counts, and managed heap growth against encoded size. It warms up for two million appends and pauses so the tiered JIT settles; without that the first case reads about three times slower.
+- **`contended [seconds]`**: `seconds` is the measured duration of each cell after a fixed 1 second warm-up (default 3; the command above passes 3). One shared writer at 1, 8 and 32 threads in three modes, total and per-thread throughput and allocation per operation.
 
 Rules:
 
-- Always pass `--artifacts artifacts/bdn` (or another path outside the repository or under a git-ignored folder). Without it BenchmarkDotNet writes `BenchmarkDotNet.Artifacts/` into the current directory, which is not git-ignored.
+- Always pass `--artifacts artifacts/bdn` (or another path outside the repository or under a git-ignored folder). Without it BenchmarkDotNet writes `BenchmarkDotNet.Artifacts/` into the current directory. That folder is now git-ignored, but keep the habit.
 - Close other heavy work, record machine load, hardware (`lscpu`), OS (`uname -a`) and runtime, and do not build or test while a benchmark runs.
-- Make no contended performance claim from a virtual machine. State the limits, as [performance](../performance.md) does.
-- Update [performance](../performance.md) in the same change. Never quote a number you did not run.
+- Make no contended performance claim from a virtual machine. State the limits as [performance](../performance.md) does.
+- Update [performance](../performance.md) and the raw files under `docs/performance-data/` in the same change. Never quote a number you did not run.
 
 ## Package and dependency inspection
 
-- `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows, for the shipping project, the private `Microsoft.CodeAnalysis.PublicApiAnalyzers` (a build asset that does not flow to consumers) and the implicit auto-referenced `Microsoft.NET.ILLink.Tasks`. The second comes from `IsAotCompatible`, is restored from the SDK's `library-packs` source and is not in the nuspec. No other package should appear.
+- `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows, for the shipping project, the private `Microsoft.CodeAnalysis.PublicApiAnalyzers` and the implicit auto-referenced `Microsoft.NET.ILLink.Tasks`. The second comes from `IsAotCompatible`, is restored from the SDK's `library-packs` source and is not in the nuspec. No other package should appear.
 - Check `project.assets.json` for each project: `packageFolders` is the user NuGet cache and `sources` are nuget.org (through the user-level configuration) plus the SDK's implicit `library-packs` folder. There is no repository `nuget.config`. No `project` entry points under `deps/`.
 - `dotnet msbuild <project> -getItem:Compile -getItem:None` for each project: no path under `deps/`, `docs/specs/` or `scratchpad/`.
-- `dotnet pack` into a temporary directory outside the repository to inspect contents. The package should hold the library for `net10.0`, its XML documentation, the package README and the nuspec, with an empty dependency group for `net10.0`. Delete the temporary directory afterwards. The inspection package carries the SDK default version. It is not a release artefact.
+- **Pack inspection.** A bare `dotnet pack` fails on purpose (a real version would be passed as `-p:Version=...`; `-p:PackageVersion` alone is refused). To inspect contents run `dotnet pack src/EccentricWare.Web3.Auditing -c Release -p:AllowDefaultPackVersion=true -o <temp directory outside the repository>`, unzip the `.nupkg` and `.snupkg` to look, then delete the directory. The package gets the SDK default version, which is **not** a release artefact and must never be pushed. Expect the library for `net10.0`, its XML documentation, the package README, the nuspec with an empty dependency group, and a symbol package with the pdb.
+- **Trim and AOT.** A trimmed self-contained publish and a Native AOT publish of a small consumer were run by hand, and the Native AOT publish was repeated on the final source (linux-x64, SDK 10.0.116, warnings as errors, one run each, no trim or AOT warnings, the binary ran). It is not automated. An AOT smoke project and a consumer-smoke project (restoring the packed package) are follow-ups in the [decision log](decision-log.md).

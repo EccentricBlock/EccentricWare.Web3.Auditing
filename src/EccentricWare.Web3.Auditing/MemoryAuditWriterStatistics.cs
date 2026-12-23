@@ -9,8 +9,8 @@ public sealed class MemoryAuditWriterStatistics
     internal MemoryAuditWriterStatistics(
         int retainedEvents,
         long retainedEncodedBytes,
-        long acceptedEvents,
-        long acceptedEncodedBytes,
+        long appendedEvents,
+        long appendedEncodedBytes,
         long duplicateRetries,
         long evictedEvents,
         long evictedEncodedBytes,
@@ -20,8 +20,8 @@ public sealed class MemoryAuditWriterStatistics
     {
         RetainedEvents = retainedEvents;
         RetainedEncodedBytes = retainedEncodedBytes;
-        AcceptedEvents = acceptedEvents;
-        AcceptedEncodedBytes = acceptedEncodedBytes;
+        AppendedEvents = appendedEvents;
+        AppendedEncodedBytes = appendedEncodedBytes;
         DuplicateRetries = duplicateRetries;
         EvictedEvents = evictedEvents;
         EvictedEncodedBytes = evictedEncodedBytes;
@@ -36,11 +36,15 @@ public sealed class MemoryAuditWriterStatistics
     /// <summary>Canonical encoded bytes retained now.</summary>
     public long RetainedEncodedBytes { get; }
 
-    /// <summary>Events ever newly retained, including those since evicted. Always <c>AcceptedEvents - EvictedEvents == RetainedEvents</c>.</summary>
-    public long AcceptedEvents { get; }
+    /// <summary>
+    /// Events newly retained since the writer was created, including those since evicted: the number of <c>Retained</c> receipts.
+    /// An identical retry (<c>DuplicateRetry</c>) is <b>not</b> counted here, although its receipt is also <c>Accepted</c>; see
+    /// <see cref="DuplicateRetries"/>. Always <c>AppendedEvents - EvictedEvents == RetainedEvents</c>.
+    /// </summary>
+    public long AppendedEvents { get; }
 
-    /// <summary>Canonical encoded bytes ever newly retained. Always <c>AcceptedEncodedBytes - EvictedEncodedBytes == RetainedEncodedBytes</c>.</summary>
-    public long AcceptedEncodedBytes { get; }
+    /// <summary>Canonical encoded bytes of the events counted by <see cref="AppendedEvents"/>. Always <c>AppendedEncodedBytes - EvictedEncodedBytes == RetainedEncodedBytes</c>.</summary>
+    public long AppendedEncodedBytes { get; }
 
     /// <summary>Identical retries answered without adding a record.</summary>
     public long DuplicateRetries { get; }

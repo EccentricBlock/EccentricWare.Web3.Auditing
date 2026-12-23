@@ -65,6 +65,8 @@ dotnet_diagnostic.CA2007.severity = none
 # Tests repeat small literal arrays and pin constants on purpose.
 dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.MSTEST0032.severity = none
+# [Timeout] is a hang safety net for tests that block on threads; cooperative cancellation is not needed.
+dotnet_diagnostic.MSTEST0045.severity = none
 dotnet_diagnostic.IDE1006.severity = suggestion
 
 # Benchmarks are executables, not libraries.

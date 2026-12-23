@@ -19,8 +19,8 @@ namespace EccentricWare.Web3.Auditing;
 /// retry is retained as new. Eviction is counted, never silent.
 /// </para>
 /// <para>
-/// The writer holds the immutable event itself plus its canonical encoded size, computed once when the event is
-/// written. It serialises nothing and keeps no byte array. The size is an accounting figure, not managed memory.
+/// The writer holds the immutable event itself plus its canonical encoded size, which the event computes once (with its content
+/// fingerprint) and caches. It serialises nothing and keeps no byte array. The size is an accounting figure, not managed memory.
 /// </para>
 /// </remarks>
 public sealed class MemoryAuditWriter : IAuditWriter
@@ -33,8 +33,8 @@ public sealed class MemoryAuditWriter : IAuditWriter
     private readonly long _maxTotalBytes;
 
     private long _retainedBytes;
-    private long _acceptedEvents;
-    private long _acceptedBytes;
+    private long _appendedEvents;
+    private long _appendedBytes;
     private long _duplicateRetries;
     private long _evictedEvents;
     private long _evictedBytes;
@@ -56,20 +56,26 @@ public sealed class MemoryAuditWriter : IAuditWriter
     public MemoryAuditWriter(MemoryAuditWriterOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxEventBytes, MemoryAuditWriterOptions.MinimumEventBytes, nameof(options.MaxEventBytes));
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxEvents, nameof(options.MaxEvents));
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxTotalBytes, nameof(options.MaxTotalBytes));
-        if (options.MaxEventBytes > options.MaxTotalBytes)
+
+        // Read each option once: the values are validated and used from these locals.
+        int maxEventBytes = options.MaxEventBytes;
+        int maxEvents = options.MaxEvents;
+        int maxTotalBytes = options.MaxTotalBytes;
+        string? writerId = options.WriterId;
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEventBytes, MemoryAuditWriterOptions.MinimumEventBytes, nameof(options.MaxEventBytes));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEvents, nameof(options.MaxEvents));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTotalBytes, nameof(options.MaxTotalBytes));
+        if (maxEventBytes > maxTotalBytes)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "MaxEventBytes must not exceed MaxTotalBytes.");
         }
 
-        _maxEventBytes = options.MaxEventBytes;
-        _maxEvents = options.MaxEvents;
-        _maxTotalBytes = options.MaxTotalBytes;
-        WriterId = options.WriterId is null
+        _maxEventBytes = maxEventBytes;
+        _maxEvents = maxEvents;
+        _maxTotalBytes = maxTotalBytes;
+        WriterId = writerId is null
             ? string.Concat("memory:", Guid.NewGuid().ToString("N"))
-            : AuditFieldRules.RequiredIdentifier(options.WriterId, nameof(options.WriterId));
+            : AuditFieldRules.RequiredIdentifier(writerId, nameof(options.WriterId));
 
         // Start small and grow by doubling up to the count limit, so a generous limit costs nothing until it is used.
         _order = new Queue<RetainedEntry>(Math.Min(_maxEvents, 256));
@@ -95,7 +101,8 @@ public sealed class MemoryAuditWriter : IAuditWriter
         }
         else
         {
-            // One pass, outside the lock. The result is stored with the event, so eviction never measures again.
+            // The size is computed once per event (with its fingerprint) and cached on it, so a retry or an eviction never
+            // measures again. Reading it here, outside the lock, keeps the first computation out of the critical section.
             int size = entry.GetCanonicalEncodedSize();
             lock (_gate)
             {
@@ -106,7 +113,7 @@ public sealed class MemoryAuditWriter : IAuditWriter
         AuditReceiptStatus status = reason is AuditReceiptReason.Retained or AuditReceiptReason.DuplicateRetry
             ? AuditReceiptStatus.Accepted
             : AuditReceiptStatus.Failed;
-        return Task.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry.Scope, entry.EventId));
+        return Task.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
     }
 
     /// <summary>Returns the retained events, oldest first, as an immutable copy. Events are immutable, so the copy is safe to keep.</summary>
@@ -132,8 +139,8 @@ public sealed class MemoryAuditWriter : IAuditWriter
             return new MemoryAuditWriterStatistics(
                 _order.Count,
                 _retainedBytes,
-                _acceptedEvents,
-                _acceptedBytes,
+                _appendedEvents,
+                _appendedBytes,
                 _duplicateRetries,
                 _evictedEvents,
                 _evictedBytes,
@@ -178,8 +185,8 @@ public sealed class MemoryAuditWriter : IAuditWriter
         _order.Enqueue(new RetainedEntry(entry, size));
         _index.Add(entry);
         _retainedBytes += size;
-        _acceptedEvents++;
-        _acceptedBytes += size;
+        _appendedEvents++;
+        _appendedBytes += size;
         return AuditReceiptReason.Retained;
     }
 

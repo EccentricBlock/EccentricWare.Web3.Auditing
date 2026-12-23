@@ -1,10 +1,10 @@
 # Event reference
 
-`Web3AuditEvent` is one immutable, validated record. It is a sealed class with get-only properties. Its constructor validates everything and throws on any violation, so an event that exists is valid. Strings are immutable and lists are copied into `ImmutableArray<string>`, so nothing a caller does afterwards can change an event.
+`Web3AuditEvent` is one immutable, validated record. It is a sealed class with get-only properties. Its constructor validates everything and throws on any violation, so an event that exists is valid. Strings are immutable. The code lists are copied into `ImmutableArray<string>` before they are checked, so nothing a caller does afterwards, or concurrently, can change an event.
 
 ## Constructor
 
-Required parameters come first, in this order, and optional parameters follow. Use named arguments.
+Required parameters come first, in this order, and optional parameters follow. Use named arguments. The code lists are `ReadOnlySpan<string>` so the event can never keep the caller's collection: pass an array or a collection expression. For a `List<string>` use `.ToArray()` (or `CollectionsMarshal.AsSpan(list)`).
 
 ```text
 public Web3AuditEvent(
@@ -33,77 +33,77 @@ public Web3AuditEvent(
     ReadOnlySpan<string> evidenceReferences = default)
 ```
 
-The code lists are `ReadOnlySpan<string>` so the event can never keep the caller's array. They are copied. An array, a collection expression (`["A", "B"]`) and `default` all work.
+## Limits
+
+This table is the single source for the event limits. A test compares every row with the constant in code.
+
+| Limit | Value | Constant |
+| --- | ---: | --- |
+| Identifier or reference, in UTF-8 bytes (not characters) | 64 | `Web3AuditEvent.MaxIdentifierUtf8Bytes` |
+| Finding or gap code, in ASCII characters | 48 | `Web3AuditEvent.MaxCodeLength` |
+| Finding codes, and gap codes, per event | 16 | `Web3AuditEvent.MaxCodesPerList` |
+| Evidence references per event | 8 | `Web3AuditEvent.MaxEvidenceReferences` |
+| Schema version | 1 | `Web3AuditEvent.CurrentSchemaVersion` |
+| Canonical size of the largest valid event, in bytes | 3,332 | `largest valid event` |
+
+Apart from the largest-event row (a computed figure), every limit is a `public const`, which the compiler copies into consumer assemblies. Changing one is therefore a recompile-required change for every consumer.
 
 ## Fields
 
-| Property | Type | Required | Rule |
-| --- | --- | --- | --- |
-| `SchemaVersion` | `int` | Always `1` | Set by the type. Not a parameter. |
-| `Kind` | `Web3AuditEventKind` | Yes | `Verification`, `Decision` or `Outcome`. `None` and undefined values are rejected. |
-| `Scope` | `string` | Yes | Identifier. The trusted scope, chosen by the host. |
-| `Producer` | `string` | Yes | Identifier. The component that produced the event. |
-| `EventId` | `string` | Yes | Identifier. Host-minted. With `Scope` it is the audit key. |
-| `OperationId` | `string` | Yes | Identifier. The workflow or operation. |
-| `ItemOrdinal` | `int` | Yes | Zero or more. Position of the item in the operation. |
-| `AttemptId` | `string` | Yes | Identifier. The attempt of the operation. |
-| `ObservedAt` | `DateTimeOffset` | Yes | Normalised to UTC and truncated to whole milliseconds. Must not precede 1970-01-01 UTC. `default` is rejected. |
-| `ParentEventId` | `string?` | Outcome only | Identifier. The event this one follows, in the same scope. Must differ from `EventId`. Only its form is checked: nothing verifies that the parent exists or is retained. |
-| `Disposition` | `AuditDisposition` | Decision | See the kind rules below. |
-| `Comparison` | `AuditComparison` | No | `Match`, `Mismatch`, `NotRequested`, `Incomplete`. Not allowed on an outcome. |
-| `ActionWithheld` | `bool` | No | Only a decision can set it. |
-| `ObservedOutcome` | `AuditObservedOutcome` | Outcome | `NotDispatched`, `Succeeded`, `Failed`, `Unknown`. Only an outcome carries one. |
-| `ExpectationLink` | `AuditExpectationLink` | No | `Linked`, `Missing`, `SuppliedIncomplete`, `OptionalAbsent`, or `Unspecified`. Not allowed on an outcome. |
-| `RequestReference` | `string?` | No | Identifier. A host-minted reference to the request evidence. Allowed on every kind. |
-| `ExpectationReference` | `string?` | No | Identifier. Not allowed on an outcome. |
-| `PolicyReference` | `string?` | No | Identifier. An immutable revision or scoped reference. Not allowed on an outcome. |
-| `FactsReference` | `string?` | No | Identifier. Not allowed on an outcome. |
-| `EngineReference` | `string?` | No | Identifier. Not allowed on an outcome. |
-| `PackReference` | `string?` | No | Identifier. Not allowed on an outcome. |
-| `FindingCodes` | `ImmutableArray<string>` | No | Up to 16 codes. Never `default`. |
-| `GapCodes` | `ImmutableArray<string>` | No | Up to 16 codes. Never `default`. |
-| `EvidenceReferences` | `ImmutableArray<string>` | No | Up to 8 identifiers. Never `default`. |
+| Property | Type | Rule |
+| --- | --- | --- |
+| `SchemaVersion` | `int` | Always `1`. Set by the type. Not a parameter. |
+| `Kind` | `Web3AuditEventKind` | Required. `Verification`, `Decision` or `Outcome`. `None` and undefined values are rejected. |
+| `Scope` | `string` | Required identifier. The trusted scope, chosen by the host. |
+| `Producer` | `string` | Required identifier. The component that produced the event. |
+| `EventId` | `string` | Required identifier. Host-minted. With `Scope` it is the audit key. |
+| `OperationId` | `string` | Required identifier. The workflow or operation. |
+| `ItemOrdinal` | `int` | Required. Zero or more. Position of the item in the operation. |
+| `AttemptId` | `string` | Required identifier. The attempt of the operation. |
+| `ObservedAt` | `DateTimeOffset` | Required. See [Time](#time). |
+| `ParentEventId` | `string?` | Required for an `Outcome`, optional for the other kinds. Identifier. Must differ from `EventId`. Only its form is checked: nothing verifies that the parent exists or is retained. |
+| `Disposition` | `AuditDisposition` | See the kind rules. |
+| `Comparison` | `AuditComparison` | `Match`, `Mismatch`, `NotRequested`, `Incomplete`. Not allowed on an outcome. |
+| `ActionWithheld` | `bool` | Only a decision can set it. |
+| `ObservedOutcome` | `AuditObservedOutcome` | `NotDispatched`, `Succeeded`, `Failed`, `Unknown`. Required for an outcome, not allowed otherwise. |
+| `ExpectationLink` | `AuditExpectationLink` | `Linked`, `Missing`, `SuppliedIncomplete`, `OptionalAbsent` or `Unspecified`. Not allowed on an outcome. |
+| `RequestReference` | `string?` | Identifier. The concrete request evidence. Allowed on every kind. |
+| `ExpectationReference`, `PolicyReference`, `FactsReference`, `EngineReference`, `PackReference` | `string?` | Identifiers. Immutable revisions or scoped references to the decision inputs. Not allowed on an outcome. |
+| `FindingCodes`, `GapCodes` | `ImmutableArray<string>` | Codes. Never `default`. |
+| `EvidenceReferences` | `ImmutableArray<string>` | Identifiers. Never `default`. |
 
 ## Identifiers
 
-Every identifier (scope, producer, event ID, operation ID, attempt ID, parent, and every reference) must satisfy all of these:
+Every identifier (scope, producer, event ID, operation ID, attempt ID, parent and every reference) must satisfy all of these:
 
-- At least one character and at most **64 UTF-8 bytes**. The limit counts bytes, not characters. `Web3AuditEvent.MaxIdentifierUtf8Bytes` is 64. Thirty-two `é` (two bytes each) fit. Thirty-three do not, although 33 is fewer than 64 characters.
-- Letters and digits of any script (Unicode categories Lu, Ll, Lt, Lm, Lo and Nd), plus the four joiners `_`, `-`, `.` and `:`.
-- The first character is a letter or a digit, never a joiner.
-- No control characters, whitespace, format characters (zero-width, bidirectional overrides), combining marks, symbols, emoji or unpaired surrogates. A decomposed `é` (`e` plus a combining acute) is rejected: use the precomposed form. The library does not normalise.
-- Not sensitive-looking. See [Privacy and data handling](privacy-and-data-handling.md).
+- At least one character and at most 64 UTF-8 bytes. The limit counts bytes. Thirty-two `é` (two bytes each) fit. Thirty-three do not, although 33 is fewer than 64 characters.
+- Each character is a Unicode letter (categories Lu, Ll, Lt, Lm, Lo), a decimal digit (Nd) or one of `_`, `-`, `.`, `:`. The first character is a letter or a digit.
+- The string is in Unicode Normalization Form C. `U+212B` (angstrom sign) and `U+00C5` are the same letter in two spellings; only the second is accepted. A Hangul syllable is accepted and its conjoining jamo spelling is not. (A decomposed `é`, `e` plus U+0301, is rejected by the combining-mark rule below before normalisation is considered.)
+- No control characters, whitespace, format characters (zero-width, bidirectional overrides), symbols, emoji or unpaired surrogates.
+- **No combining marks (Mn, Mc).** Scripts that need them, such as Devanagari and Thai, cannot be written. Hebrew, Cyrillic, Greek, CJK, Hangul syllables and Latin with precomposed accents can.
+- Letters and digits from different scripts are not compared for lookalikes. A Cyrillic `а` and a Latin `a` give two distinct scopes.
+- It passes the credential-marker and long-hex checks in [Privacy and data handling](privacy-and-data-handling.md).
 
-Identifiers are compared ordinally. Choose them from a controlled vocabulary: they are meant to be host-minted, not typed by clients.
+Identifiers are compared ordinally. Choose them from a controlled vocabulary: they are meant to be host-minted. Because letters of many scripts are accepted, a person's name could be carried in an identifier. Do not put personal data in identifiers.
 
-## Referencing content hashes
-
-The 40-hex-run backstop (see [Privacy and data handling](privacy-and-data-handling.md)) rejects a full SHA-256 digest written as 64 hex digits, bare, with `0x` or with a prefix. It does so in every identifier field and every evidence reference: `RequestReference`, `ExpectationReference`, `PolicyReference`, `FactsReference`, `EngineReference`, `PackReference`, `EvidenceReferences`, and also scope, producer, IDs and parent. Finding and gap codes follow the same rule, but a code is not the place for a hash.
-
-To refer to content by hash, use one of these forms, all accepted by the tests:
-
-| Form | Example shape | Notes |
-| --- | --- | --- |
-| Truncated hex, under 40 digits | `sha256:` plus 32 hex digits | 128 bits. Fewer than 40 consecutive hex digits. |
-| base32 without padding | `sha256:` plus 52 letters and digits `A-Z2-7` | The full digest, 59 characters with the prefix. |
-| base64url without padding | `sha256:` plus 43 characters | The full digest, 50 characters with the prefix. Keep a prefix: an identifier cannot start with `-` or `_`, and a bare base64url value can. |
-| A scoped revision identifier | `facts:rev-12` | Resolves in a system that holds the actual content. Usually the best choice. |
-
-Every form must still fit 64 UTF-8 bytes. A reference should resolve in a store you control: it is a pointer, not a proof. If you must carry a full hex digest, record it in the evidence store and reference that record. Whether the backstop should allow full digests is an open question in the [decision log](agents/decision-log.md).
+Normalisation needs the runtime's globalisation support. Under invariant globalization mode (`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`) the runtime reports every string as normalised, so the library fails closed: every non-ASCII identifier is rejected. ASCII identifiers always work.
 
 ## Codes
 
-Finding codes and gap codes are short ASCII strings, not enums, so a newer rule pack can introduce a code without a library change. Each code:
+Finding codes and gap codes are short ASCII strings, not enums, so a newer rule pack can introduce a code without a library change.
 
-- is 1 to **48** ASCII characters (`Web3AuditEvent.MaxCodeLength`);
-- uses `A-Z`, `a-z`, `0-9` and the four joiners `_`, `-`, `.`, `:`, and starts with a letter or digit;
-- passes the same sensitive-looking checks as identifiers.
+- 1 to 48 ASCII characters from `A-Z`, `a-z`, `0-9` and `_`, `-`, `.`, `:`, starting with a letter or digit.
+- The long-hex check applies. The credential-marker check does **not** apply to codes, so findings such as `SEED_PHRASE_REQUESTED` or `EIP7702_AUTHORIZATION_PRESENT` are accepted.
+- A list with a null element, a duplicate or too many elements is rejected as a whole. Nothing is truncated, deduplicated or dropped, because that would hide a finding. Order is preserved and matters for equality.
 
-The credential-marker check also applies to codes, so a plausible code such as `AUTHORIZATION_MISSING`, `BEARER_TOKEN_ABSENT` or `PASSWORD_POLICY` is rejected. Choose another word (`AUTH_MISSING`, `TOKEN_ABSENT`). The marker list is a heuristic and is deliberately not scoped to identifiers only.
+### Check states
 
-A list holds at most **16** codes (`Web3AuditEvent.MaxCodesPerList`). A list with a null element, a duplicate or too many elements is rejected as a whole. The library never truncates, deduplicates or drops a code: that would hide a finding. Order is preserved and matters for equality.
+The verification design tracks each check as TRIGGERED, CLEAR, UNKNOWN or NOT_APPLICABLE. The event has only finding codes and gap codes. The convention below is a recommendation; the Security projection that builds events owns the mapping:
 
-`Web3AuditEvent.MaxEvidenceReferences` is 8 for the evidence list.
+- A check ID in `FindingCodes` means TRIGGERED.
+- A check ID in `GapCodes` means UNKNOWN: the evidence was missing or incomplete.
+- CLEAR and NOT_APPLICABLE are representable only as explicit codes, for example `TX-01:CLEAR` and `TX-01:NA`. They count against the 16-code limit.
+- An absent code means nothing was recorded. **An empty list does not mean CLEAR.**
 
 ## Rules by kind
 
@@ -118,14 +118,57 @@ A list holds at most **16** codes (`Web3AuditEvent.MaxCodesPerList`). A list wit
 | Expectation, policy, facts, engine and pack references | Optional | Optional | Must be absent |
 | `RequestReference`, codes, evidence references | Optional | Optional | Optional |
 
-An event cannot be its own parent.
+A verification may carry a policy reference (it records what was compared and under which policy revision), but it records no policy decision: its disposition is `None` or `NotRun`.
+
+## What the type validates, and what it leaves to the host
+
+The type validates form and kind shape. It does **not** judge whether a decision is complete or consistent. These are all accepted, and the host and the Security projection own them:
+
+- an `Allow` decision with no references at all, or with a `Mismatch` comparison (there is no second policy engine here);
+- a `Deny`, `Review` or `Unknown` decision with `ActionWithheld` false. That means no enforcement (a shadow or inspection route): a `Deny` is a recorded decision, not an action taken;
+- a verification with `None` and a verification with `NotRun`, and a decision with `NotRun`. They encode differently, so a writer treats them as different content;
+- any `OperationId` and `RequestReference`. `OperationId` is the workflow and `RequestReference` the concrete request, but the type does not check that they are distinct, or that a planned dispatch has both.
+
+Which references and codes a route requires is a host decision. If a route requires them, check before constructing the event.
+
+### The event never omits, it rejects
+
+The verification design allows omitting optional detail only with an explicit omission flag. This type has no such flag: it never omits and never truncates, it rejects. Every valid event fits the 4 KiB default per-event limit (see the largest-event row above), so required identity and reasons always fit a default writer. A smaller configured limit rejects with `EventTooLarge`. The other consequence is that 17 finding codes, or one duplicated code, throws and the whole event is lost. Hosts must cap and de-duplicate codes before construction. A future omission flag would be an additive schema change.
+
+## Time
+
+- `ObservedAt` is normalised to UTC and truncated to whole milliseconds. A non-UTC offset is converted, not rejected.
+- A time before 1970-01-01 UTC, including `default(DateTimeOffset)`, is rejected. There is no upper bound below year 9999.
+- A `DateTime` of kind `Unspecified` converts to `DateTimeOffset` through .NET's local-time rules. Pass a UTC value.
+
+## Referencing content hashes
+
+This section is the single source for hash references.
+
+A full SHA-256 digest written as 64 hex digits is rejected by the long-hex check, bare, with `0x`, or with a prefix, in every identifier field and every evidence reference. To refer to content by hash use one of these forms. A test accepts each.
+
+| Form | Shape | Notes |
+| --- | --- | --- |
+| Truncated hex | `sha256:` plus up to 35 hex digits (32, which is 128 bits, is a convenient choice) | The prefix `sha256` contains the hex digits `a256`, and one separator does not break a run, so the prefix counts four digits and 36 digits after it are rejected. |
+| base32, no padding | `sha256:` plus 52 characters from `A-Z2-7` | The full digest, 59 characters. A run of 40 hex-valid characters in base32 is astronomically unlikely, not impossible. |
+| base64url, no padding | `sha256:` plus 43 characters | The full digest, 50 characters. Keep the prefix: an identifier cannot start with `-` or `_`, and base64url can. |
+| Scoped revision identifier | `facts:rev-12` | Resolves in a store you control. Usually the best choice. |
+
+A reference is a pointer, not a proof. If you must carry a full hex digest, store it in an evidence store and reference that record. The threshold is recorded in the [decision log](agents/decision-log.md).
+
+## Equality and immutability
+
+- `Equals` and `GetHashCode` are content equality over every field, including `ObservedAt` to the millisecond and the order of the code lists. `IEquatable<Web3AuditEvent>` is implemented.
+- There is no `==` operator. `a == b` on two events is **reference** equality, while `a.Equals(b)` is content equality. A test asserts that no operator exists.
+- There are no setters, public fields, `Span` or `Memory` members or dictionaries. The constructor copies the code lists before validating them.
+- `ContentFingerprint` and `GetCanonicalEncodedSize()` are computed once, cached and described in the [encoded-size model](encoded-size-model.md).
 
 ## Examples
 
 A standalone verification with a gap:
 
+<!-- sample: verification-event -->
 ```csharp
-// sample: verification-event
 public static Web3AuditEvent StandaloneVerification() => new(
     Web3AuditEventKind.Verification,
     scope: "tenant-a",
@@ -145,8 +188,8 @@ public static Web3AuditEvent StandaloneVerification() => new(
 
 A decision followed by its linked outcome:
 
+<!-- sample: decision-and-outcome -->
 ```csharp
-// sample: decision-and-outcome
 public static (Web3AuditEvent Decision, Web3AuditEvent Outcome) PlannedDispatch()
 {
     Web3AuditEvent decision = new(
@@ -183,15 +226,3 @@ public static (Web3AuditEvent Decision, Web3AuditEvent Outcome) PlannedDispatch(
     return (decision, outcome);
 }
 ```
-
-## Equality
-
-`Web3AuditEvent` implements `IEquatable<Web3AuditEvent>` with content equality over every field, including the order of the code lists and `ObservedAt` to the millisecond. Writers use it to tell an identical retry from a conflict. `GetHashCode` is consistent with `Equals`.
-
-## Immutability
-
-There are no setters, no public fields, no `Span` or `Memory` members and no dictionary. The constructor copies the code lists. Changing the array you passed in has no effect on the event, which the test suite checks.
-
-## Size
-
-`GetCanonicalEncodedSize()` returns the canonical UTF-8 size of the event. See [Encoded-size model](encoded-size-model.md). The largest valid event, a decision with every field at its limit, is 3,332 bytes, so it fits the 4 KiB default per-event limit. A smaller configured limit can reject valid events.

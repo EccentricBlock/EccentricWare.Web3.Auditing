@@ -3,37 +3,36 @@
 Two kinds of failure exist, and they are reported differently.
 
 - **A caller or programming error** throws. It happens while building an event, configuring a writer or passing a null. Nothing is created or stored.
-- **A write outcome** is a receipt. The writer reports cancellation, conflict and oversize as `Failed` receipts, not exceptions, so the caller can tell that nothing was stored without a `try` block.
+- **A write outcome** is a receipt. The writer reports cancellation, conflict and oversize as FAILED receipts, not exceptions, so the caller can tell that nothing was stored without a `try` block.
+
+For question-led help see [Troubleshooting](troubleshooting.md).
 
 ## Exceptions
 
 ### `Web3AuditEvent` constructor
 
-| Condition | Exception | `ParamName` | What to do |
-| --- | --- | --- | --- |
-| A required string (`scope`, `producer`, `eventId`, `operationId`, `attemptId`) is `null` | `ArgumentNullException` | The parameter | Fix the caller. |
-| `kind` is `None` or an undefined value; `disposition`, `comparison`, `observedOutcome` or `expectationLink` is undefined | `ArgumentOutOfRangeException` | The parameter | Fix the caller. |
-| `itemOrdinal` is negative | `ArgumentOutOfRangeException` | `itemOrdinal` | Fix the caller. |
-| `observedAt` is `default` or precedes 1970-01-01 UTC | `ArgumentOutOfRangeException` | `observedAt` | Supply the real observation time. |
-| An identifier is empty, longer than 64 UTF-8 bytes, outside the allowlist, or sensitive-looking | `ArgumentException` | The parameter | Mint a valid identifier. The message does not contain the value. |
-| An optional identifier is an empty string | `ArgumentException` | The parameter | Pass `null` for absent. |
-| A code or evidence list has more elements than allowed, a `null` element or a duplicate | `ArgumentException` | `findingCodes`, `gapCodes` or `evidenceReferences` | Shorten or correct the list. Nothing is truncated for you. |
-| A code is empty, longer than 48 characters, not ASCII or sensitive-looking | `ArgumentException` | The list parameter | Use a valid code. |
-| `parentEventId` equals `eventId` | `ArgumentException` | `parentEventId` | An event cannot be its own parent. |
-| Verification with a disposition other than `None` or `NotRun` | `ArgumentException` | `disposition` | Use a `Decision`. |
-| Decision with `Disposition.None` | `ArgumentException` | `disposition` | A decision needs a disposition. |
-| Outcome without `parentEventId` | `ArgumentException` | `parentEventId` | Link the outcome to its decision. The constructor checks the form, not that the parent exists or is retained. |
-| Outcome without an `observedOutcome` | `ArgumentException` | `observedOutcome` | Say what was observed. |
-| Non-outcome with an `observedOutcome` | `ArgumentException` | `observedOutcome` | Only an outcome carries one. |
-| Non-decision with `actionWithheld: true` | `ArgumentException` | `actionWithheld` | Only a decision can be withheld. |
-| Outcome with a disposition, comparison, expectation link or expectation, policy, facts, engine or pack reference | `ArgumentException` | `kind` | Those belong on the decision. |
+| Condition | Exception | `ParamName` |
+| --- | --- | --- |
+| A required string (`scope`, `producer`, `eventId`, `operationId`, `attemptId`) is `null` | `ArgumentNullException` | The parameter |
+| `kind` is `None` or undefined; `disposition`, `comparison`, `observedOutcome` or `expectationLink` is undefined | `ArgumentOutOfRangeException` | The parameter |
+| `itemOrdinal` is negative | `ArgumentOutOfRangeException` | `itemOrdinal` |
+| `observedAt` is `default` or precedes 1970-01-01 UTC | `ArgumentOutOfRangeException` | `observedAt` |
+| An identifier is empty, over 64 UTF-8 bytes, outside the allowlist, not in Normalization Form C, long-hex-like or credential-marker-like (non-ASCII identifiers also fail under invariant globalization) | `ArgumentException` | The parameter |
+| An optional identifier is an empty string | `ArgumentException` | The parameter (pass `null` for absent) |
+| A code or evidence list has too many elements, a `null` element or a duplicate | `ArgumentException` | `findingCodes`, `gapCodes` or `evidenceReferences` |
+| A code is empty, over 48 characters, not ASCII or long-hex-like (credential markers are not checked in codes) | `ArgumentException` | The list parameter |
+| `parentEventId` equals `eventId` | `ArgumentException` | `parentEventId` |
+| Verification with a disposition other than `None` or `NotRun` | `ArgumentException` | `disposition` |
+| Decision with `Disposition.None` | `ArgumentException` | `disposition` |
+| Outcome without `parentEventId` (the constructor checks the form, not that the parent exists) | `ArgumentException` | `parentEventId` |
+| Outcome without an `observedOutcome`; a non-outcome with one | `ArgumentException` | `observedOutcome` |
+| A non-decision with `actionWithheld: true` | `ArgumentException` | `actionWithheld` |
+| An outcome with a disposition, comparison, expectation link or expectation, policy, facts, engine or pack reference | `ArgumentException` | `kind` |
 
-A rejected event is never created, so a rejected value can never reach a writer.
+A rejected event is never created, so a rejected value can never reach a writer. The messages never contain the value. If a hot path cannot allow a throw, validate first or catch `ArgumentException` at the boundary:
 
-If the failure is on a hot path you cannot allow to throw, check the inputs first or catch `ArgumentException` at the boundary:
-
+<!-- sample: reject-invalid -->
 ```csharp
-// sample: reject-invalid
 public static bool TryBuildVerification(string scope, string eventId, out Web3AuditEvent? entry)
 {
     try
@@ -58,14 +57,14 @@ public static bool TryBuildVerification(string scope, string eventId, out Web3Au
 }
 ```
 
-Dropping the audit record because the event could not be built is an evidence gap. Surface it through a separate health signal, and for a route that requires audit, withhold the action.
+Dropping the audit record because the event could not be built is an evidence gap. Surface it through a separate health signal and, for a route that requires audit, withhold the action.
 
 ### `MemoryAuditWriter`
 
 | Condition | Exception |
 | --- | --- |
 | `options` is `null` | `ArgumentNullException` |
-| `MaxEvents` or `MaxTotalBytes` is zero or negative, or `MaxEventBytes` is below 128 (`MinimumEventBytes`) | `ArgumentOutOfRangeException` |
+| `MaxEvents` or `MaxTotalBytes` is zero or negative, or `MaxEventBytes` is below 128 | `ArgumentOutOfRangeException` (parameter names the setting) |
 | `MaxEventBytes` is larger than `MaxTotalBytes` | `ArgumentOutOfRangeException` (parameter `options`) |
 | `WriterId` is not a valid identifier | `ArgumentException` |
 | `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before a task is returned |
@@ -74,34 +73,45 @@ Dropping the audit record because the event could not be built is an evidence ga
 
 ### `AuditReceipt`
 
-The public constructor, for writers that implement `IAuditWriter`, validates its arguments: `ArgumentNullException`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` (parameter `reason`) when the reason does not fit the status or `ArgumentException` for an invalid identifier. Coherent pairs: `Failed` with `None`, `Cancelled`, `Conflict` or `EventTooLarge`; `Accepted` or `Committed` with `None`, `Retained` or `DuplicateRetry`; `Unknown` with `None`. Anything else, such as `Committed` with `Cancelled`, is rejected. The message names only the two enum values. `IsBoundTo` throws `ArgumentNullException` for a null argument.
+The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). Coherent pairs: FAILED with `None`, `Cancelled`, `Conflict` or `EventTooLarge`; ACCEPTED or COMMITTED with `None`, `Retained` or `DuplicateRetry`; UNKNOWN with `None`. The message names only the two enum values. `IsBoundTo` and `IsCommittedFor` throw `ArgumentNullException` for a null argument.
 
 ## Receipt outcomes from the memory writer
 
-| Status | Reason | Retained? | Meaning | What the caller should do |
-| --- | --- | --- | --- | --- |
-| `Accepted` | `Retained` | Yes, newly | Held in volatile memory. | Treat as best-effort evidence only. |
-| `Accepted` | `DuplicateRetry` | Already was | An identical event (same object, or equal in every field including `ObservedAt` to the millisecond) with this scope and event ID is retained. No second record was made. | Treat as success for an idempotent retry. Retry with the same event object. Remember that eviction ends this protection. |
-| `Failed` | `Cancelled` | No | The token was already cancelled. | The action must not rely on this record. Retry with a live token if the route needs one. |
-| `Failed` | `Conflict` | No | A different event owns this scope and event ID. That includes the same event rebuilt for a retry with a new `ObservedAt`. | Fix the caller: reusing an event ID for different content is an error. Retry with the original event object, not a rebuilt copy. Mint a new event ID for a genuinely new event. Never retry unchanged. |
-| `Failed` | `EventTooLarge` | No | The canonical size exceeds `MaxEventBytes`. Nothing was evicted. | Reduce the event or raise the limit. Do not retry unchanged. |
+| Status | Reason | Stored by this append? | What the caller should do |
+| --- | --- | --- | --- |
+| ACCEPTED | `Retained` | Yes | Treat as best-effort evidence only. |
+| ACCEPTED | `DuplicateRetry` | No, already held | Treat as success for an idempotent retry. Remember that eviction ends this protection. The retry rule is in [Memory writer](memory-writer.md#retrying-safely). |
+| FAILED | `Cancelled` | No | The action must not rely on this record. Retry with a live token if the route needs one. |
+| FAILED | `Conflict` | No | A different event owns this scope and event ID. Fix the caller. Retry with the original event object, or mint a new event ID for a genuinely new event. Never retry unchanged. |
+| FAILED | `EventTooLarge` | No | Reduce the event or raise the limit. Do not retry unchanged. |
 
-`Failed` always means "this append stored nothing", not "no copy exists": a pre-cancelled retry of an already-retained event is `Failed` with reason `Cancelled` while the original stays retained. The memory writer never returns `Committed` or `Unknown`. A durable writer may also return `Failed` with reason `None`, and `Unknown` after a timeout or lost acknowledgement. Handle `Unknown` as "may or may not be stored": do not assume either. Reconcile by scoped event identity on an authoritative store.
+A durable writer may also return FAILED with reason `None`, and UNKNOWN after a timeout or a lost acknowledgement. Handle UNKNOWN as "may or may not be stored": do not assume either. Reconcile by scope and event ID on an authoritative store.
 
+Always check the binding as well as the status. In this sample `authoritativeWriterId` is the identity of the writer instance you hold (`MemoryAuditWriter.WriterId`, or a durable writer's configured identity), never a value read from the receipt. It checks the binding, then reads the status and reason together:
+
+<!-- sample: handle-receipt -->
 ```csharp
-// sample: handle-receipt
-public static string Describe(AuditReceipt receipt)
+public static string Describe(AuditReceipt receipt, string authoritativeWriterId, Web3AuditEvent entry)
 {
-    return receipt.Reason switch
+    if (!receipt.IsBoundTo(authoritativeWriterId, entry))
     {
-        AuditReceiptReason.Retained => "retained in memory (volatile)",
-        AuditReceiptReason.DuplicateRetry => "identical event already retained; nothing added",
-        AuditReceiptReason.Conflict => "a different event owns this scope and event ID; fix the caller",
-        AuditReceiptReason.EventTooLarge => "larger than the per-event limit; nothing was stored or evicted",
-        AuditReceiptReason.Cancelled => "cancelled before retention; nothing was stored",
-        _ => "other writer-specific reason",
+        return "not a receipt for this event from the authoritative writer: ignore it";
+    }
+
+    if (receipt.IsCommittedFor(authoritativeWriterId, entry))
+    {
+        return "durably committed";
+    }
+
+    return (receipt.Status, receipt.Reason) switch
+    {
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile writer (not durable)",
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile writer",
+        (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
+        (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
+        (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
+        (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
+        _ => "this append stored nothing, or the writer gave no reason",
     };
 }
 ```
-
-Always check the binding as well as the status: see [Concepts and delivery semantics](concepts.md#binding).

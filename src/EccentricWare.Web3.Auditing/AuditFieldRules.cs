@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace EccentricWare.Web3.Auditing;
@@ -14,17 +15,27 @@ internal static class AuditFieldRules
     internal const int MaxCodesPerList = 16;
     internal const int MaxEvidenceReferences = 8;
 
-    // A run of this many hex digits or more looks like an address, hash, key or signature and is rejected.
+    // U+212B ANGSTROM SIGN is not in NFC, so a runtime that can normalise reports false for it. Invariant globalization mode
+    // reports true for everything, which means the NFC check cannot be trusted there.
+    private static readonly bool NormalizationIsEnforceable = !"\u212B".IsNormalized(NormalizationForm.FormC);
+
+    // A run of this many hex digits or more looks like an address, hash, key or signature and is rejected. A single separator
+    // (- : . _) between hex digits does not break a run and is not counted.
     private const int MinRejectedHexRun = 40;
 
-    // Case-insensitive markers of credentials. A backstop behind the character allowlist, not a complete filter.
+    // Case-insensitive markers of credentials, applied to identifiers and references only, never to codes. A typo guard behind
+    // the character allowlist, not a security control and not a complete filter.
     private static readonly string[] SensitiveMarkers =
     [
         "password", "passwd", "secret", "apikey", "api_key", "api-key", "bearer", "authorization",
         "mnemonic", "privatekey", "private_key", "private-key", "seedphrase", "seed_phrase", "seed-phrase",
     ];
 
-    /// <summary>Validates a required identifier: letters and digits of any script, plus '_', '-', '.', ':'; first character a letter or digit; at most 64 UTF-8 bytes.</summary>
+    /// <summary>
+    /// Validates a required identifier: Unicode letters (L*) and decimal digits (Nd) plus '_', '-', '.', ':'; the first character a letter
+    /// or digit; no combining marks (Mn, Mc), so scripts that need them cannot be written; Normalization Form C only; at most 64 UTF-8
+    /// bytes; and the sensitive-input checks.
+    /// </summary>
     internal static string RequiredIdentifier(string? value, string paramName)
     {
         ArgumentNullException.ThrowIfNull(value, paramName);
@@ -44,7 +55,11 @@ internal static class AuditFieldRules
         return value;
     }
 
-    /// <summary>Validates a bounded list of identifiers or ASCII codes. Rejects null elements, duplicates and too many elements.</summary>
+    /// <summary>
+    /// Validates a bounded list of identifiers or ASCII codes. Rejects null elements, duplicates and too many elements.
+    /// The caller's memory is read exactly once, into a private snapshot, and only the snapshot is validated and returned:
+    /// validating the caller's span and then copying it would let a thread that owns the array change an element in between.
+    /// </summary>
     internal static ImmutableArray<string> List(ReadOnlySpan<string> values, string paramName, int maxCount, bool asciiCodes)
     {
         if (values.Length == 0)
@@ -57,9 +72,10 @@ internal static class AuditFieldRules
             throw new ArgumentException("Too many elements.", paramName);
         }
 
-        for (int i = 0; i < values.Length; i++)
+        string[] snapshot = values.ToArray();
+        for (int i = 0; i < snapshot.Length; i++)
         {
-            string? item = values[i];
+            string? item = snapshot[i];
             if (item is null)
             {
                 throw new ArgumentException("An element is null.", paramName);
@@ -76,14 +92,15 @@ internal static class AuditFieldRules
 
             for (int j = 0; j < i; j++)
             {
-                if (string.Equals(values[j], item, StringComparison.Ordinal))
+                if (string.Equals(snapshot[j], item, StringComparison.Ordinal))
                 {
                     throw new ArgumentException("Duplicate element.", paramName);
                 }
             }
         }
 
-        return [.. values];
+        // The snapshot is private and never touched again, so wrapping it without a second copy is safe.
+        return ImmutableCollectionsMarshal.AsImmutableArray(snapshot);
     }
 
     private static void CheckIdentifier(string value, string paramName)
@@ -121,7 +138,24 @@ internal static class AuditFieldRules
             throw new ArgumentException("Too long.", paramName);
         }
 
-        CheckNotSensitive(value, paramName);
+        // Canonically equivalent spellings (U+212B and U+00C5, a Hangul syllable and its jamo) would otherwise give visually
+        // identical but distinct scopes. ASCII is always normalised, so skip the check for it.
+        if (!Ascii.IsValid(value))
+        {
+            // In invariant globalization mode the runtime reports every string as normalised, so the check would silently
+            // pass. Fail closed there: a non-ASCII identifier cannot be proved NFC, so it is rejected.
+            if (!NormalizationIsEnforceable)
+            {
+                throw new ArgumentException("Non-ASCII identifiers need Unicode normalisation, which this runtime does not provide (invariant globalization mode).", paramName);
+            }
+
+            if (!value.IsNormalized(NormalizationForm.FormC))
+            {
+                throw new ArgumentException("Not in Unicode Normalization Form C.", paramName);
+            }
+        }
+
+        CheckNotSensitive(value, paramName, checkCredentialMarkers: true);
     }
 
     private static void CheckCode(string value, string paramName)
@@ -147,19 +181,43 @@ internal static class AuditFieldRules
             }
         }
 
-        CheckNotSensitive(value, paramName);
+        // Codes come from a controlled vocabulary, and findings such as SEED_PHRASE_REQUESTED are legitimate, so the
+        // credential-marker check is not applied to them.
+        CheckNotSensitive(value, paramName, checkCredentialMarkers: false);
     }
 
-    private static void CheckNotSensitive(string value, string paramName)
+    private static void CheckNotSensitive(string value, string paramName, bool checkCredentialMarkers)
     {
+        // Counts hex digits. One separator between hex digits keeps the run alive and is not counted; two in a row, or any
+        // other character, end it.
         int run = 0;
+        bool separatorPending = false;
         for (int i = 0; i < value.Length; i++)
         {
-            run = char.IsAsciiHexDigit(value[i]) ? run + 1 : 0;
-            if (run >= MinRejectedHexRun)
+            char c = value[i];
+            if (char.IsAsciiHexDigit(c))
             {
-                throw new ArgumentException("Looks like an address, hash, key or signature.", paramName);
+                run++;
+                separatorPending = false;
+                if (run >= MinRejectedHexRun)
+                {
+                    throw new ArgumentException("Looks like an address, hash, key or signature.", paramName);
+                }
             }
+            else if ((c is '-' or ':' or '.' or '_') && run > 0 && !separatorPending)
+            {
+                separatorPending = true;
+            }
+            else
+            {
+                run = 0;
+                separatorPending = false;
+            }
+        }
+
+        if (!checkCredentialMarkers)
+        {
+            return;
         }
 
         for (int i = 0; i < SensitiveMarkers.Length; i++)

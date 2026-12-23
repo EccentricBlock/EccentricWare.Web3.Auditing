@@ -16,13 +16,35 @@
     <Description>Immutable, validated audit events, compact receipts and a bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies.</Description>
     <PackageTags>ethereum;evm;web3;audit;evidence</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <!-- The repository LICENSE is the standard Apache License 2.0 text (11,357 bytes). -->
+    <!-- Taken from the Apache License 2.0 header of the repository LICENSE file. The maintainer has not yet confirmed it (see the decision log). -->
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</PackageProjectUrl>
-    <!-- No EnablePackageValidation: there is no published baseline yet. -->
+    <!-- No EnablePackageValidation: there is no published baseline yet. No Copyright: the holder is a maintainer decision. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
+
+  <!--
+    Whether the caller supplied a version. Evaluated here, before the SDK targets apply their default of 1.0.0, so the check
+    below sees only what the caller passed (for example -p:Version=...). Nothing in this repository sets a version.
+  -->
+  <PropertyGroup>
+    <CallerSuppliedVersion Condition="'$(Version)' != '' Or '$(VersionPrefix)' != ''">true</CallerSuppliedVersion>
+  </PropertyGroup>
+
+  <!--
+    Pack guard. Without a version the SDK silently packs 1.0.0, which could be mistaken for a release. Fail unless the caller
+    passes a version, or passes -p:AllowDefaultPackVersion=true to inspect package contents. An inspection package must never be
+    pushed. The first release version is a human decision.
+  -->
+  <Target Name="RequireExplicitPackVersion" BeforeTargets="_IntermediatePack;GenerateNuspec;Pack">
+    <Error Condition="'$(CallerSuppliedVersion)' != 'true' And '$(AllowDefaultPackVersion)' != 'true'"
+           Text="No package version was supplied, and none is set in this repository because the first release version is a human decision. Pass -p:Version=&lt;version&gt; (only Version or VersionPrefix count here: -p:PackageVersion alone is refused), or, only to inspect package contents, pass -p:AllowDefaultPackVersion=true (the package then gets the SDK default version, is not a release artefact and must never be pushed)." />
+  </Target>
 
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="\" />

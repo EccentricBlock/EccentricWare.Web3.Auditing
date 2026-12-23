@@ -1,9 +1,10 @@
 namespace EccentricWare.Web3.Auditing;
 
 /// <summary>
-/// Limits and identity for a <see cref="MemoryAuditWriter"/>. The defaults are the trial values from the verification
-/// architecture, not measured requirements. Smaller values are allowed for tests. The writer validates and copies
-/// the options when it is created, so later changes to an instance have no effect.
+/// Limits and identity for a <see cref="MemoryAuditWriter"/>. The defaults (4 KiB per encoded event, 256 events, 1 MiB in total)
+/// are trial starting limits, not measured requirements. Smaller values are allowed for tests, down to
+/// <see cref="MinimumEventBytes"/> per event. The writer validates and copies the options when it is created, so later changes to
+/// an instance have no effect.
 /// </summary>
 public sealed class MemoryAuditWriterOptions
 {

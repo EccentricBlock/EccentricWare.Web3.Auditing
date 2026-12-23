@@ -13,7 +13,7 @@ internal static class ReferenceEncoder
     {
         List<string> members =
         [
-            "\"v\":" + e.SchemaVersion.ToString(CultureInfo.InvariantCulture),
+            "\"v\":1", // a literal: the schema version must not be read from the code under test
             "\"kind\":" + Quote(e.Kind switch
             {
                 Web3AuditEventKind.Verification => "verification",

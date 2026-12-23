@@ -107,7 +107,7 @@ internal static class DocSamples
         MemoryAuditWriterStatistics statistics = writer.GetStatistics();
 
         // Retained and lost evidence always balance.
-        long evicted = statistics.AcceptedEvents - statistics.RetainedEvents;
+        long evicted = statistics.AppendedEvents - statistics.RetainedEvents;
         if (evicted != statistics.EvictedEvents)
         {
             throw new InvalidOperationException("The counters do not balance.");
@@ -126,16 +126,27 @@ internal static class DocSamples
     #endregion
 
     #region sample:handle-receipt
-    public static string Describe(AuditReceipt receipt)
+    public static string Describe(AuditReceipt receipt, string authoritativeWriterId, Web3AuditEvent entry)
     {
-        return receipt.Reason switch
+        if (!receipt.IsBoundTo(authoritativeWriterId, entry))
         {
-            AuditReceiptReason.Retained => "retained in memory (volatile)",
-            AuditReceiptReason.DuplicateRetry => "identical event already retained; nothing added",
-            AuditReceiptReason.Conflict => "a different event owns this scope and event ID; fix the caller",
-            AuditReceiptReason.EventTooLarge => "larger than the per-event limit; nothing was stored or evicted",
-            AuditReceiptReason.Cancelled => "cancelled before retention; nothing was stored",
-            _ => "other writer-specific reason",
+            return "not a receipt for this event from the authoritative writer: ignore it";
+        }
+
+        if (receipt.IsCommittedFor(authoritativeWriterId, entry))
+        {
+            return "durably committed";
+        }
+
+        return (receipt.Status, receipt.Reason) switch
+        {
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile writer (not durable)",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile writer",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
+            (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
+            _ => "this append stored nothing, or the writer gave no reason",
         };
     }
     #endregion
@@ -143,10 +154,52 @@ internal static class DocSamples
     #region sample:durable-gate
     public static bool MayDispatch(AuditReceipt receipt, string authoritativeWriterId, Web3AuditEvent decision)
     {
-        // Only a COMMITTED receipt, from the authoritative writer, for this exact scope and event ID, counts.
+        // Only a COMMITTED receipt, issued under the authoritative writer's identity, for exactly this event, counts.
         // A memory writer never satisfies this, so a route that needs durable evidence withholds the action.
-        return receipt.Status == AuditReceiptStatus.Committed
-            && receipt.IsBoundTo(authoritativeWriterId, decision);
+        return receipt.IsCommittedFor(authoritativeWriterId, decision);
+    }
+    #endregion
+
+    #region sample:fake-durable-writer
+    // A test-only stand-in for a durable writer, so a gate test can obtain a COMMITTED receipt.
+    public sealed class FakeDurableWriter(string writerId) : IAuditWriter
+    {
+        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+    }
+    #endregion
+
+    #region sample:writer-skeleton
+    // The shape of a writer: idempotent by (scope, event ID), conflict on different content, a receipt built from the event.
+    // This sketch keeps events in a dictionary and claims COMMITTED only because the dictionary stands in for durable storage.
+    public sealed class SketchWriter(string writerId) : IAuditWriter
+    {
+        private readonly Lock _gate = new();
+        private readonly Dictionary<(string Scope, string EventId), Web3AuditEvent> _stored = [];
+
+        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // Nothing was dispatched, so this is a known failure, not UNKNOWN.
+                return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
+            }
+
+            lock (_gate)
+            {
+                if (_stored.TryGetValue((entry.Scope, entry.EventId), out Web3AuditEvent? existing))
+                {
+                    // A durable writer reads the stored content back before it claims COMMITTED for a retry.
+                    return Task.FromResult(existing.Equals(entry)
+                        ? new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry, writerId, entry)
+                        : new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Conflict, writerId, entry));
+                }
+
+                _stored.Add((entry.Scope, entry.EventId), entry);
+                return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+            }
+        }
     }
     #endregion
 

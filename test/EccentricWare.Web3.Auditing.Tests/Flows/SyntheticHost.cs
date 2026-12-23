@@ -3,7 +3,7 @@ namespace EccentricWare.Web3.Auditing.Tests.Flows;
 /// <summary>
 /// A synthetic, already-evaluated assessment. It stands in for the output of a future Security engine so the audit
 /// contract can be exercised with no keys, no network and no policy engine. Nothing here decides anything: the
-/// disposition and comparison are given, taken from the verification architecture's example table.
+/// disposition and comparison are given, taken from the pilot examples in the design (an exact request, a one-unit overrun, a missing order).
 /// </summary>
 internal sealed record SyntheticAssessment(
     long ClientRpcId,
@@ -68,7 +68,7 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
             return new HostResult(true, decisionReceipt, null, decision, null);
         }
 
-        bool durable = decisionReceipt.Status == AuditReceiptStatus.Committed && decisionReceipt.IsBoundTo(authoritativeWriterId, decision);
+        bool durable = decisionReceipt.IsCommittedFor(authoritativeWriterId, decision);
         if (requireDurableEvidence && !durable)
         {
             Web3AuditEvent late = new(
@@ -110,19 +110,19 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
 internal sealed class StubDurableWriter(string writerId) : IAuditWriter
 {
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry.Scope, entry.EventId));
+        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
 }
 
 /// <summary>A writer that always fails: the audit-unavailable case.</summary>
 internal sealed class FailingWriter(string writerId) : IAuditWriter
 {
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, writerId, entry.Scope, entry.EventId));
+        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, writerId, entry));
 }
 
 /// <summary>A writer that wrongly forwards another event's receipt: a stale or mismatched acknowledgement.</summary>
 internal sealed class WrongItemWriter(string writerId) : IAuditWriter
 {
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry.Scope, "some-other-event"));
+        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, TestEvents.Decision("some-other-event", entry.Scope)));
 }

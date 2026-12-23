@@ -120,8 +120,9 @@ public sealed class Web3AuditEventValidationTests
     [DataRow("\u65E5\u672C\u8A9E")]
     [DataRow("\u0645\u0631\u062D\u0628\u0627")]
     [DataRow("\U0001D49C-script")]
-    public void Identifiers_AcceptLettersAndDigitsOfAnyScriptAndTheFourJoiners(string value)
+    public void Identifiers_AcceptNfcLettersAndDigitsAndTheFourJoiners(string value)
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         Web3AuditEvent e = EventSpec.Decision().WithField("scope", value).Build();
 
         Assert.AreEqual(value, e.Scope);
@@ -142,16 +143,33 @@ public sealed class Web3AuditEventValidationTests
     [DataRow("privateKey")]
     [DataRow("seed_phrase")]
     [DataRow("seedphrase")]
-    public void SensitiveLookingMarkers_AreRejectedInIdentifiersAndCodes(string value)
+    public void CredentialMarkers_AreRejectedInIdentifiersAndReferences_ButNotInCodes(string value)
     {
         foreach (string field in EventSpec.AllIdentifierFields)
         {
             Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField(field, value).Build(), field);
         }
 
-        Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { FindingCodes = [value] }).Build());
-        Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { GapCodes = [value] }).Build());
         Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { EvidenceReferences = [value] }).Build());
+
+        // Codes come from a controlled vocabulary and findings about secrets are legitimate, so markers are not checked.
+        Web3AuditEvent withCodes = (EventSpec.Decision() with { FindingCodes = [value], GapCodes = [value] }).Build();
+        Assert.AreEqual(value, withCodes.FindingCodes[0]);
+        Assert.AreEqual(value, withCodes.GapCodes[0]);
+    }
+
+    [TestMethod]
+    [DataRow("SEED_PHRASE_REQUESTED")]
+    [DataRow("PRIVATE_KEY_REQUEST")]
+    [DataRow("EIP7702_AUTHORIZATION_PRESENT")]
+    [DataRow("BEARER_TOKEN_IN_PARAMS")]
+    [DataRow("SECRET_IN_CALLDATA")]
+    [DataRow("PASSWORD_PROMPT_DETECTED")]
+    public void PlausibleSecurityFindings_AreAcceptedAsCodes(string code)
+    {
+        Web3AuditEvent e = (EventSpec.Verification() with { FindingCodes = [code] }).Build();
+
+        Assert.AreEqual(code, e.FindingCodes[0]);
     }
 
     [TestMethod]
@@ -172,11 +190,210 @@ public sealed class Web3AuditEventValidationTests
             Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { EvidenceReferences = [value] }).Build());
         }
 
-        // A separator resets the run, so a GUID-shaped value passes. The check is a backstop, not a classifier.
+        // A GUID has 32 digits, below the threshold, in either form.
         string guid = Guid.NewGuid().ToString("D");
         Assert.AreEqual(guid, EventSpec.Decision().WithField("eventId", guid).Build().EventId);
         string compactGuid = Guid.NewGuid().ToString("N");
         Assert.AreEqual(compactGuid, EventSpec.Decision().WithField("eventId", compactGuid).Build().EventId);
+    }
+
+    [TestMethod]
+    public void HexRuns_AreStillRejectedInCodes()
+    {
+        Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { FindingCodes = ["A" + new string('b', 41)] }).Build());
+        Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { GapCodes = [new string('1', 40)] }).Build());
+    }
+
+    [TestMethod]
+    public void HexRuns_ASingleSeparatorBetweenDigitsDoesNotBreakTheRun()
+    {
+        string hex39 = new('a', 39);
+        string hex24 = new('b', 24);
+
+        // 39 digits, one dash, 24 more: 63 digits in a run. The old check reset at the dash and accepted it.
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("requestReference", hex39 + "-" + hex24).Build());
+        foreach (char separator in new[] { '-', ':', '.', '_' })
+        {
+            string split = new string('c', 20) + separator + new string('c', 20);
+            Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("requestReference", split).Build(), $"40 digits split by '{separator}'");
+            Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { FindingCodes = [split] }).Build(), $"code, 40 digits split by '{separator}'");
+        }
+
+        // A 64-digit key split in halves.
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("factsReference", new string('7', 32) + "-" + new string('7', 32)).Build());
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("factsReference", new string('7', 20) + "-" + new string('7', 20) + "-" + new string('7', 24)).Build());
+
+        // Separators are not counted as digits: 39 digits in total stay below the threshold however they are split.
+        Assert.AreEqual(new string('a', 20) + "-" + new string('a', 19), EventSpec.Decision().WithField("requestReference", new string('a', 20) + "-" + new string('a', 19)).Build().RequestReference);
+
+        // Two separators in a row, or any other character, end the run.
+        Assert.IsNotNull(EventSpec.Decision().WithField("requestReference", new string('a', 30) + "--" + new string('a', 30)).Build());
+        Assert.IsNotNull(EventSpec.Decision().WithField("requestReference", new string('a', 30) + "z" + new string('a', 30)).Build());
+        Assert.IsNotNull(EventSpec.Decision().WithField("requestReference", new string('a', 30) + "-z-" + new string('a', 30)).Build());
+    }
+
+    [TestMethod]
+    public void FalsePositiveCorpus_OfOrdinaryIdentifiers_IsAccepted()
+    {
+        string[] ordinary =
+        [
+            "tenant-a",
+            "evt-00000042",
+            "2026-12-23",
+            "2026-12-23T10:30:15.123Z".Replace("T", "t", StringComparison.Ordinal),
+            "1.2.3",
+            "v1.2.3-rc.1",
+            Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301").ToString("D"),
+            Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301").ToString("N"),
+            "chaindall.host",
+            "op-0001",
+            "req:9f2c",
+            "policy:pilot-1",
+            "sha256:" + new string('a', 32),
+            "memory:" + Guid.Empty.ToString("N"),
+        ];
+
+        foreach (string value in ordinary)
+        {
+            foreach (string field in EventSpec.AllIdentifierFields)
+            {
+                Assert.AreEqual(value, ReadField(EventSpec.Decision().WithField(field, value).Build(), field), $"{field} rejected {value}");
+            }
+        }
+
+        static string ReadField(Web3AuditEvent e, string field) => field switch
+        {
+            "scope" => e.Scope,
+            "producer" => e.Producer,
+            "eventId" => e.EventId,
+            "operationId" => e.OperationId,
+            "attemptId" => e.AttemptId,
+            "parentEventId" => e.ParentEventId!,
+            "requestReference" => e.RequestReference!,
+            "expectationReference" => e.ExpectationReference!,
+            "policyReference" => e.PolicyReference!,
+            "factsReference" => e.FactsReference!,
+            "engineReference" => e.EngineReference!,
+            _ => e.PackReference!,
+        };
+    }
+
+    [TestMethod]
+    public void TheShaPrefixCountsFourHexDigits_SoTruncatedHashesTakeAtMost35Digits()
+    {
+        // "sha256" contains the hex digits a, 2, 5 and 6, and a single ':' does not break a run, so the prefix counts four.
+        string at35 = "sha256:" + new string('f', 35);
+        string at36 = "sha256:" + new string('f', 36);
+
+        Assert.AreEqual(at35, EventSpec.Decision().WithField("requestReference", at35).Build().RequestReference);
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("requestReference", at36).Build());
+    }
+
+    [TestMethod]
+    public void TheBackstopIsAHeuristic_BareHostNamesPassAndHarmlessWordsContainingMarkersDoNot()
+    {
+        // Documented limits, asserted so they stay documented. A URL cannot be stored, but a bare host name and a scheme without a
+        // slash are only letters, digits, '.' and ':', so they pass. Harmless words that contain a marker are false positives.
+        foreach (string passes in new[] { "example.test", "https:example.test", "p4ssw0rd", "s3cret", "bearer1".Replace("bearer", "bear3r", StringComparison.Ordinal) })
+        {
+            Assert.AreEqual(passes, EventSpec.Decision().WithField("requestReference", passes).Build().RequestReference, passes);
+        }
+
+        foreach (string falsePositive in new[] { "secretary", "passwordless", "authorization-v2" })
+        {
+            Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", falsePositive).Build(), falsePositive);
+        }
+    }
+
+    [TestMethod]
+    public void AGitSha1AndA40DigitDecimalRun_AreRejected()
+    {
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("requestReference", "da39a3ee5e6b4b0d3255bfef95601890afd80709").Build());
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("requestReference", new string('9', 40)).Build());
+    }
+
+    // Unicode normalisation: identifiers must be in Normalization Form C.
+    [TestMethod]
+    [DataRow("\u212B", "angstrom sign, canonically equivalent to U+00C5")]
+    [DataRow("\u212A", "kelvin sign, canonically equivalent to K")]
+    [DataRow("a\u212Bb", "angstrom sign inside a word")]
+    [DataRow("\u1112\u1161\u11AB", "Hangul conjoining jamo that compose to one syllable")]
+    [DataRow("e\u0301", "e with a combining acute (NFD)")]
+    [DataRow("\u2126", "ohm sign, canonically equivalent to omega")]
+    public void NonNfcIdentifiers_AreRejected(string value, string why)
+    {
+        foreach (string field in EventSpec.AllIdentifierFields)
+        {
+            Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField(field, value).Build(), $"{field}: {why}");
+        }
+
+        Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { EvidenceReferences = [value] }).Build());
+    }
+
+    [TestMethod]
+    public void NonAsciiIdentifiers_AreNeverAcceptedUnlessNfcCanBeEnforced()
+    {
+        // In normal mode the runtime can normalise, so U+212B is rejected and a precomposed letter is accepted. In invariant
+        // globalization mode (DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1) the runtime reports everything as normalised, and the
+        // library fails closed: every non-ASCII identifier is rejected instead of letting a non-NFC one through.
+        bool runtimeCanNormalise = !"\u212B".IsNormalized(System.Text.NormalizationForm.FormC);
+
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", "\u212B").Build());
+        if (runtimeCanNormalise)
+        {
+            Assert.AreEqual("\u00E9", EventSpec.Decision().WithField("scope", "\u00E9").Build().Scope);
+        }
+        else
+        {
+            Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", "\u00E9").Build());
+        }
+    }
+
+    [TestMethod]
+    public void TheNonNfcSamples_AreReallyNonNormalisedAndTheirNfcFormsAreAccepted()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        // Guards the data above: each rejected sample normalises to something different, and that form is accepted.
+        foreach (string value in new[] { "\u212B", "\u212A", "\u1112\u1161\u11AB", "\u2126" })
+        {
+            string nfc = value.Normalize(System.Text.NormalizationForm.FormC);
+            Assert.AreNotEqual(value, nfc);
+            Assert.AreEqual(nfc, EventSpec.Decision().WithField("scope", nfc).Build().Scope);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("\u00C5")]
+    [DataRow("\u00E9")]
+    [DataRow("\uD55C\uAD6D")]
+    [DataRow("\u65E5\u672C\u8A9E")]
+    [DataRow("\u041C\u043E\u0441\u043A\u0432\u0430")]
+    [DataRow("\u05E9\u05DC\u05D5\u05DD")]
+    [DataRow("\u0391\u03B8\u03AE\u03BD\u03B1")]
+    public void NfcIdentifiers_OfSeveralScripts_AreAccepted(string value)
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        Assert.IsTrue(value.IsNormalized(System.Text.NormalizationForm.FormC));
+        Assert.AreEqual(value, EventSpec.Decision().WithField("scope", value).Build().Scope);
+    }
+
+    [TestMethod]
+    public void ScriptsThatNeedCombiningMarks_CannotBeWritten()
+    {
+        // The rule is letters (L*) and decimal digits (Nd) only. These Devanagari and Thai words need Mn or Mc marks.
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", "\u0928\u092E\u0938\u094D\u0924\u0947").Build());
+        Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", "\u0E2A\u0E27\u0E31\u0E2A\u0E14\u0E35").Build());
+    }
+
+    [TestMethod]
+    public void LookalikesAcrossScripts_AreNotDetected_SoTheyAreDistinctScopes()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        Web3AuditEvent latin = EventSpec.Decision().WithField("scope", "scope-a").Build();
+        Web3AuditEvent cyrillicA = EventSpec.Decision().WithField("scope", "scope-\u0430").Build(); // U+0430 looks like Latin a
+
+        Assert.AreNotEqual(latin.Scope, cyrillicA.Scope);
+        Assert.AreNotEqual(latin, cyrillicA);
     }
 
     [TestMethod]
@@ -201,9 +418,14 @@ public sealed class Web3AuditEventValidationTests
             }
 
             AssertNoEcho(Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { EvidenceReferences = [value] }).Build()), value, "evidence");
-            AssertNoEcho(Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { FindingCodes = [value] }).Build()), value, "finding code");
-            AssertNoEcho(Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { GapCodes = [value] }).Build()), value, "gap code");
-            AssertNoEcho(Assert.Throws<ArgumentException>(() => new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, value, "s", "e")), value, "receipt writer");
+            if (!value.Contains("password", StringComparison.Ordinal))
+            {
+                // Credential markers are not checked in codes, so the marker value is a valid code.
+                AssertNoEcho(Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { FindingCodes = [value] }).Build()), value, "finding code");
+                AssertNoEcho(Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { GapCodes = [value] }).Build()), value, "gap code");
+            }
+
+            AssertNoEcho(Assert.Throws<ArgumentException>(() => new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, value, TestEvents.Decision("evt-1"))), value, "receipt writer");
             AssertNoEcho(Assert.Throws<ArgumentException>(() => TestEvents.Writer(writerId: value)), value, "writer id");
         }
 
@@ -227,7 +449,7 @@ public sealed class Web3AuditEventValidationTests
         Assert.AreEqual(39, truncated.Length); // guards the test: prefix plus 32 digits
         foreach (string accepted in new[] { truncated, base64Url, base32, scopedRevision, fullHex[..39] })
         {
-            foreach (string field in new[] { "requestReference", "expectationReference", "policyReference", "factsReference", "engineReference", "packReference" })
+            foreach (string field in EventSpec.ReferenceFields)
             {
                 Assert.AreEqual(accepted, ReadBack(EventSpec.Decision().WithField(field, accepted).Build(), field), $"{field} rejected {accepted}");
             }
@@ -238,7 +460,7 @@ public sealed class Web3AuditEventValidationTests
 
         foreach (string rejected in new[] { fullHex, "0x" + fullHex, "sha256:" + fullHex })
         {
-            foreach (string field in new[] { "requestReference", "expectationReference", "policyReference", "factsReference", "engineReference", "packReference" })
+            foreach (string field in EventSpec.ReferenceFields)
             {
                 Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField(field, rejected).Build(), $"{field} accepted {rejected}");
             }
@@ -296,6 +518,7 @@ public sealed class Web3AuditEventValidationTests
     [TestMethod]
     public void Identifier_ExactByteBoundary_TwoByteCharacters()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         string ok = new('\u00E9', 32);
         string tooLong = new('\u00E9', 33);
 
@@ -309,6 +532,7 @@ public sealed class Web3AuditEventValidationTests
     [TestMethod]
     public void Identifier_ExactByteBoundary_ThreeByteCharacters()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         string ok = new('\u65E5', 21); // 63 bytes
         string ok64 = ok + "a"; // 64 bytes
         string tooLong = new('\u65E5', 22); // 66 bytes
@@ -324,6 +548,7 @@ public sealed class Web3AuditEventValidationTests
     [TestMethod]
     public void Identifier_ExactByteBoundary_FourByteCharacters()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         string ok = string.Concat(Enumerable.Repeat("\U0001D49C", 16)); // 32 UTF-16 units, 64 bytes
         string tooLong = ok + "\U0001D49C"; // 68 bytes, 34 UTF-16 units
 
@@ -337,6 +562,7 @@ public sealed class Web3AuditEventValidationTests
     [TestMethod]
     public void Identifier_ExactByteBoundary_MixedWidthsStraddlingTheLimit()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         string sixtyTwoPlusTwo = new string('z', 62) + "\u00E9"; // 64 bytes
         string sixtyThreePlusTwo = new string('z', 63) + "\u00E9"; // 65 bytes, 64 characters
         string sixtyOnePlusThree = new string('z', 61) + "\u65E5"; // 64 bytes
@@ -356,6 +582,7 @@ public sealed class Web3AuditEventValidationTests
     [TestMethod]
     public void EveryIdentifierField_AppliesTheSameByteLimit()
     {
+        TestEnv.RequireNonAsciiIdentifiers();
         string ok = new('\u00E9', 32);
         string tooLong = new('\u00E9', 33);
         foreach (string field in EventSpec.AllIdentifierFields)
