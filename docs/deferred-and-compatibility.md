@@ -4,7 +4,7 @@
 
 - `Web3AuditEvent`: an immutable, validated record for verification, decision and linked outcome events.
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
-- `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`.
+- `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - The canonical encoded-size model and the content fingerprint.
 

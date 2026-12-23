@@ -29,7 +29,7 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 | FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. |
 | UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | A durable writer. `MemoryAuditWriter` never returns it. |
 
-The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `None`) says why. [Errors and outcomes](errors-and-outcomes.md) says what to do with each pair.
+The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable`, `None`) says why. FAILED means this append stored nothing and UNKNOWN means it may have. [Errors and outcomes](errors-and-outcomes.md) says which pairs are valid and what to do with each.
 
 ### Binding
 
@@ -47,9 +47,13 @@ This section is the single source for receipt trust.
 - The fingerprint catches mix-ups. It is neither tamper evidence nor proof of identical content: FNV-1a is not a cryptographic hash, so equal content is decided by `Equals` or by comparing canonical records.
 - So a host takes receipts only from the writer **instance it holds** and configured as authoritative, compares `WriterId` with that writer's configured identity (never with a value read from a receipt to choose whom to believe), and uses `IsCommittedFor`.
 
+## Writer capabilities
+
+A writer can describe itself through `IAuditWriter.WriterId` (the identity on its receipts, or `null`) and `IAuditWriter.Durability`: `Unspecified` (it does not say, as with every older one-method writer), `Volatile` (memory only), `BestEffortPersistent` (survives the process, but never claims COMMITTED) or `Durable` (may return COMMITTED when it has established durability). Only a writer that reports `Durable` returns COMMITTED (the invariant `only-durable-writers-commit`). The members let a host reject an unsuitable writer when it starts. They are claims, not proof, so the gate on an action stays `IsCommittedFor`. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+
 ## What the memory writer can and cannot claim
 
-It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
+It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it reports `Volatile` and returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. Its failures are `Cancelled`, `Conflict` and `EventTooLarge` only. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
 
 ## Routes and what to expect
 
@@ -57,10 +61,10 @@ It can claim that it retained the event now, or that it recognised an identical 
 | --- | --- | --- |
 | Local inspection | None, or memory | No effect on the request. |
 | Explicit best effort | Memory is acceptable | Continue within the route's policy. Expose the losses and degraded health. Do not retry in a loop on the request thread. |
-| Required pre-action | A durable writer that can return COMMITTED | Withhold the action and alert independently. A memory writer is not enough. |
+| Required pre-action | A writer that reports `Durable` and can return COMMITTED | Withhold the action and alert independently. A memory writer is not enough. |
 | Denied or incomplete | Any | Keep the action withheld even if audit fails. Surface the evidence gap through a separate health signal. |
 
-Durable writers (EF Core, JSONL) are later work: see [Deferred features](deferred-and-compatibility.md) and [Implementing a writer](implementing-a-writer.md).
+No writer in this package reports `Durable` yet. A durable writer (EF Core) and a file writer (JSONL, `BestEffortPersistent`) are later work: see [Deferred features](deferred-and-compatibility.md) and [Implementing a writer](implementing-a-writer.md).
 
 ## Scope, attempts and retries
 

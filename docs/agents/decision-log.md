@@ -2,7 +2,7 @@
 
 Decisions that shaped the package, who made them and why. Planned work is in the [roadmap](roadmap.md). Entry point: [agent-start-here.md](../../agent-start-here.md). Add an entry when you make or discover a decision. Do not rewrite history: append a superseding entry.
 
-"Maintainer" means the human who owns the repository. "Implementation" means choices the implementing agent made within the task and the rules. The maintainer can overrule them. There are no open decisions at this time (see "Open decisions for the human" below).
+"Maintainer" means the human who owns the repository. "Implementation" means choices the implementing agent made within the task and the rules. The maintainer can overrule them. Rows marked "awaiting confirmation" are not yet confirmed (see "Open decisions for the human" below).
 
 ## Decided by the maintainer
 
@@ -52,7 +52,7 @@ On SDK 10.0.116 (net10.0), in a scratch directory that was deleted afterwards: t
 | `AuditReceiptReason` is a separate enum, and `AuditReceiptStatus.Unknown` is `0`. | The four statuses stay as the design defines them while cancellation, conflict and oversize stay explicit. A zero status must never look like success. | Implementation choice |
 | Cancellation, conflict and oversize are FAILED receipts, not exceptions. A null entry throws. FAILED means "this append stored nothing", not "no copy exists". | The caller can tell that nothing was stored without catching. | Implementation choice |
 | `MemoryAuditWriterOptions.MinimumEventBytes` (128, the smallest valid event) is the smallest accepted `MaxEventBytes`. A test pins it to the measured smallest event. | A lower limit could never admit any event. | Implementation choice |
-| Writer identity is a string (`WriterId`), generated per instance when unset. `IAuditWriter` stays a single method. | The receipt can be bound without changing the interface. The later capability members are decided above. | Implementation choice |
+| Writer identity is a string (`WriterId`), generated per instance when unset. | The receipt can be bound without changing the interface. In the first increment `IAuditWriter` stayed a single method; the capability members were added in the second increment (see "second increment, unit A" below). | Implementation choice |
 | `ObservedAt` is normalised to UTC and truncated to whole milliseconds. | One canonical value, matching the encoded form. | Implementation choice |
 | Kind rules: a verification may carry `NotRun`, a decision needs a disposition, an outcome needs a parent and an observed outcome and carries no decision inputs. `ParentEventId` is checked for form only. | Keeps verification, decision and outcome distinct. | Implementation choice |
 | `MemoryAuditWriterStatistics` is one immutable snapshot. | Lets tests and hosts check consistency from one read. | Implementation choice |
@@ -85,13 +85,43 @@ All implementation choices unless a decision above covers them.
 | D3 | New user pages: glossary and context, implementing a writer, troubleshooting, compatibility and versioning. Single sources for the limits (two tested tables), the retry rule, receipt trust and hash references. |
 | D4 | Agent entry document gains working rules and a definition of done. `docs/agents/architecture-and-invariants.md` holds the one invariant list, by name. |
 
-## Licence note
+## Decided by the maintainer (second increment)
+
+Binding. Provenance: the maintainer's brief for the second increment (writer capability members, the JSONL writer and the EF Core writer), and the maintainer's answers in the working session of 23 December 2026 (the recommendations below were accepted with "go with your recommendations"). Several rows reverse earlier statements; those are named, and the earlier rows stay above as history.
+
+| Decision | Reason and consequence |
+| --- | --- |
+| **One package, one assembly.** The EF Core code lives in this package, namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`, folder `src/EccentricWare.Web3.Auditing/EntityFrameworkCore/`. EF Core is a **hard runtime dependency** of the package. | Ends the earlier "no runtime package dependencies" rule (invariant `no-runtime-dependencies`) and the v3 remark that the core stays independent of EF. Consequence: a consumer that only uses the memory and JSONL writers still receives EF Core. A later split into its own package is a roadmap item and is kept cheap by a rule that no type outside the EF namespace references an EF Core type. |
+| **JSONL is the default writer.** "Default" means the README, quick start and examples lead with it and it is the first writer a host adopts. The package has no host or dependency-injection layer, so there is no registration code. EF is optional in the API sense (separate namespace, separate documentation), not in the dependency sense. | Documentation and ordering decision, not code. |
+| **The JSONL writer returns ACCEPTED, never COMMITTED.** A file write is not mandatory-durable. EF persistence is the only writer that may return COMMITTED. | Routes that require durable evidence need EF. Held by the invariant `only-durable-writers-commit` and the JSONL writer's `BestEffortPersistent` level. |
+| **Tests run on SQLite only for now.** PostgreSQL is unverified: no PostgreSQL support is claimed, and a roadmap item verifies it, including sustained concurrency. | Amends the R-2 definition of done ("against SQLite and PostgreSQL") to "against SQLite"; the maintainer accepted marking R-2 done on that basis, with the PostgreSQL item open. |
+| **Approved pins.** Runtime: `Microsoft.EntityFrameworkCore` 10.0.15 (the pin the RPC package uses), plus `Microsoft.EntityFrameworkCore.Relational` 10.0.15 only if relational mapping needs it. Test only: `Microsoft.EntityFrameworkCore.Sqlite` 10.0.15. Minimum versions, no upper bound. Anything else needs approval first. | Restore from nuget.org of these packages' own transitive dependencies and of the Native AOT build tooling used for the hand verification is covered by this decision (answered 23 December 2026); none is pinned or added to the nuspec. |
+| **Unchanged earlier decisions.** Version 0.1.0 (do not change; if an increment seems needed, say so and stop), GPL-3.0-only, copyright EccentricBlock, the memory writer never returns COMMITTED, retry identity is content equality including `ObservedAt`, FNV-1a fingerprint, the identifier and backstop rules, no `DetailOmitted` flag, receipts are built from the event, `IsCommittedFor` is the gate. | Restated by the maintainer so the increment cannot erode them. |
+| Git authority for this increment: a new feature branch from the updated `main` (PR #1 is merged), commits, push and a pull request against `main`. No merge, tag, publish or release. | The branch is `feature/auditing-writers-jsonl-ef`. |
+
+## Decided during implementation (second increment, unit A)
+
+Capability members, receipt reasons and the canonical encoder. All are implementation choices **awaiting confirmation** by the maintainer, who can overrule them. They supersede, in part, the interim guidance named in the `IAuditWriter` decision above: the members now exist ([roadmap R-1](roadmap.md#r-1-iauditwriter-capability-members-writer-identity-and-durability-level)) and the allow-list and type-check advice was replaced.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| `AuditWriterDurability` is `Unspecified = 0`, `Volatile = 1`, `BestEffortPersistent = 2`, `Durable = 3`. The numbers are public contract and a test pins them. | The brief asked for at least `Unspecified`, `Volatile`, a level for "survives process exit but never claims COMMITTED" (the JSONL writer) and `Durable`. Zero is `Unspecified` so an unset or old writer never reads as durable. The name `BestEffortPersistent` says what it promises and what it does not. | Awaiting confirmation |
+| Invariant `only-durable-writers-commit`: a writer whose `Durability` is not `Durable` never returns COMMITTED, so an old one-method writer that returns COMMITTED breaks it and is rejected by a host until it reports `Durable`. | The level is only useful at configuration time if it cannot be exceeded. Held by an outcome battery run over a writer registry, a reflection test for unregistered writers, and the capability tests. | Awaiting confirmation |
+| `AuditReceiptReason.Saturated = 6` and `StorageUnavailable = 7`, allowed only with FAILED. `Unknown` allows `None` only. | Keeps the rule that FAILED means this append stored nothing and UNKNOWN means it may have. Both reasons mean nothing was stored. The memory writer never returns them. | Awaiting confirmation |
+| `MemoryAuditWriter` gets a public `Durability` property (returns `Volatile`) beside its existing `WriterId` property, instead of explicit interface implementations. | Both members are then visible on the class and through the interface, and a test proves the interface map points at the class's own members (a same-named member of another type would silently fall back to the default). It adds one public API line. | Awaiting confirmation |
+| The members are default interface members with a default of `null` and `Unspecified`, not abstract members. | Verified compatible for existing implementers (roadmap R-1). Pinned by `PublicSurfaceTests`: one abstract method, two non-abstract properties. | Within the earlier maintainer decision |
+| The canonical byte encoder `AuditCanonicalEncoder` is internal and a second implementation of the model beside `AuditEncodedSize.Measure`. It reuses the five name tables from `AuditEncodedSize` (made `internal`) and shares no walker. | A shared sink-generic walker would change the size pass the first-increment measurements cover, and the alternative was not benchmarked. Two implementations are held together by tests against the independent `ReferenceEncoder`, the cached size and the fingerprint. | Awaiting confirmation |
+| The shipping assembly grants `InternalsVisibleTo` to `EccentricWare.Web3.Auditing.Tests` only. | The tests need the internal encoder. It is not a public API change. | Awaiting confirmation |
+| The encoder throws `ArgumentException` for a too-short destination before writing anything. | A partial write into a short span would be a corrupt record in a file. | Awaiting confirmation |
+| The documentation samples `FakeDurableWriter`, `SketchWriter` and the test `StubDurableWriter` now report `Durable` and their identity. A new `RequireDurableWriter` sample checks level and identity, and the gate stays `IsCommittedFor`. | A sample that returns COMMITTED while reporting `Unspecified` would teach a writer that breaks the invariant. | Awaiting confirmation |
+
+
 
 The package is licensed GPL-3.0-only with the copyright holder EccentricBlock (see the decisions above). `LICENSE` is the canonical GPL-3 text, byte-identical to `deps/EccentricWare.Web3.RPC/LICENSE` and `deps/EccentricWare.Web3.DataTypes/LICENSE`, so the three packages carry the same licence text. The RPC project file declares the licence by file and notes that its LICENSE does not say "only" or "or later"; this package chose "only" and declares it as an SPDX expression (a package cannot declare both). The first commit of this repository carried an Apache-2.0 `LICENSE`, and the package briefly declared that expression, until the GPL-3 decision replaced both.
 
 ## Open decisions for the human
 
-There are no open decisions at this time. Planned work, including the `IAuditWriter` capability members that are decided but not yet built, is in the [roadmap](roadmap.md).
+No decision blocks work. The rows marked "awaiting confirmation" above are implementation choices the maintainer has not yet confirmed. Planned work is in the [roadmap](roadmap.md).
 
 ## Open follow-ups (what is left to build)
 

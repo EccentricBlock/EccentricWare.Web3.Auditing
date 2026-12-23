@@ -16,7 +16,8 @@ flowchart LR
 
 - **Event.** A sealed class with get-only properties. All validation lives in the constructor and in `AuditFieldRules`. There is no way to build an invalid event, so a writer never validates content. The code lists are copied first and the private copy is validated and exposed.
 - **Size and fingerprint.** `AuditEncodedSize.Measure` walks the canonical record once, counting bytes and folding them into FNV-1a 64 as it goes, with no allocation. The event caches both lazily (a benign race of identical values).
-- **Writer.** `IAuditWriter` has one method. `MemoryAuditWriter` is one `Lock`, one `Queue<RetainedEntry>` (event plus cached size) for order and one `HashSet<Web3AuditEvent>` with a comparer on scope and event ID for the key. Nothing else.
+- **Writer.** `IAuditWriter` has one required method and two default members, `WriterId` and `Durability`, that describe the writer (they default to `null` and `Unspecified`). `MemoryAuditWriter` implements both (`Volatile`). It is one `Lock`, one `Queue<RetainedEntry>` (event plus cached size) for order and one `HashSet<Web3AuditEvent>` with a comparer on scope and event ID for the key. Nothing else.
+- **Canonical encoder.** `AuditCanonicalEncoder` (internal) writes the canonical record into a caller's span. It mirrors `AuditEncodedSize.Measure`, member by member, and is what the writers that store the record (JSONL and EF, built in later units of this increment) will use. Only tests use it today. It is a second implementation of one model, held to the first and to the independent `ReferenceEncoder` by tests.
 - **Receipt.** A sealed class: status, reason, writer ID and a copy of the event's scope, event ID, kind, operation ID, item ordinal, attempt ID and fingerprint. The public constructor takes the event and validates; the memory writer uses an internal path that skips re-validating its own identity.
 
 ## Why the retention model is "event object plus size"
@@ -26,6 +27,11 @@ Decided by the maintainer ([decision log](decision-log.md)): retain the immutabl
 ## Invariants
 
 Each invariant has a name that other documents use. "Held by" names the tests, or says plainly where the hold is a check or a review.
+
+### only-durable-writers-commit
+
+A writer whose `Durability` is not `Durable` never returns COMMITTED. The memory writer (`Volatile`) and a file writer (`BestEffortPersistent`) never do. A `Durable` writer returns COMMITTED only when it has established durability for that append, and ACCEPTED otherwise. `Unspecified` (an old one-method writer) is not `Durable`, so such a writer must not return COMMITTED either, and a host rejects it for a durable route. Why: the level is what a host reads at configuration time to reject a writer, so a writer that commits while reporting less would defeat the check; and a lower-level writer that committed would let a host dispatch on evidence that was never made durable. The capability is a claim, so the gate on an action stays `IsCommittedFor`.
+Held by: `OnlyDurableWritersCommit_NoRegisteredWriterThatIsNotDurable_EverReturnsCommitted`, which runs the reusable `OutcomeBattery` (new, duplicate, conflict, eviction, pre-cancelled, oversize) against every writer in `AuditWriterRegistry` that is not `Durable`; `EveryConcreteWriterInTheAssembly_HasAnEntryInTheRegistry` (reflection: a new writer type missing from the registry fails the suite); `EveryRegisteredWriter_ReportsANonNullWriterIdAndADurabilityOtherThanUnspecified_ThroughTheInterface`; the old-style implementer, same-named-member and interface-map tests (the default-member caveats); and `PublicSurfaceTests` (one abstract method, two default members, pinned enum values). A `Durable` writer's own tests must show it returns COMMITTED only when durability is established. A new writer adds one entry to `AuditWriterRegistry` and is covered. Self-checks that the battery can fail: `TheInvariantTest_CatchesAWriterThatReportsANonDurableLevelAndReturnsCommitted`.
 
 ### memory-writer-never-claims-committed
 
@@ -98,7 +104,7 @@ One `Lock` guards the queue, the hash set and every counter. Reading the cached 
 
 ## The encoded-size model
 
-Defined in [the model page](../encoded-size-model.md). The code is `AuditEncodedSize`. An independent naive encoder in `test/EccentricWare.Web3.Auditing.Tests/TestSupport/ReferenceEncoder.cs` builds the actual text. If you change one, change both, the page and the schema version.
+Defined in [the model page](../encoded-size-model.md). The code is `AuditEncodedSize` (size and fingerprint) and `AuditCanonicalEncoder` (the bytes). An independent naive encoder in `test/EccentricWare.Web3.Auditing.Tests/TestSupport/ReferenceEncoder.cs` builds the actual text. If you change one, change all three, the page and the schema version.
 
 ## Complexity and allocation
 

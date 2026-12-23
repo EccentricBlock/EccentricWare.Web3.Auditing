@@ -19,11 +19,11 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 
 | Folder | What it covers |
 | --- | --- |
-| `Events/` | Valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
-| `Writer/` | Receipts, binding and `IsCommittedFor`; duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
+| `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
+| `Writer/` | Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
 | `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. |
 | `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them) and `DocumentationTests` (what the page for docs lists). |
-| `TestSupport/` | `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
+| `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
 | `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references; one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, no reference outside the repository, no publishing workflow. |
 
 ## Writing a test that can fail
@@ -46,7 +46,13 @@ Spot-check that the tests catch real breakage after a material change: copy the 
 - stop a single separator keeping a hex run alive; apply the credential markers to codes; skip the NFC check;
 - change a count or byte comparison in the writer (`>=` for `>`), treat every key match as a duplicate, return COMMITTED, ignore a cancelled token, skip removing an evicted event from the index, stop counting evicted bytes or duplicates;
 - change the size model's punctuation, or count characters instead of bytes; stop the fingerprint folding in the `withheld` member;
-- replace the writer lock with a throwaway lock.
+- replace the writer lock with a throwaway lock;
+- the canonical encoder: drop the `withheld` member, drop the `parentEventId` and `disposition` members, swap `policyRef` and `factsRef`, omit the list comma, write a number with `while` instead of `do while` (item 0 writes nothing), remove the destination length check, allocate per value, and mistype an enum name in the shared name table;
+- the capability members: make the interface defaults non-null or `Volatile`, make `MemoryAuditWriter.Durability` return `Durable`, make the memory writer return COMMITTED, change the type of its `Durability` (the build fails on `RS0017` and then on a test compile error, so no test needs to run);
+- the receipt matrix: drop `Saturated` from FAILED, allow `StorageUnavailable` with ACCEPTED, change an enum number (`Saturated`, `BestEffortPersistent`);
+- the registry and samples: point the memory entry at another type, accept a non-durable level in `RequireDurableWriter`, drop its identity check, gate `MayDispatch` on `IsBoundTo`, and edit the durability and matrix tables in the docs.
+
+After a mutation rebuild before reading a result: restoring a file leaves a stale mutated binary if the build is skipped (`--no-build` after a restored mutation ran the mutated assembly once during unit A).
 
 One edit survives by design and is explained, not a gap: dropping the attempt (or operation, item or kind) comparison from `IsBoundTo`. The fingerprint already covers every field, so those comparisons only guard against a fingerprint collision, which a test cannot construct cheaply.
 

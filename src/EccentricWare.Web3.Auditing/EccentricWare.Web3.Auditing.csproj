@@ -39,6 +39,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The test project reaches the internal canonical encoder. No other assembly sees internals. -->
+    <InternalsVisibleTo Include="EccentricWare.Web3.Auditing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
   </ItemGroup>
 

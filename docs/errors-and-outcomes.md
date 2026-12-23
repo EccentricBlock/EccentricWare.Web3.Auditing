@@ -73,7 +73,18 @@ Dropping the audit record because the event could not be built is an evidence ga
 
 ### `AuditReceipt`
 
-The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). Coherent pairs: FAILED with `None`, `Cancelled`, `Conflict` or `EventTooLarge`; ACCEPTED or COMMITTED with `None`, `Retained` or `DuplicateRetry`; UNKNOWN with `None`. The message names only the two enum values. `IsBoundTo` and `IsCommittedFor` throw `ArgumentNullException` for a null argument.
+The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). The message names only the two enum values. `IsBoundTo` and `IsCommittedFor` throw `ArgumentNullException` for a null argument.
+
+#### Which reasons each status allows
+
+This table is the single source for the coherence matrix, and `DocumentationTests` checks it against the constructor. The rule behind it: FAILED means **this append stored nothing**, so it allows every reason that says so. UNKNOWN means the append **may** have been stored, so it carries no reason. ACCEPTED and COMMITTED mean it was stored (or an identical event already was).
+
+| Status | Allowed reasons |
+| --- | --- |
+| COMMITTED | `None`, `Retained`, `DuplicateRetry` |
+| ACCEPTED | `None`, `Retained`, `DuplicateRetry` |
+| FAILED | `None`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable` |
+| UNKNOWN | `None` |
 
 ## Receipt outcomes from the memory writer
 
@@ -84,6 +95,13 @@ The public constructor is for writers: `AuditReceipt(status, reason, writerId, e
 | FAILED | `Cancelled` | No | The action must not rely on this record. Retry with a live token if the route needs one. |
 | FAILED | `Conflict` | No | A different event owns this scope and event ID. Fix the caller. Retry with the original event object, or mint a new event ID for a genuinely new event. Never retry unchanged. |
 | FAILED | `EventTooLarge` | No | Reduce the event or raise the limit. Do not retry unchanged. |
+
+The memory writer never returns the next two reasons: it has no admission limit and no storage to lose. A writer with a bounded queue or real storage can.
+
+| Status | Reason | Stored by this append? | What the caller should do |
+| --- | --- | --- | --- |
+| FAILED | `Saturated` | No | The writer is at its admission limit and refused the append before building or touching anything. Retry later with backoff, or withhold if the route requires audit. Do not retry in a tight loop. |
+| FAILED | `StorageUnavailable` | No | The storage could not be used (a file or connection failed before anything was sent). Nothing was stored. Withhold if the route requires audit, raise a health signal and retry later. A failure after a write may have reached the storage is UNKNOWN, not this. |
 
 A durable writer may also return FAILED with reason `None`, and UNKNOWN after a timeout or a lost acknowledgement. Handle UNKNOWN as "may or may not be stored": do not assume either. Reconcile by scope and event ID on an authoritative store.
 
@@ -110,6 +128,8 @@ public static string Describe(AuditReceipt receipt, string authoritativeWriterId
         (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
         (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
+        (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
+        (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
         (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
         _ => "this append stored nothing, or the writer gave no reason",
     };

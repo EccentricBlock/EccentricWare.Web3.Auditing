@@ -43,11 +43,13 @@ public static class AuditExamples
 
 ```text
 Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+string? IAuditWriter.WriterId                       // default interface member, default null
+AuditWriterDurability IAuditWriter.Durability       // default interface member, default Unspecified
 ```
 
-One event in, one receipt out. Cancellation, conflicts and oversize come back as receipts, not exceptions.
+One event in, one receipt out. Cancellation, conflicts, oversize, a full writer (`Saturated`) and unusable storage (`StorageUnavailable`) come back as receipts, not exceptions. `WriterId` and `Durability` say who a writer is and what it can promise (`Unspecified`, `Volatile`, `BestEffortPersistent` or `Durable`), so a host can reject an unsuitable writer when it starts. They are claims, not proof: gate every action on `IsCommittedFor`.
 
-Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `IAuditWriter`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`.
+Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`.
 
 ## Delivery semantics
 
@@ -55,7 +57,7 @@ Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `Audit
 - **ACCEPTED:** a volatile or best-effort destination holds it. Not durable.
 - **FAILED:** this append stored nothing (see [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md#receipts) for what that does not say).
 - **UNKNOWN:** ambiguous, a timeout or a lost acknowledgement. Also `default`, so an unset status never reads as success.
-- **The memory writer never returns COMMITTED.** It returns ACCEPTED when it retains an event or recognises an identical retry, and FAILED otherwise. A route that needs durable evidence cannot use it and must withhold the action.
+- **The memory writer never returns COMMITTED.** It reports `Volatile`, returns ACCEPTED when it retains an event or recognises an identical retry, and FAILED otherwise. A route that needs durable evidence cannot use it and must withhold the action. **Only a writer that reports `Durable` returns COMMITTED**, and no writer in this package does yet.
 - **Receipts bind to the exact event.** Gate on `receipt.IsCommittedFor(writerId, entry)`, not on the status alone. A receipt can be created by any code in the process, so take receipts only from the writer instance you hold and configured as authoritative. [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md) explains the trust model.
 - **The audit key is scope plus a host-minted event ID.** A client JSON-RPC ID is never the key and is not a field.
 - **A retry must be the same event.** Keep the event object. A rebuilt event with a new `ObservedAt` is different content and conflicts. See [Memory writer](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/memory-writer.md#retrying-safely).

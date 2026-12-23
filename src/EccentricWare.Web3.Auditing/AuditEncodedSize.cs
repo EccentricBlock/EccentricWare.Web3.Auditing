@@ -182,14 +182,14 @@ internal static class AuditEncodedSize
         }
     }
 
-    private static ReadOnlySpan<byte> KindName(Web3AuditEventKind kind) => kind switch
+    internal static ReadOnlySpan<byte> KindName(Web3AuditEventKind kind) => kind switch
     {
         Web3AuditEventKind.Verification => "\"verification\""u8,
         Web3AuditEventKind.Decision => "\"decision\""u8,
         _ => "\"outcome\""u8,
     };
 
-    private static ReadOnlySpan<byte> DispositionName(AuditDisposition value) => value switch
+    internal static ReadOnlySpan<byte> DispositionName(AuditDisposition value) => value switch
     {
         AuditDisposition.Allow => "\"allow\""u8,
         AuditDisposition.Deny => "\"deny\""u8,
@@ -198,7 +198,7 @@ internal static class AuditEncodedSize
         _ => "\"notRun\""u8,
     };
 
-    private static ReadOnlySpan<byte> ComparisonName(AuditComparison value) => value switch
+    internal static ReadOnlySpan<byte> ComparisonName(AuditComparison value) => value switch
     {
         AuditComparison.Match => "\"match\""u8,
         AuditComparison.Mismatch => "\"mismatch\""u8,
@@ -206,7 +206,7 @@ internal static class AuditEncodedSize
         _ => "\"incomplete\""u8,
     };
 
-    private static ReadOnlySpan<byte> OutcomeName(AuditObservedOutcome value) => value switch
+    internal static ReadOnlySpan<byte> OutcomeName(AuditObservedOutcome value) => value switch
     {
         AuditObservedOutcome.NotDispatched => "\"notDispatched\""u8,
         AuditObservedOutcome.Succeeded => "\"succeeded\""u8,
@@ -214,7 +214,7 @@ internal static class AuditEncodedSize
         _ => "\"unknown\""u8,
     };
 
-    private static ReadOnlySpan<byte> ExpectationLinkName(AuditExpectationLink value) => value switch
+    internal static ReadOnlySpan<byte> ExpectationLinkName(AuditExpectationLink value) => value switch
     {
         AuditExpectationLink.Linked => "\"linked\""u8,
         AuditExpectationLink.Missing => "\"missing\""u8,

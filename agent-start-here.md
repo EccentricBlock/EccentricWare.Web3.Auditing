@@ -8,8 +8,8 @@ Entry document for a coding agent with no prior context on this repository. Read
 
 - `Web3AuditEvent`: one immutable, validated record covering verification, decision and linked outcome events, with a cached canonical size and a content fingerprint;
 - `AuditReceipt` (COMMITTED, ACCEPTED, FAILED, UNKNOWN), built from the event it is for;
-- `IAuditWriter` with `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`;
-- `MemoryAuditWriter`, one bounded in-memory writer with options and loss counters;
+- `IAuditWriter` with `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)` and two default members, `WriterId` and `Durability` (`AuditWriterDurability`: `Unspecified`, `Volatile`, `BestEffortPersistent`, `Durable`), that describe a writer. Only a `Durable` writer returns COMMITTED (`only-durable-writers-commit`);
+- `MemoryAuditWriter`, one bounded in-memory writer with options and loss counters (`Volatile`);
 - the canonical encoded-size model its byte limits use.
 
 It has no runtime package dependencies. The version is **0.1.0**, set once in `Directory.Build.props`. The package is versioned but **unpublished**: tagging, publishing, releasing and merging into a release-triggering branch are the maintainer's gate. It is licensed GPL-3.0-only, copyright EccentricBlock. Chaindall is the host application and Security is a separate package. Neither is in this repository. Terms are in [docs/glossary-and-context.md](docs/glossary-and-context.md).
@@ -48,14 +48,14 @@ Do not add any of these without the maintainer's instruction. Do not add a depen
 | Path | Contents |
 | --- | --- |
 | `src/EccentricWare.Web3.Auditing` | The library, the only packed project. `README.md` there is the package page. `PublicAPI.Unshipped.txt` is the public API snapshot. |
-| `test/EccentricWare.Web3.Auditing.Tests` | MSTest suite. `Events/`, `Writer/`, `Flows/` (synthetic no-key flow), `Documentation/` (samples and doc checks), `TestSupport/` (helpers, the independent reference encoder). Also `PublicSurfaceTests.cs` and `BuildInputTests.cs`. |
+| `test/EccentricWare.Web3.Auditing.Tests` | MSTest suite. `Events/`, `Writer/`, `Flows/` (synthetic no-key flow), `Documentation/` (samples and doc checks), `TestSupport/` (helpers, the independent reference encoder, `AuditWriterRegistry` and `OutcomeBattery` for the writer invariant). Also `PublicSurfaceTests.cs` and `BuildInputTests.cs`. |
 | `bench/EccentricWare.Web3.Auditing.Benchmarks` | BenchmarkDotNet suite and the `retained` and `contended` scenarios. |
 | `docs/` | User documentation (tracked). `docs/agents/` is agent documentation. `docs/performance-data/` holds raw measurement output. `docs/specs/` is local-only and git-ignored. |
 | `deps/` | Local, git-ignored checkouts of sibling packages, for reading only. Never referenced by a project. |
 | `scratchpad/`, `artifacts/`, `BenchmarkDotNet.Artifacts/` | Git-ignored scratch and output areas. |
 | Root files | `EccentricWare.Web3.Auditing.slnx`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`, `.editorconfig`, `.gitattributes`, `AGENTS.md`, `README.md`, this file. |
 
-Library files (`src/EccentricWare.Web3.Auditing`): `Web3AuditEvent.cs` (constructor, kind rules, equality, cached size and fingerprint), `AuditFieldRules.cs` (the allowlist and the backstop), `AuditEncodedSize.cs` (the one-pass size and fingerprint), `AuditReceipt.cs` with its two enums, `IAuditWriter.cs`, `MemoryAuditWriter.cs` with options and statistics, and the five vocabulary enums.
+Library files (`src/EccentricWare.Web3.Auditing`): `Web3AuditEvent.cs` (constructor, kind rules, equality, cached size and fingerprint), `AuditFieldRules.cs` (the allowlist and the backstop), `AuditEncodedSize.cs` (the one-pass size and fingerprint), `AuditCanonicalEncoder.cs` (the internal byte encoder for the canonical record), `AuditReceipt.cs` with its two enums, `AuditWriterDurability.cs`, `IAuditWriter.cs`, `MemoryAuditWriter.cs` with options and statistics, and the five vocabulary enums.
 
 ## Commands
 
@@ -97,7 +97,7 @@ Build with 0 warnings; tests green (the whole suite, including `DocumentationTes
 
 ## Invariants
 
-The invariants that must never break are listed once, with reasons and what holds each, in [docs/agents/architecture-and-invariants.md](docs/agents/architecture-and-invariants.md). Their names: `memory-writer-never-claims-committed`, `bounds-before-eviction`, `no-borrowed-memory`, `client-rpc-id-never-the-key`, `no-runtime-dependencies`, `allowlist-before-retention`, `unknown-codes-never-dropped`, `receipts-bind-to-the-exact-event`, `eviction-counted-and-ends-dedup`, `cancellation-is-a-receipt`, `size-and-fingerprint-are-one-cached-pass`, `deps-is-not-a-build-input` and `no-release-inputs`. Most are held by automated tests. Where a hold is a check or a review, that page says so.
+The invariants that must never break are listed once, with reasons and what holds each, in [docs/agents/architecture-and-invariants.md](docs/agents/architecture-and-invariants.md). Their names: `only-durable-writers-commit`, `memory-writer-never-claims-committed`, `bounds-before-eviction`, `no-borrowed-memory`, `client-rpc-id-never-the-key`, `no-runtime-dependencies`, `allowlist-before-retention`, `unknown-codes-never-dropped`, `receipts-bind-to-the-exact-event`, `eviction-counted-and-ends-dedup`, `cancellation-is-a-receipt`, `size-and-fingerprint-are-one-cached-pass`, `deps-is-not-a-build-input` and `no-release-inputs`. Most are held by automated tests. Where a hold is a check or a review, that page says so.
 
 ## Changing behaviour safely
 
@@ -106,7 +106,8 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 - **Public API.** The Roslyn analyser fails the build until `PublicAPI.Unshipped.txt` lists every public member. Copy the line the RS0016 diagnostic prints for a new member, and delete the stale line the RS0017 diagnostic names when a signature changes (`dotnet format analyzers` applies nothing). Before the first release a change or removal just edits or deletes the line; after a release use `*REMOVED*` for the old signature. Never touch `PublicAPI.Shipped.txt`: it is edited only when preparing a release.
 - **A constructor change** affects every caller and compiled consumers. Parameter order and defaults are public API. The constructor block in [event-reference](docs/event-reference.md) is compared with the reflected constructor by a test.
 - XML documentation is mandatory on every public member (CS1591 is an error).
-- **The canonical record is a contract.** A field, key, name, order or encoding change alters sizes, fingerprints, retained totals and any file a JSONL writer produces. Change `AuditEncodedSize`, `ReferenceEncoder`, the model page and the schema version together.
+- **The canonical record is a contract.** A field, key, name, order or encoding change alters sizes, fingerprints, retained totals and any file a JSONL writer produces. Change `AuditEncodedSize`, `AuditCanonicalEncoder`, `ReferenceEncoder`, the model page and the schema version together.
+- **A new writer** reports a non-null `WriterId` and the weakest true `Durability` (type-exact members), never returns COMMITTED unless it is `Durable`, and gets one entry in `AuditWriterRegistry` (`test/.../TestSupport/`): the reflection test fails until it has one.
 - Keep the memory writer simple: one lock, no background queue, no `Task.Run`, no LINQ on the append path, no pooling. A change needs a measured bottleneck first.
 
 ## Documentation map
@@ -116,7 +117,7 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 | Event fields, limits, kind rules, allowlist | [event-reference](docs/event-reference.md) (limits table, constructor block), [privacy](docs/privacy-and-data-handling.md), [errors](docs/errors-and-outcomes.md), [troubleshooting](docs/troubleshooting.md), the package README, `DocSamples.cs` |
 | Canonical record, size, fingerprint | [encoded-size-model](docs/encoded-size-model.md) (including the `json-size` blocks), the reference encoder, the pinned test figures |
 | Writer behaviour, options, counters | [memory-writer](docs/memory-writer.md) (limits table, retry rule), [concepts](docs/concepts.md), [errors](docs/errors-and-outcomes.md), the package README |
-| Receipt semantics | [concepts](docs/concepts.md), [durable-evidence](docs/durable-evidence.md), [implementing-a-writer](docs/implementing-a-writer.md) |
+| Receipt semantics, writer capability members, receipt reasons | [concepts](docs/concepts.md), [durable-evidence](docs/durable-evidence.md), [implementing-a-writer](docs/implementing-a-writer.md), [errors](docs/errors-and-outcomes.md) (the coherence matrix), [compatibility](docs/compatibility-and-versioning.md) |
 | Measured cost | [performance](docs/performance.md) and `docs/performance-data/`: rerun all three measurements |
 | Out-of-scope features | [deferred features](docs/deferred-and-compatibility.md), [compatibility](docs/compatibility-and-versioning.md) |
 | A decision | [decision-log](docs/agents/decision-log.md) |
@@ -161,7 +162,7 @@ You cannot fetch them. The summary below is sufficient for the work in this repo
 
 The authoritative list, with owners, is in [decision-log](docs/agents/decision-log.md). Headlines:
 
-- The memory writer is volatile and loses evidence on eviction, by design and with counters. Durable writers are not built.
+- The memory writer is volatile and loses evidence on eviction, by design and with counters. No durable writer is built yet: nothing in this package reports `Durable`.
 - The sensitive-input checks are a typo guard, not a security control.
 - Throughput does not scale with threads (one lock), and measurements come from one busy virtual machine ([performance](docs/performance.md)).
 - There is no CI, no package validation baseline and no automated AOT publish test.

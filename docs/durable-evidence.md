@@ -1,6 +1,6 @@
 # Requiring durable evidence
 
-Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The memory writer cannot satisfy such a route, and the package is built so that it never appears to. Terms are in the [glossary](glossary-and-context.md).
+Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The memory writer cannot satisfy such a route, and the package is built so that it never appears to. Today no writer in this package can: none reports the `Durable` level (see [what is available today](#what-is-available-today)). Terms are in the [glossary](glossary-and-context.md).
 
 ## The rule
 
@@ -22,31 +22,72 @@ public static bool MayDispatch(AuditReceipt receipt, string authoritativeWriterI
 }
 ```
 
-Where `authoritativeWriterId` comes from: it is the identity you configured for the writer instance you hold. For a `MemoryAuditWriter` it is the `WriterId` property (generated per instance, or set through the options). For a durable writer it is that writer's own configured identity. Read it from the writer you configured, never from a receipt.
+Where `authoritativeWriterId` comes from: it is the identity you configured for the writer instance you hold. For a `MemoryAuditWriter` it is the `WriterId` property (generated per instance, or set through the options). For a durable writer it is that writer's own configured identity. Read it from your own configuration, never from a receipt. The writer's `WriterId` member lets you check at start-up that the writer you hold reports the identity you configured ([below](#choosing-and-checking-the-authoritative-writer)).
 
 `IsBoundTo` alone is not enough: it ignores the status. A durable writer must itself reject conflicting content for a reused key and read stored content back before it claims COMMITTED for an identical retry ([Implementing a writer](implementing-a-writer.md)).
 
 ## Choosing and checking the authoritative writer
 
-`IAuditWriter` has one method. It exposes no writer identity and no way to ask "can you produce `Committed`?". The interface has one method in 0.1.0, so the package cannot tell a host which writer is suitable. The host has to say so:
+`IAuditWriter` can describe itself through two members: `WriterId` (the identity it stamps on its receipts, or `null`) and `Durability` (what it says it can promise). They are default interface members, so a writer written before they existed reports `null` and `Unspecified` until it is updated ([implementing a writer](implementing-a-writer.md#describing-the-writer)). The levels, in `AuditWriterDurability`:
 
-1. **Configure the authoritative writer identity explicitly.** The host holds one writer instance for each route that requires durable evidence, and the writer ID it expects on that writer's receipts. Give each writer a unique identity: two writers with the same ID bind each other's receipts.
-2. **Reject unsuitable writers at configuration time.** Keep an allow-list of writer types trusted for durable routes. Reject `MemoryAuditWriter` with a type check (`writer is MemoryAuditWriter`) and any type not on the list. Refuse to start, or to enable the route, instead of finding out on a request.
-3. **Check every receipt** from the instance you hold, as in the rule above.
+| Level | Value | Meaning | May return COMMITTED |
+| --- | ---: | --- | --- |
+| `Unspecified` | 0 | The writer does not say. Every older one-method writer reports this. | Not by this rule: it is not `Durable`. |
+| `Volatile` | 1 | In-process memory only, lost when the process exits (`MemoryAuditWriter`). | No |
+| `BestEffortPersistent` | 2 | Survives the process exiting when the operating system flushes, but the writer does not establish durable commit. For file evidence on routes that accept best effort. | No |
+| `Durable` | 3 | May return COMMITTED, and does so only for an append whose durability it has established; otherwise it answers ACCEPTED. | Yes, when it has established durability |
 
-If the route requires durable evidence and the only writer is a `MemoryAuditWriter`, the host **withholds** the action. The writer never returns COMMITTED, so the gate can never pass. The type check in step 2 makes that visible when the host starts.
+The invariant `only-durable-writers-commit` ([architecture and invariants](agents/architecture-and-invariants.md#only-durable-writers-commit)) is the rule behind the last column: a writer that does not report `Durable` never returns COMMITTED. A writer that returns COMMITTED while reporting a lower level breaks it.
 
-This allow-list, configured ID and type check is the **interim approach**. `IAuditWriter` is planned to gain a writer identity and a durability level as default interface members when the first durable writer is built, which will let a host ask the writer instead of keeping a list. That is decided and tracked as roadmap item [R-1](agents/roadmap.md#r-1-iauditwriter-capability-members-writer-identity-and-durability-level); it is not part of this package yet.
+The host does three things for a route that requires durable evidence:
+
+1. **Configure the authoritative writer identity explicitly.** The host holds one writer instance for each such route, and the writer ID it expects on that writer's receipts. Give each writer a unique identity: two writers with the same ID bind each other's receipts.
+2. **Reject an unsuitable writer at configuration time.** Ask the writer through the interface, and refuse to start, or to enable the route, instead of finding out on a request:
+
+<!-- sample: require-durable-writer -->
+```csharp
+public static void RequireDurableWriter(IAuditWriter writer, string configuredWriterId)
+{
+    // Run once when the route is configured, so a wrong writer stops the host from starting instead of surprising a request.
+    // The members describe the writer. They do not prove anything: a writer can report any level, so MayDispatch below
+    // (receipt.IsCommittedFor) stays the gate on every action.
+    if (writer.Durability != AuditWriterDurability.Durable)
+    {
+        // Unspecified (an older writer), Volatile (memory) and BestEffortPersistent (a file) can never satisfy this route.
+        throw new InvalidOperationException($"A route that requires durable evidence cannot use a writer that reports {writer.Durability}.");
+    }
+
+    if (!string.Equals(writer.WriterId, configuredWriterId, StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("The writer does not report the identity configured for this route.");
+    }
+}
+```
+
+3. **Check every receipt** from the instance you hold with `IsCommittedFor`, as in [the rule](#the-rule).
+
+**The gate stays `IsCommittedFor`.** The members are a guard against misconfiguration, not proof. A writer can report any identity or level, a receipt can be created by any code in the process ([Concepts](concepts.md#receipts-are-only-as-trustworthy-as-their-source)), and a `Durable` writer still answers ACCEPTED when it could not establish durability for an append. Passing the configuration check never replaces the check on each receipt.
+
+### What is available today
+
+- `MemoryAuditWriter` reports `Volatile`. It never returns COMMITTED, so a route that requires durable evidence and holds only a memory writer **withholds** the action. The check above makes that visible when the host starts.
+- **No writer in this package reports `Durable` yet.** The EF Core writer is the first planned (roadmap [R-2](agents/roadmap.md#other-items)), so until it exists nothing in this package can satisfy such a route. A writer from another package can, if it reports `Durable` and returns COMMITTED only when it has established durability.
+- `BestEffortPersistent` is the level for file evidence on routes that accept best effort: the planned JSONL file writer (roadmap [R-3](agents/roadmap.md#other-items)) reports it and never returns COMMITTED. It is persistent evidence, not durable evidence, and it never opens the durable gate.
 
 ## Testing a gate: obtaining a COMMITTED receipt
 
-A test cannot get a COMMITTED receipt from `MemoryAuditWriter`. Build one with a test-only fake durable writer that constructs the receipt from the event:
+A test cannot get a COMMITTED receipt from `MemoryAuditWriter`. Build one with a test-only fake durable writer that constructs the receipt from the event. It reports `Durable` and its identity, so it also passes the configuration check above:
 
 <!-- sample: fake-durable-writer -->
 ```csharp
 // A test-only stand-in for a durable writer, so a gate test can obtain a COMMITTED receipt.
+// It reports Durable and its identity, so it also passes the configuration check.
 public sealed class FakeDurableWriter(string writerId) : IAuditWriter
 {
+    public string? WriterId => writerId;
+
+    public AuditWriterDurability Durability => AuditWriterDurability.Durable;
+
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
         Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
 }
@@ -66,6 +107,6 @@ When the decision is `Allow` but the host then withholds because the receipt doe
 
 - It does not know your routes or decide which require durable evidence.
 - It does not bound the number of callers waiting for a durable writer. Admit work before you build events and before you wait: a semaphore with unlimited waiters still retains requests.
-- It does not provide a durable writer. EF Core and JSONL writers are later work.
+- It does not yet provide a durable writer: the EF Core writer is later work ([what is available today](#what-is-available-today)).
 - It does not make a decision single-use. Atomic single-use ownership of an attempt belongs to the enforcing host.
 - It does not prove tamper evidence.

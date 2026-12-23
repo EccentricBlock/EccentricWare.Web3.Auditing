@@ -145,6 +145,8 @@ internal static class DocSamples
             (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
             (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
             (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
             _ => "this append stored nothing, or the writer gave no reason",
         };
@@ -160,10 +162,34 @@ internal static class DocSamples
     }
     #endregion
 
+    #region sample:require-durable-writer
+    public static void RequireDurableWriter(IAuditWriter writer, string configuredWriterId)
+    {
+        // Run once when the route is configured, so a wrong writer stops the host from starting instead of surprising a request.
+        // The members describe the writer. They do not prove anything: a writer can report any level, so MayDispatch below
+        // (receipt.IsCommittedFor) stays the gate on every action.
+        if (writer.Durability != AuditWriterDurability.Durable)
+        {
+            // Unspecified (an older writer), Volatile (memory) and BestEffortPersistent (a file) can never satisfy this route.
+            throw new InvalidOperationException($"A route that requires durable evidence cannot use a writer that reports {writer.Durability}.");
+        }
+
+        if (!string.Equals(writer.WriterId, configuredWriterId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The writer does not report the identity configured for this route.");
+        }
+    }
+    #endregion
+
     #region sample:fake-durable-writer
     // A test-only stand-in for a durable writer, so a gate test can obtain a COMMITTED receipt.
+    // It reports Durable and its identity, so it also passes the configuration check.
     public sealed class FakeDurableWriter(string writerId) : IAuditWriter
     {
+        public string? WriterId => writerId;
+
+        public AuditWriterDurability Durability => AuditWriterDurability.Durable;
+
         public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
             Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
     }
@@ -176,6 +202,12 @@ internal static class DocSamples
     {
         private readonly Lock _gate = new();
         private readonly Dictionary<(string Scope, string EventId), Web3AuditEvent> _stored = [];
+
+        // Describe the writer. The types must match the interface exactly (string? and AuditWriterDurability), or the
+        // member silently falls back to the default. A writer that returns COMMITTED reports Durable, and no other level may.
+        public string? WriterId => writerId;
+
+        public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
         public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
         {

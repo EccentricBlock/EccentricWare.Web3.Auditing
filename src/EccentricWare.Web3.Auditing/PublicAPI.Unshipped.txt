@@ -45,14 +45,24 @@ EccentricWare.Web3.Auditing.AuditReceiptReason.DuplicateRetry = 2 -> EccentricWa
 EccentricWare.Web3.Auditing.AuditReceiptReason.EventTooLarge = 5 -> EccentricWare.Web3.Auditing.AuditReceiptReason
 EccentricWare.Web3.Auditing.AuditReceiptReason.None = 0 -> EccentricWare.Web3.Auditing.AuditReceiptReason
 EccentricWare.Web3.Auditing.AuditReceiptReason.Retained = 1 -> EccentricWare.Web3.Auditing.AuditReceiptReason
+EccentricWare.Web3.Auditing.AuditReceiptReason.Saturated = 6 -> EccentricWare.Web3.Auditing.AuditReceiptReason
+EccentricWare.Web3.Auditing.AuditReceiptReason.StorageUnavailable = 7 -> EccentricWare.Web3.Auditing.AuditReceiptReason
 EccentricWare.Web3.Auditing.AuditReceiptStatus
 EccentricWare.Web3.Auditing.AuditReceiptStatus.Accepted = 2 -> EccentricWare.Web3.Auditing.AuditReceiptStatus
 EccentricWare.Web3.Auditing.AuditReceiptStatus.Committed = 3 -> EccentricWare.Web3.Auditing.AuditReceiptStatus
 EccentricWare.Web3.Auditing.AuditReceiptStatus.Failed = 1 -> EccentricWare.Web3.Auditing.AuditReceiptStatus
 EccentricWare.Web3.Auditing.AuditReceiptStatus.Unknown = 0 -> EccentricWare.Web3.Auditing.AuditReceiptStatus
+EccentricWare.Web3.Auditing.AuditWriterDurability
+EccentricWare.Web3.Auditing.AuditWriterDurability.BestEffortPersistent = 2 -> EccentricWare.Web3.Auditing.AuditWriterDurability
+EccentricWare.Web3.Auditing.AuditWriterDurability.Durable = 3 -> EccentricWare.Web3.Auditing.AuditWriterDurability
+EccentricWare.Web3.Auditing.AuditWriterDurability.Unspecified = 0 -> EccentricWare.Web3.Auditing.AuditWriterDurability
+EccentricWare.Web3.Auditing.AuditWriterDurability.Volatile = 1 -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.IAuditWriter
+EccentricWare.Web3.Auditing.IAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.IAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.IAuditWriter.WriterId.get -> string?
 EccentricWare.Web3.Auditing.MemoryAuditWriter
+EccentricWare.Web3.Auditing.MemoryAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.MemoryAuditWriter.GetRetainedEvents() -> System.Collections.Immutable.ImmutableArray<EccentricWare.Web3.Auditing.Web3AuditEvent!>
 EccentricWare.Web3.Auditing.MemoryAuditWriter.GetStatistics() -> EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics!
 EccentricWare.Web3.Auditing.MemoryAuditWriter.MemoryAuditWriter() -> void

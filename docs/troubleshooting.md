@@ -36,7 +36,19 @@ Use `receipt.IsCommittedFor(configuredWriterId, entry)`. It is false when the st
 
 ## Why did `AuditReceipt` construction throw?
 
-The status and reason are incoherent (for example COMMITTED with `Cancelled`), the writer ID is not a valid identifier, or the event is null. See [Errors and outcomes](errors-and-outcomes.md#auditreceipt).
+The status and reason are incoherent (for example COMMITTED with `Cancelled`, or ACCEPTED with `Saturated`), the writer ID is not a valid identifier, or the event is null. See [Errors and outcomes](errors-and-outcomes.md#auditreceipt).
+
+## Why does my writer report `Unspecified` and a null `WriterId`?
+
+You read them through an `IAuditWriter` reference and the writer does not implement the members, so the defaults apply. A writer written for the one-method interface reports `Unspecified` and `null` until it is updated. If it does declare a `WriterId` or `Durability`, the type must be exactly `string?` and `AuditWriterDurability`: a same-named member of another type silently leaves the default in force. See [Implementing a writer](implementing-a-writer.md#describing-the-writer).
+
+## Why does my host reject a writer for a durable route?
+
+The route accepts only a writer that reports `Durable`, with the identity you configured. `MemoryAuditWriter` reports `Volatile`, a file writer reports `BestEffortPersistent`, and an older writer reports `Unspecified`. None can satisfy the route. No writer in this package reports `Durable` yet. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+
+## What do FAILED / `Saturated` and FAILED / `StorageUnavailable` mean?
+
+Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either. See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
 
 ## Why is `a == b` false for two equal events?
 

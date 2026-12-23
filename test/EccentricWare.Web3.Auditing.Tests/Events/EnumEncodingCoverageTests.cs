@@ -10,7 +10,8 @@ namespace EccentricWare.Web3.Auditing.Tests.Events;
 [TestClass]
 public sealed class EnumEncodingCoverageTests
 {
-    private static List<EventSpec> Specs()
+    /// <summary>One spec per value of every enum the record writes by name, on every kind that may carry it. The encoder tests reuse it.</summary>
+    internal static List<EventSpec> Specs()
     {
         EventSpec verification = EventSpec.Verification();
         EventSpec decision = EventSpec.Decision();

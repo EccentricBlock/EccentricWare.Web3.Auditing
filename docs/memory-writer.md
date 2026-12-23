@@ -2,6 +2,8 @@
 
 `MemoryAuditWriter` is a bounded, in-memory `IAuditWriter` for tests, local inspection and routes that explicitly accept best-effort evidence. It is small on purpose: one lock, one queue, one hash set and no background work.
 
+It reports `Volatile` through `IAuditWriter.Durability` and its `WriterId` through `IAuditWriter.WriterId` (also public properties on the class), so a host can tell at start-up that it cannot satisfy a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)). It never returns COMMITTED or UNKNOWN, and its only failure reasons are `Cancelled`, `Conflict` and `EventTooLarge`: it has no admission limit and no storage, so it never returns `Saturated` or `StorageUnavailable`.
+
 ## Options and limits
 
 `MemoryAuditWriterOptions` has four settings. The writer reads, validates and copies them once when it is created. This table is the single source for the writer limits. A test compares every row with the constant in code.

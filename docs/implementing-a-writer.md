@@ -1,27 +1,40 @@
 # Implementing a writer
 
-For authors of durable writers (EF Core, JSONL, others) and of test doubles. The contract is one method:
+For authors of durable writers (EF Core, JSONL, others) and of test doubles. The contract is one method and two descriptive members:
 
 ```text
 Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+string? IAuditWriter.WriterId                       // default interface member, default null
+AuditWriterDurability IAuditWriter.Durability       // default interface member, default Unspecified
 ```
 
-One event in, one receipt out. Terms are in the [glossary](glossary-and-context.md).
+One event in, one receipt out. `WriterId` and `Durability` say who the writer is and what it can promise ([Describing the writer](#describing-the-writer)). Terms are in the [glossary](glossary-and-context.md).
 
 ## Building the receipt
 
 - Construct it from the event: `new AuditReceipt(status, reason, writerId, entry)`. The receipt copies the scope, event ID, kind, operation ID, item ordinal, attempt ID and `ContentFingerprint`, so it binds only to an event with the same identity and fingerprint (a deliberately constructed collision of the 64-bit FNV-1a fingerprint is the one case it cannot exclude).
-- The constructor rejects incoherent pairs. The status and reason matrix:
-
-| Status | Allowed reasons |
-| --- | --- |
-| COMMITTED | `None`, `Retained`, `DuplicateRetry` |
-| ACCEPTED | `None`, `Retained`, `DuplicateRetry` |
-| FAILED | `None`, `Cancelled`, `Conflict`, `EventTooLarge` |
-| UNKNOWN | `None` |
-
+- The constructor rejects incoherent pairs. The [status and reason matrix](errors-and-outcomes.md#which-reasons-each-status-allows) is owned by the errors page. The rule behind it: FAILED means this append stored nothing, UNKNOWN means it may have.
 - Use the memory writer's meanings for the reasons: `Retained` newly stored, `DuplicateRetry` an identical event already stored, `Cancelled` stopped before anything was dispatched, `Conflict` different content for a stored key, `EventTooLarge` over a size limit.
-- Claim COMMITTED only for the exact event you stored durably, after the storage layer confirmed it.
+- Two more reasons are for writers with a bounded queue or real storage, always with FAILED: `Saturated` (the writer is at its admission limit, so nothing was built or touched) and `StorageUnavailable` (the file or connection could not be used and nothing was dispatched). Use them only when you are certain nothing was stored. A failure after a write may have reached the storage is UNKNOWN.
+- Claim COMMITTED only for the exact event you stored durably, after the storage layer confirmed it, and only when you report `Durable` ([next section](#describing-the-writer)).
+
+## Describing the writer
+
+Override `WriterId` and `Durability` so a host can reject your writer at configuration time ([Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)).
+
+- **`WriterId`** returns the identity you stamp on every receipt, the same string every time. A host compares it with the identity it configured.
+- **`Durability`** returns the weakest level that is true: `Volatile` for memory only, `BestEffortPersistent` for evidence that survives the process but is not established as durably committed, `Durable` only if you may return COMMITTED. The levels are in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+- **The invariant `only-durable-writers-commit`** ([architecture and invariants](agents/architecture-and-invariants.md#only-durable-writers-commit)): a writer that does not report `Durable` never returns COMMITTED, so a writer that does return it reports `Durable`. A `Durable` writer returns COMMITTED only when it has established durability for that append, and ACCEPTED otherwise.
+- **These members are claims, not proof.** A host still gates every action on `IsCommittedFor`.
+
+Caveats of default interface members, verified by experiment ([roadmap R-1](agents/roadmap.md#r-1-iauditwriter-capability-members-writer-identity-and-durability-level)) and pinned by tests:
+
+- A writer compiled against the one-method interface keeps working, and reports `null` and `Unspecified` through an `IAuditWriter` reference until you update it.
+- The members are visible only through an `IAuditWriter` reference, not through your class type unless your class declares them. Test what your writer reports through an interface reference.
+- A same-named member of a **different type** does not implement the interface member. The default silently stays in force (a public `int Durability` is ignored and the writer reports `Unspecified`). Use exactly `string? WriterId` and `AuditWriterDurability Durability`.
+- A same-named member that already exists is not picked up until you recompile against the new interface, and then only when its name and type match.
+- An explicit implementation must name the interface: `string? IAuditWriter.WriterId => ...`.
+- Native AOT and mocking frameworks were not tested.
 
 ## Behaviour to implement
 
@@ -49,6 +62,12 @@ public sealed class SketchWriter(string writerId) : IAuditWriter
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<(string Scope, string EventId), Web3AuditEvent> _stored = [];
+
+    // Describe the writer. The types must match the interface exactly (string? and AuditWriterDurability), or the
+    // member silently falls back to the default. A writer that returns COMMITTED reports Durable, and no other level may.
+    public string? WriterId => writerId;
+
+    public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
@@ -88,3 +107,6 @@ The repository's tests show the shapes to reuse (see `test/EccentricWare.Web3.Au
 - A randomised differential test against a naive model (see `MemoryAuditWriterDifferentialTests`).
 - An ambiguous failure returns UNKNOWN, and the retry resolves it by reading the stored record.
 - Nothing retains a caller's span or array.
+- The writer reports a non-null `WriterId` and a `Durability` other than `Unspecified` **through an `IAuditWriter` reference**, and its receipts carry that identity.
+- If the writer does not report `Durable`, a battery of outcomes (new, duplicate, conflict, oversize, pre-cancelled) never returns COMMITTED. The repository does this for every writer it ships (see `OutcomeBattery` and `AuditWriterRegistry` in `TestSupport/`).
+- A host-style configuration check (`RequireDurableWriter` in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)) accepts the writer only if it is meant to be durable.

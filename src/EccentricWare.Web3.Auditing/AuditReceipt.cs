@@ -27,7 +27,8 @@ public sealed class AuditReceipt
     /// </summary>
     /// <param name="status">What the writer can claim.</param>
     /// <param name="reason">Why. Must be coherent with <paramref name="status"/>: <see cref="AuditReceiptStatus.Failed"/> allows
-    /// <c>None</c>, <c>Cancelled</c>, <c>Conflict</c> and <c>EventTooLarge</c>; <see cref="AuditReceiptStatus.Accepted"/> and
+    /// <c>None</c>, <c>Cancelled</c>, <c>Conflict</c>, <c>EventTooLarge</c>, <c>Saturated</c> and <c>StorageUnavailable</c>
+    /// (every reason that means this append stored nothing); <see cref="AuditReceiptStatus.Accepted"/> and
     /// <see cref="AuditReceiptStatus.Committed"/> allow <c>None</c>, <c>Retained</c> and <c>DuplicateRetry</c>;
     /// <see cref="AuditReceiptStatus.Unknown"/> allows <c>None</c> only.</param>
     /// <param name="writerId">The issuing writer's identity, validated like an event identifier.</param>
@@ -74,7 +75,8 @@ public sealed class AuditReceipt
 
     private static bool IsCoherent(AuditReceiptStatus status, AuditReceiptReason reason) => status switch
     {
-        AuditReceiptStatus.Failed => reason is AuditReceiptReason.None or AuditReceiptReason.Cancelled or AuditReceiptReason.Conflict or AuditReceiptReason.EventTooLarge,
+        AuditReceiptStatus.Failed => reason is AuditReceiptReason.None or AuditReceiptReason.Cancelled or AuditReceiptReason.Conflict or AuditReceiptReason.EventTooLarge
+            or AuditReceiptReason.Saturated or AuditReceiptReason.StorageUnavailable,
         AuditReceiptStatus.Accepted or AuditReceiptStatus.Committed => reason is AuditReceiptReason.None or AuditReceiptReason.Retained or AuditReceiptReason.DuplicateRetry,
         _ => reason == AuditReceiptReason.None,
     };

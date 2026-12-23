@@ -19,7 +19,7 @@ The short consumer contract is the [package README](../src/EccentricWare.Web3.Au
 | [Privacy and data handling](privacy-and-data-handling.md) | See what the package refuses to store and what the checks cannot catch. |
 | [Errors and outcomes](errors-and-outcomes.md) | Find every exception and receipt outcome and what to do about it. |
 | [Troubleshooting](troubleshooting.md) | Answer "why was this rejected" and "why is this a conflict". |
-| [Requiring durable evidence](durable-evidence.md) | Build a host gate that withholds an action unless durable evidence exists. |
+| [Requiring durable evidence](durable-evidence.md) | Build a host gate that withholds an action unless durable evidence exists, and check a writer's durability level at start-up. |
 | [Implementing a writer](implementing-a-writer.md) | Write a durable writer or a test double against the contract. |
 | [Deferred features](deferred-and-compatibility.md) | See what is out of scope and what is planned. |
 | [Compatibility and versioning](compatibility-and-versioning.md) | See release state, dependencies, compatibility, the compatibility policy and planned changes. |
@@ -50,6 +50,7 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 - every `json` fence parses and has the byte size it declares in `<!-- json-size: N -->`;
 - every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`);
 - no page contains a local path or an attribution line;
+- the durability table in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer) lists exactly the values of `AuditWriterDurability` and says which may return COMMITTED, and the status and reason matrix in [errors and outcomes](errors-and-outcomes.md#which-reasons-each-status-allows) equals what the `AuditReceipt` constructor accepts (`TheDurabilityTable_MatchesTheEnum...`, `TheCoherenceMatrix_MatchesTheReceiptConstructor`);
 - the roadmap exists, is linked from the entry document and the decision log, and keeps its R-1 item (`TheRoadmap_Exists_IsLinkedFromTheEntryDocumentAndTheDecisionLog_AndKeepsItemR1`);
 - a fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`).
 

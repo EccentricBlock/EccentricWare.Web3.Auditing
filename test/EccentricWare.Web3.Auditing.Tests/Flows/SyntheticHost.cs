@@ -106,9 +106,13 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
     }
 }
 
-/// <summary>A stand-in for a future durable writer: it issues COMMITTED receipts bound to its own identity.</summary>
+/// <summary>A stand-in for a future durable writer: it issues COMMITTED receipts bound to its own identity and reports that it is durable.</summary>
 internal sealed class StubDurableWriter(string writerId) : IAuditWriter
 {
+    public string? WriterId => writerId;
+
+    public AuditWriterDurability Durability => AuditWriterDurability.Durable;
+
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
         Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
 }

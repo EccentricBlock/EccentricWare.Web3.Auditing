@@ -57,6 +57,8 @@ public sealed class DocSampleTests
         Assert.StartsWith("held by a volatile", DocSamples.Describe(retained, writer.WriterId, decision));
         Assert.StartsWith("an identical event", DocSamples.Describe(duplicate, writer.WriterId, decision));
         Assert.StartsWith("cancelled", DocSamples.Describe(cancelled, writer.WriterId, decision));
+        Assert.StartsWith("the writer is at its admission limit", DocSamples.Describe(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, writer.WriterId, decision), writer.WriterId, decision));
+        Assert.StartsWith("the storage could not be used", DocSamples.Describe(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable, writer.WriterId, decision), writer.WriterId, decision));
         Assert.StartsWith("a different event", DocSamples.Describe(conflict, writer.WriterId, conflicting));
         Assert.StartsWith("not a receipt", DocSamples.Describe(retained, "other-writer", decision), "wrong writer identity");
         Assert.IsFalse(DocSamples.MayDispatch(retained, writer.WriterId, decision), "ACCEPTED never passes the durable gate");
@@ -79,6 +81,77 @@ public sealed class DocSampleTests
         AuditReceipt receipt = await durable.WriteAsync(decision, CancellationToken.None);
 
         Assert.IsTrue(DocSamples.MayDispatch(receipt, "durable-1", decision));
+    }
+
+    // A test-only writer that reports whatever level and identity it is given, and returns a receipt of the given status.
+    private sealed class ReportingWriter(string? writerId, AuditWriterDurability durability, AuditReceiptStatus status) : IAuditWriter
+    {
+        public string? WriterId => writerId;
+
+        public AuditWriterDurability Durability => durability;
+
+        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
+    }
+
+    // An older writer: one method, so it reports null and Unspecified through the interface.
+    private sealed class OldStyleWriter : IAuditWriter
+    {
+        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
+    }
+
+    [TestMethod]
+    public void RequireDurableWriterSample_RejectsEveryLevelButDurable_AndAWrongIdentity()
+    {
+        IAuditWriter unspecified = new OldStyleWriter();
+        MemoryAuditWriter memory = new(new MemoryAuditWriterOptions { WriterId = "durable-1" });
+        ReportingWriter bestEffort = new("durable-1", AuditWriterDurability.BestEffortPersistent, AuditReceiptStatus.Accepted);
+        ReportingWriter durableWrongId = new("durable-2", AuditWriterDurability.Durable, AuditReceiptStatus.Committed);
+        ReportingWriter durableNoId = new(null, AuditWriterDurability.Durable, AuditReceiptStatus.Committed);
+
+        InvalidOperationException a = Assert.ThrowsExactly<InvalidOperationException>(() => DocSamples.RequireDurableWriter(unspecified, "durable-1"));
+        InvalidOperationException b = Assert.ThrowsExactly<InvalidOperationException>(() => DocSamples.RequireDurableWriter(memory, "durable-1"), "memory has the right identity and is still volatile");
+        InvalidOperationException c = Assert.ThrowsExactly<InvalidOperationException>(() => DocSamples.RequireDurableWriter(bestEffort, "durable-1"), "a file writer has the right identity and is still not durable");
+        Assert.ThrowsExactly<InvalidOperationException>(() => DocSamples.RequireDurableWriter(durableWrongId, "durable-1"), "wrong identity");
+        Assert.ThrowsExactly<InvalidOperationException>(() => DocSamples.RequireDurableWriter(durableNoId, "durable-1"), "a durable writer that reports no identity cannot be checked");
+
+        Assert.Contains("Unspecified", a.Message);
+        Assert.Contains("Volatile", b.Message);
+        Assert.Contains("BestEffortPersistent", c.Message);
+    }
+
+    [TestMethod]
+    public async Task RequireDurableWriterSample_AcceptsAFakeDurableWriter_ButTheGateStaysIsCommittedFor()
+    {
+        DocSamples.FakeDurableWriter durable = new("durable-1");
+        (Web3AuditEvent decision, _) = DocSamples.PlannedDispatch();
+
+        DocSamples.RequireDurableWriter(durable, "durable-1");
+        AuditReceipt committed = await durable.WriteAsync(decision, CancellationToken.None);
+        Assert.IsTrue(DocSamples.MayDispatch(committed, "durable-1", decision));
+
+        // A writer that passes the configuration check can still answer ACCEPTED (it could not establish durability) or lie
+        // about another event. The check at configuration time never replaces the check on each receipt.
+        ReportingWriter accepting = new("durable-1", AuditWriterDurability.Durable, AuditReceiptStatus.Accepted);
+        DocSamples.RequireDurableWriter(accepting, "durable-1");
+        Assert.IsFalse(DocSamples.MayDispatch(await accepting.WriteAsync(decision, CancellationToken.None), "durable-1", decision), "ACCEPTED does not pass the gate");
+
+        Web3AuditEvent other = TestEvents.Decision("evt-other");
+        Assert.IsFalse(DocSamples.MayDispatch(committed, "durable-1", other), "a receipt for another event does not pass the gate");
+        Assert.IsFalse(DocSamples.MayDispatch(committed, "mirror-1", decision), "a receipt under another identity does not pass the gate");
+    }
+
+    [TestMethod]
+    public void TheDocSampleWriters_ReportTheirMembers_ThroughTheInterface()
+    {
+        IAuditWriter fake = ViaInterface.Of(new DocSamples.FakeDurableWriter("durable-1"));
+        IAuditWriter sketch = ViaInterface.Of(new DocSamples.SketchWriter("sketch-1"));
+
+        Assert.AreEqual("durable-1", fake.WriterId);
+        Assert.AreEqual(AuditWriterDurability.Durable, fake.Durability);
+        Assert.AreEqual("sketch-1", sketch.WriterId);
+        Assert.AreEqual(AuditWriterDurability.Durable, sketch.Durability);
     }
 
     [TestMethod]

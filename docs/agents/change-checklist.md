@@ -36,6 +36,7 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 - [ ] `MaximalEvents` (decision and outcome specs): the field must be non-default in one of them. **Enforced by** `EveryContentProperty_IsNonDefaultInAMaximalEvent`. `EncodedSizeTests` uses `MaximalEvents`, not a second hand-built copy.
 - [ ] `Equals` and `GetHashCode`. **Enforced by** the variant tests (a field left out of `Equals` fails them).
 - [ ] The canonical size and fingerprint pass in `AuditEncodedSize` (one pass for both) and `Web3AuditEvent.ComputeCanonical`. **Manual** for a field nobody sets; once `MaximalEvents` sets it, `LargestValidDecision_FitsTheDefaultPerEventLimit` and the fingerprint tests compare it with the independent encoder.
+- [ ] The byte encoder `AuditCanonicalEncoder`, which mirrors that pass member by member (a member, its omission rule, its name table or its order). **Enforced by** `AuditCanonicalEncoderTests` (bytes equal the reference text, length equals the cached size, FNV-1a equals the fingerprint, over fixed cases, `MaximalEvents`, every enum value and the random events), once the field is set in those cases.
 - [ ] The independent `ReferenceEncoder`. **Manual** (it must be updated by hand; the tests then compare it with the library).
 - [ ] The pinned figures in `EncodedSizeTests` (smallest event 128, the worked decision 225, the multibyte examples, the largest valid event) and the fingerprint known-answer vector. **Enforced by** `TheMultibyteSizeTable_MatchesTheCode` and `TheDocumentedKnownAnswerFingerprintAndSizes_MatchTheCode` for the documented figures.
 - [ ] `RandomEvents` (the 2,000-event generator) and `BenchEvents` (benchmark events). **Manual.**
@@ -53,7 +54,9 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 
 ## If you change receipt or writer semantics
 
-- [ ] Re-prove the invariants: never COMMITTED, bounds before eviction, binding, counters balance, eviction ends deduplication.
+- [ ] Re-prove the invariants: never COMMITTED, bounds before eviction, binding, counters balance, eviction ends deduplication, and `only-durable-writers-commit` (a writer that does not report `Durable` never returns COMMITTED).
+- [ ] A new or changed receipt reason: the matrix in `AuditReceipt` (`IsCoherent` and the constructor XML docs), the hand-written lists in `AuditReceiptTests`, the table in [errors and outcomes](../errors-and-outcomes.md#which-reasons-each-status-allows) (**enforced by** `TheCoherenceMatrix_MatchesTheReceiptConstructor`), `PublicSurfaceTests` (the pinned values), `PublicAPI.Unshipped.txt`, the `Describe` sample and the docs that list reasons.
+- [ ] A new writer type: type-exact `WriterId` and `Durability` members, one entry in `AuditWriterRegistry` (`TestSupport/`), and the battery in `OutcomeBattery` extended if it reaches a new outcome. **Enforced by** `EveryConcreteWriterInTheAssembly_HasAnEntryInTheRegistry`.
 - [ ] Update [concepts](../concepts.md) (the single source for receipt trust), [memory-writer](../memory-writer.md) (the single source for the retry rule), [durable-evidence](../durable-evidence.md), [implementing-a-writer](../implementing-a-writer.md) and [troubleshooting](../troubleshooting.md).
 - [ ] The no-key flow tests are the reference for how a host uses the contract. Keep them passing and truthful.
 

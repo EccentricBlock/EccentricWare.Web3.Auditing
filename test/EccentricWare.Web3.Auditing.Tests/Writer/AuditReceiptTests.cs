@@ -3,8 +3,13 @@ namespace EccentricWare.Web3.Auditing.Tests.Writer;
 [TestClass]
 public sealed class AuditReceiptTests
 {
+    // The documented matrix, written out by hand and not derived from the code: a FAILED receipt means this append stored
+    // nothing, so it allows every reason that says so; ACCEPTED and COMMITTED allow the reasons that say it was stored.
     private static readonly AuditReceiptReason[] FailedReasons =
-        [AuditReceiptReason.None, AuditReceiptReason.Cancelled, AuditReceiptReason.Conflict, AuditReceiptReason.EventTooLarge];
+    [
+        AuditReceiptReason.None, AuditReceiptReason.Cancelled, AuditReceiptReason.Conflict, AuditReceiptReason.EventTooLarge,
+        AuditReceiptReason.Saturated, AuditReceiptReason.StorageUnavailable,
+    ];
 
     private static readonly AuditReceiptReason[] SuccessReasons =
         [AuditReceiptReason.None, AuditReceiptReason.Retained, AuditReceiptReason.DuplicateRetry];
@@ -56,6 +61,50 @@ public sealed class AuditReceiptTests
                     Assert.AreEqual("reason", ex.ParamName);
                 }
             }
+        }
+    }
+
+    [TestMethod]
+    public void TheMatrixCoversEveryDefinedReason_SoANewReasonCannotBeAddedWithoutDeciding()
+    {
+        // Every defined reason must be in exactly one of the hand-written lists (None is in both), so adding a reason to the
+        // enum fails here until the matrix, this test and the documentation say which statuses may carry it.
+        AuditReceiptReason[] listed = [.. FailedReasons.Union(SuccessReasons)];
+
+        CollectionAssert.AreEquivalent(Enum.GetValues<AuditReceiptReason>(), listed);
+    }
+
+    [TestMethod]
+    public void TheNewReasons_SaturatedAndStorageUnavailable_AreCoherentOnlyWithFailed()
+    {
+        Web3AuditEvent entry = TestEvents.Decision("evt-1");
+
+        foreach (AuditReceiptReason reason in new[] { AuditReceiptReason.Saturated, AuditReceiptReason.StorageUnavailable })
+        {
+            AuditReceipt failed = new(AuditReceiptStatus.Failed, reason, "w", entry);
+            Assert.AreEqual(reason, failed.Reason);
+            Assert.AreEqual(AuditReceiptStatus.Failed, failed.Status);
+
+            // Nothing was stored, so the receipt may not claim success, and UNKNOWN means it may have been stored: not this.
+            foreach (AuditReceiptStatus status in new[] { AuditReceiptStatus.Accepted, AuditReceiptStatus.Committed, AuditReceiptStatus.Unknown })
+            {
+                ArgumentException ex = Assert.ThrowsExactly<ArgumentException>(() => new AuditReceipt(status, reason, "w", entry), $"{status}/{reason}");
+                Assert.AreEqual("reason", ex.ParamName);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TheNewReasons_AreNeverCommittedFor_AndPassNoGate()
+    {
+        Web3AuditEvent entry = TestEvents.Decision("evt-1");
+
+        foreach (AuditReceiptReason reason in new[] { AuditReceiptReason.Saturated, AuditReceiptReason.StorageUnavailable })
+        {
+            AuditReceipt failed = new(AuditReceiptStatus.Failed, reason, "durable-1", entry);
+
+            Assert.IsTrue(failed.IsBoundTo("durable-1", entry), "it is still a receipt for this event");
+            Assert.IsFalse(failed.IsCommittedFor("durable-1", entry), reason.ToString());
         }
     }
 

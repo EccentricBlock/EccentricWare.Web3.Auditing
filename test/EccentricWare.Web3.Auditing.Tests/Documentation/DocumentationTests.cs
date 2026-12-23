@@ -234,6 +234,69 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void TheDurabilityTable_ListsExactlyTheEnumValues_AndOnlyDurableMayCommit()
+    {
+        List<string[]> rows = TableRows("docs/durable-evidence.md", "| Level | Value | Meaning | May return COMMITTED |");
+
+        (string Name, int Value)[] documented = [.. rows.Select(r => (r[0].Trim('`'), int.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture)))];
+        (string Name, int Value)[] actual = [.. Enum.GetValues<AuditWriterDurability>().Select(v => (v.ToString(), (int)v))];
+        CollectionAssert.AreEqual(actual, documented, "the durability table must list every AuditWriterDurability value, in order, with its number");
+
+        string[] mayCommit = [.. rows.Where(r => r[3].StartsWith("Yes", StringComparison.Ordinal)).Select(r => r[0].Trim('`'))];
+        CollectionAssert.AreEqual(new[] { nameof(AuditWriterDurability.Durable) }, mayCommit, "only Durable may return COMMITTED (only-durable-writers-commit)");
+    }
+
+    [TestMethod]
+    public void TheCoherenceMatrix_MatchesTheReceiptConstructor()
+    {
+        List<string[]> rows = TableRows("docs/errors-and-outcomes.md", "| Status | Allowed reasons |");
+        Web3AuditEvent entry = TestEvents.Decision("evt-1");
+
+        CollectionAssert.AreEquivalent(
+            Enum.GetValues<AuditReceiptStatus>().Select(v => v.ToString().ToUpperInvariant()).ToArray(),
+            rows.Select(r => r[0]).ToArray(),
+            "the matrix must have one row per status");
+        foreach (string[] row in rows)
+        {
+            AuditReceiptStatus status = Enum.Parse<AuditReceiptStatus>(row[0], ignoreCase: true);
+            HashSet<AuditReceiptReason> allowed = [.. row[1].Split(',').Select(r => Enum.Parse<AuditReceiptReason>(r.Trim().Trim('`')))];
+
+            foreach (AuditReceiptReason reason in Enum.GetValues<AuditReceiptReason>())
+            {
+                bool accepted;
+                try
+                {
+                    _ = new AuditReceipt(status, reason, "w", entry);
+                    accepted = true;
+                }
+                catch (ArgumentException)
+                {
+                    accepted = false;
+                }
+
+                Assert.AreEqual(allowed.Contains(reason), accepted, $"docs/errors-and-outcomes.md: {status}/{reason}: the documented matrix differs from the AuditReceipt constructor");
+            }
+        }
+    }
+
+    // The data rows of the first markdown table in a page whose header line starts with headerPrefix, split into trimmed cells.
+    private static List<string[]> TableRows(string relative, string headerPrefix)
+    {
+        string[] lines = File.ReadAllLines(Path.Combine(Root, relative));
+        int header = Array.FindIndex(lines, l => l.TrimStart().StartsWith(headerPrefix, StringComparison.Ordinal));
+        Assert.IsGreaterThanOrEqualTo(0, header, $"{relative} has no '{headerPrefix}' table");
+
+        List<string[]> rows = [];
+        for (int i = header + 2; i < lines.Length && lines[i].TrimStart().StartsWith('|'); i++)
+        {
+            rows.Add([.. lines[i].Trim().Trim('|').Split('|').Select(c => c.Trim())]);
+        }
+
+        Assert.IsNotEmpty(rows, $"{relative}: the table under '{headerPrefix}' has no rows");
+        return rows;
+    }
+
+    [TestMethod]
     public void TheConstructorSignatureBlock_MatchesTheReflectedConstructor()
     {
         string text = File.ReadAllText(Path.Combine(Root, "docs", "event-reference.md"));

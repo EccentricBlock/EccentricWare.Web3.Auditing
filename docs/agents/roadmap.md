@@ -11,7 +11,7 @@ The single place for planned work on this package. An item that is not here, or 
 
 | ID | Item | Trigger | Owner | Target | Status |
 | --- | --- | --- | --- | --- | --- |
-| R-1 | `IAuditWriter` capability members (writer identity and durability level) | The first durable (EF Core) writer is built | Maintainer decided; implementer builds | In the change that adds the first durable writer, or the release before it | Decided, not started |
+| R-1 | `IAuditWriter` capability members (writer identity and durability level) | The first durable (EF Core) writer is built | Maintainer decided; implementer builds | In the change that adds the first durable writer, or the release before it | Done on the feature branch `feature/auditing-writers-jsonl-ef` (unmerged, unreleased); durable-writer numbers await confirmation |
 | R-2 | EF Core durable writer (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A route needs required pre-action evidence | Maintainer | Next release after 0.1.0 | Not started |
 | R-3 | JSONL file writer matching the canonical record and fingerprint | A host needs file evidence for best-effort or local routes | Maintainer | After R-2 | Not started |
 | R-4 | `ILogger` adapter | A host wants audit events mirrored to diagnostics | Maintainer | When needed | Not started |
@@ -28,14 +28,14 @@ The single place for planned work on this package. An item that is not here, or 
 
 ## R-1: IAuditWriter capability members (writer identity and durability level)
 
-**Status.** Decided by the maintainer: keep the one-method interface in 0.1.0 and add the members later as default interface members. **Trigger.** The first durable (EF Core) writer is built. Do it in the same change as that writer, or in the release before it. **Version.** Additive public API, so a minor increment under the [compatibility policy](../compatibility-and-versioning.md#policy). The maintainer chooses the number.
+**Status.** Done on the feature branch (unmerged, unreleased): the members, the enum, the new receipt reasons, the invariant `only-durable-writers-commit` and the corrected guidance are implemented with tests. The enum value names and numbers, the two new reasons and the invariant are implementation decisions awaiting the maintainer's confirmation ([decision log](decision-log.md#decided-during-implementation-second-increment-unit-a)). **Trigger.** The first durable (EF Core) writer is built; the members landed ahead of it, in the same increment. **Version.** Additive public API, so a minor increment under the [compatibility policy](../compatibility-and-versioning.md#policy). The maintainer chooses the number.
 
-**Why.** A host that requires durable evidence cannot ask a writer who it is or whether it can commit. Today it keeps an allow-list of writer types, a configured writer ID and a type check that rejects `MemoryAuditWriter` ([durable evidence](../durable-evidence.md#choosing-and-checking-the-authoritative-writer)). The verification design says to reject an unsuitable writer at configuration time. The interface cannot do that until it can describe the writer.
+**Why.** A host that requires durable evidence could not ask a writer who it is or whether it can commit, and kept an allow-list of writer types and a type check that rejected `MemoryAuditWriter`. The verification design says to reject an unsuitable writer at configuration time. The interface can now describe the writer ([durable evidence](../durable-evidence.md#choosing-and-checking-the-authoritative-writer)).
 
-**Design sketch** (to be confirmed against the real durable writer, not binding):
+**As built.** The two members are default interface members, so existing one-method implementers keep working.
 
 ```text
-public enum AuditWriterDurability { Unspecified = 0, Volatile, Durable }
+public enum AuditWriterDurability { Unspecified = 0, Volatile = 1, BestEffortPersistent = 2, Durable = 3 }
 
 public interface IAuditWriter
 {
@@ -45,9 +45,10 @@ public interface IAuditWriter
 }
 ```
 
-- `MemoryAuditWriter` overrides both: its `WriterId` and `Volatile`. Durable writers override them.
-- A host rejects `Unspecified` and `Volatile` on a route that requires durable evidence, and compares `WriterId` with its configured identity.
+- `MemoryAuditWriter` implements both (its `WriterId` property, and a public `Durability` property that returns `Volatile`).
+- A host rejects every level other than `Durable` on a route that requires durable evidence, and compares `WriterId` with its configured identity.
 - This guards against misconfiguration. It does not stop a writer that lies. Receipts are still checked with `IsCommittedFor`, which stays the gate.
+- `AuditReceiptReason` gained `Saturated = 6` and `StorageUnavailable = 7`, both allowed only with FAILED. No writer returns them yet.
 
 **Verified facts** (a scratch experiment on SDK 10.0.116, net10.0, deleted afterwards):
 
@@ -61,15 +62,16 @@ public interface IAuditWriter
 
 **Acceptance criteria.**
 
-- [ ] The members are added to `IAuditWriter` with their `PublicAPI.Unshipped.txt` lines.
-- [ ] A test pins the default behaviour: an old-style implementer (one method only) reports `Unspecified` and a `null` identity.
-- [ ] `MemoryAuditWriter` reports `Volatile` and its `WriterId` (a test).
-- [ ] A host-sample test rejects `Unspecified` and `Volatile` for a durable route and accepts a fake durable writer that reports `Durable`.
-- [ ] Docs updated: the interim guidance in [durable evidence](../durable-evidence.md) is replaced, [implementing a writer](../implementing-a-writer.md), [compatibility and versioning](../compatibility-and-versioning.md) and the XML docs.
-- [ ] The decision log is updated and this item is marked done.
-- [ ] The pin in `PublicSurfaceTests` that holds the interface to one method is updated together with this item.
+- [x] The members are added to `IAuditWriter` with their `PublicAPI.Unshipped.txt` lines (ten additive lines, `PublicAPI.Shipped.txt` untouched).
+- [x] A test pins the default behaviour: an old-style implementer (one method only, implicit and explicit) reports `Unspecified` and a `null` identity (`AnOldStyleOneMethodImplementer_ReportsUnspecifiedAndANullIdentity_ThroughTheInterface`).
+- [x] `MemoryAuditWriter` reports `Volatile` and its `WriterId` through an interface reference, and its interface map points at its own members (`WriterCapabilityTests`).
+- [x] A host-sample test rejects `Unspecified`, `Volatile`, `BestEffortPersistent` and a wrong identity for a durable route, accepts a fake durable writer that reports `Durable`, and shows the gate stays `IsCommittedFor` (`RequireDurableWriterSample_*` in `DocSampleTests`).
+- [x] Docs updated: the interim guidance in [durable evidence](../durable-evidence.md) is replaced, [implementing a writer](../implementing-a-writer.md), [compatibility and versioning](../compatibility-and-versioning.md), [errors and outcomes](../errors-and-outcomes.md), concepts, glossary, troubleshooting, the package README and the XML docs.
+- [x] The decision log is updated and this item is marked done.
+- [x] The pin in `PublicSurfaceTests` that held the interface to one method is replaced by one that pins one abstract method, two default members, the enum numbers and the reason numbers.
+- [x] The invariant `only-durable-writers-commit` is documented and held by tests: a reusable outcome battery over a writer registry, a reflection test that fails for a writer type missing from the registry, and checks that every registered writer reports a non-null `WriterId` and a level other than `Unspecified`. Later writers add one registry entry.
 
-**Risks.** A writer can lie about its identity or durability, so the gate stays `IsCommittedFor`. A same-named member of a different type silently falls back to the default, so a durable writer must be recompiled against the new interface and tested to report `Durable`.
+**Risks.** A writer can lie about its identity or durability, so the gate stays `IsCommittedFor`. A same-named member of a different type silently falls back to the default, so a durable writer must be recompiled and tested to report `Durable` through an interface reference: the registry test does this for every writer the package ships. Native AOT and mocking frameworks were not tested.
 
 ## Other items
 
