@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/EccentricWare.Web3.Auditing.Tests/EccentricWare.Web3.Auditing.Tests.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/EccentricWare.Web3.Auditing.Benchmarks/EccentricWare.Web3.Auditing.Benchmarks.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,27 @@
+# Line endings: every text file is stored and checked out with LF, on every platform.
+* text=auto eol=lf
+
+# Shell scripts must keep LF: a CRLF shebang line fails to run.
+*.sh text eol=lf
+
+*.cs text eol=lf diff=csharp
+*.csproj text eol=lf
+*.props text eol=lf
+*.slnx text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+# Binary files: never convert line endings or diff as text.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.dll binary
+*.exe binary
+*.pdb binary
+*.nupkg binary
+*.snupkg binary

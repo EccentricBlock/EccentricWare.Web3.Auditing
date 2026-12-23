@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    <Using Include="System.Collections.Immutable" />
+    <Using Include="EccentricWare.Web3.Auditing" />
+    <Using Include="EccentricWare.Web3.Auditing.Tests.TestSupport" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- A test project may reference the project it tests. It never references another package. -->
+    <ProjectReference Include="..\..\src\EccentricWare.Web3.Auditing\EccentricWare.Web3.Auditing.csproj" />
+  </ItemGroup>
+
+</Project>

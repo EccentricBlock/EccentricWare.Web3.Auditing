@@ -1,0 +1,49 @@
+# Privacy and data handling
+
+The package accepts owned, bounded, allowlisted data and nothing else. Validation runs when a `Web3AuditEvent` is constructed, before any writer sees it. A value that fails validation is never stored.
+
+**The sensitive-input checks are a typo guard and a backstop, not a security control.** The allowlist limits what can be typed, but about twenty fields of up to 64 characters each can still carry arbitrary alphanumeric data. Treat the host as responsible for what goes into an event.
+
+## What an event can hold
+
+- **Identity:** identifiers (scope, producer, event, operation, attempt, parent).
+- **Classifications:** enums (kind, disposition, comparison, observed outcome, expectation link).
+- **Findings and gaps:** short ASCII codes.
+- **References:** identifiers naming independently retained evidence, policy, facts, engine and pack revisions.
+- **Time:** one UTC timestamp in whole milliseconds.
+
+Every string is an identifier or a code. There is no free-text field. The exact rules and limits are in the [event reference](event-reference.md).
+
+## What an event cannot hold
+
+| Excluded | How it is kept out |
+| --- | --- |
+| Arbitrary payloads, dictionaries, property bags | No such member exists. |
+| Free text and diagnostic strings | No such member exists. Diagnostics belong in logging, outside the hot path. |
+| Raw requests, JSON bodies | Braces, quotes, commas and whitespace are rejected. |
+| Exception text and stack traces | No such member exists, and whitespace and most punctuation are rejected. |
+| URLs | The allowlist rejects `/`, `?`, `=`, `&`, `#` and `%`, so a URL with a path, query or `//` cannot be stored. This is a heuristic, not a URL parser: a bare host name (`example.test`) or a value such as `https:example.test` passes, because it is only letters, digits, `.` and `:`. |
+| Borrowed memory (`Span`, `Memory`, `ReadOnlySequence`, rented buffers) | The constructor takes spans only for the code lists and copies them before validating. No member of the event can refer to caller memory. |
+| A client JSON-RPC ID as the key | No such member exists. |
+| Control characters, bidirectional overrides, zero-width characters | Rejected by the allowlist. |
+| Secrets, keys, signatures, raw signed bytes | Partly caught by the backstop below. Not stored by design, but not guaranteed to be detected. |
+
+## The sensitive-input backstop
+
+Two checks run on identifiers and references, and the first also on codes.
+
+1. **Long hexadecimal runs** (identifiers, references and codes). Forty or more hex digits are rejected, with or without `0x`. A single separator (`-`, `:`, `.` or `_`) between hex digits does not break a run and is not counted. This catches an address (40 digits), a SHA-1 (40), a 32-byte hash or private key (64) and a signature (128 to 130), including when they are split by dashes. It also rejects a 40-digit decimal run. Thirty-nine digits pass, however they are split. A GUID has 32 digits, so it passes in either form. To refer to a hash see [Referencing content hashes](event-reference.md#referencing-content-hashes).
+2. **Credential markers** (identifiers and references only, **not codes**). Case-insensitive substrings are rejected: `password`, `passwd`, `secret`, `apikey`, `api_key`, `api-key`, `bearer`, `authorization`, `mnemonic`, `privatekey`, `private_key`, `private-key`, `seedphrase`, `seed_phrase` and `seed-phrase`. Codes are exempt because findings such as `SEED_PHRASE_REQUESTED` or `BEARER_TOKEN_IN_PARAMS` are legitimate and come from a controlled vocabulary. Identifiers such as `secretary`, `passwordless` or `authorization-v2` are false positives and are rejected.
+
+What the backstop does **not** catch: base58, base64, JWT-shaped or other encoded secrets, AWS key IDs, secrets split by more than one separator or by other characters, separator or lookalike evasions of the markers (`p4ssword`), and anything shorter than 40 hex digits. It is not a classifier. Use it as a guard against mistakes, never as redaction. The host decides what goes into an event and should put references there, not data.
+
+Rejection messages name the parameter and the rule. They never echo the rejected value, so a secret that reaches a constructor does not reach an exception message or a log.
+
+## Retention and your responsibilities
+
+- Events live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.
+- Choose the scope from trusted host authorisation. The package does not authenticate anyone.
+- Restrict who can read a writer's snapshot: `GetRetainedEvents()` returns everything it holds.
+- Keep references opaque. A reference such as `req:0001` should resolve in a system that has its own access control and retention rules.
+- **Do not put personal data in identifiers.** Letters of many scripts are accepted, so a person's name fits.
+- A later file or database writer must apply its own storage quota, file permissions and expiry. Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).

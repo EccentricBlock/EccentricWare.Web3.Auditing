@@ -1,0 +1,23 @@
+```
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  Job-WKPEMF : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+IterationCount=15  LaunchCount=1  RunStrategy=Throughput  
+WarmupCount=5  
+
+```
+| Method                                                                    | Mean          | Error       | StdDev      | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|-------------------------------------------------------------------------- |--------------:|------------:|------------:|------:|--------:|-------:|-------:|----------:|------------:|
+| "Append, evict one by count (steady state)"                               |   151.3270 ns |  15.2319 ns |  14.2479 ns | 0.096 |    0.01 | 0.0119 |      - |     152 B |        0.34 |
+| "Append, evict by bytes (steady state)"                                   |   135.3917 ns |   5.3637 ns |   5.0172 ns | 0.086 |    0.00 | 0.0119 |      - |     152 B |        0.34 |
+| "Duplicate retry, same instance (ReferenceEquals shortcut)"               |    73.0930 ns |   5.7710 ns |   5.3982 ns | 0.046 |    0.00 | 0.0120 |      - |     152 B |        0.34 |
+| "Duplicate retry, equal but distinct instance (full content comparison)"  |    83.4911 ns |   5.7828 ns |   5.1263 ns | 0.053 |    0.00 | 0.0120 |      - |     152 B |        0.34 |
+| "Cached size read (already computed)"                                     |     0.2674 ns |   0.0961 ns |   0.0803 ns | 0.000 |    0.00 |      - |      - |         - |        0.00 |
+| "Cached fingerprint read (already computed)"                              |     0.3773 ns |   0.1208 ns |   0.1130 ns | 0.000 |    0.00 |      - |      - |         - |        0.00 |
+| "Construct one event (interpolated strings and fresh arrays included)"    | 1,575.5586 ns |  91.4101 ns |  71.3670 ns | 1.002 |    0.06 | 0.0343 |      - |     448 B |        1.00 |
+| "Construct one event and run its first size and fingerprint pass"         | 2,310.6726 ns | 166.4978 ns | 147.5960 ns | 1.469 |    0.11 | 0.0343 |      - |     448 B |        1.00 |
+| "Construct a new event and append it, evicting one (first pass included)" | 2,314.9178 ns | 140.1583 ns | 124.2467 ns | 1.472 |    0.10 | 0.0458 | 0.0114 |     600 B |        1.34 |

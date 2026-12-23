@@ -1,0 +1,58 @@
+# EccentricWare.Web3.Auditing documentation
+
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter` and one bounded in-memory writer. The package has no runtime package dependencies. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
+
+Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
+
+The short consumer contract is the [package README](../src/EccentricWare.Web3.Auditing/README.md). The pages below go deeper. Every page has one job and links to the page that owns a fact instead of repeating it.
+
+## For developers using the package
+
+| Read this | When you want to |
+| --- | --- |
+| [Getting started](getting-started.md) | Install, write your first event and read the receipt. |
+| [Glossary and context](glossary-and-context.md) | Look up a term, or what Chaindall, Security, RPC and "the verification design" are. |
+| [Concepts and delivery semantics](concepts.md) | Know what COMMITTED, ACCEPTED, FAILED and UNKNOWN promise, how receipts bind and whom to trust. |
+| [Event reference](event-reference.md) | Look up every field, limit and rule, hash references and what the type leaves to the host. |
+| [Encoded-size model](encoded-size-model.md) | Reproduce the canonical record, its size and its fingerprint. |
+| [Memory writer](memory-writer.md) | Configure limits and understand eviction, retries, conflicts and counters. |
+| [Privacy and data handling](privacy-and-data-handling.md) | See what the package refuses to store and what the checks cannot catch. |
+| [Errors and outcomes](errors-and-outcomes.md) | Find every exception and receipt outcome and what to do about it. |
+| [Troubleshooting](troubleshooting.md) | Answer "why was this rejected" and "why is this a conflict". |
+| [Requiring durable evidence](durable-evidence.md) | Build a host gate that withholds an action unless durable evidence exists. |
+| [Implementing a writer](implementing-a-writer.md) | Write a durable writer or a test double against the contract. |
+| [Deferred features](deferred-and-compatibility.md) | See what is out of scope and what is planned. |
+| [Compatibility and versioning](compatibility-and-versioning.md) | See release state, dependencies, compatibility, the compatibility policy and planned changes. |
+| [Performance](performance.md) | Read the measured costs, with environment and limits. |
+
+## For agents and maintainers
+
+Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are in [docs/agents](agents/):
+
+| Read this | When you want to |
+| --- | --- |
+| [Architecture and invariants](agents/architecture-and-invariants.md) | Know the design and the one list of invariants that must never break. |
+| [Testing and measurement](agents/testing-and-measurement.md) | Run, extend and mutation-check the tests, and repeat the measurements. |
+| [Change checklist](agents/change-checklist.md) | Change behaviour safely and update the right documents. |
+| [Decision log](agents/decision-log.md) | See which decisions were made and by whom. |
+| [Roadmap](agents/roadmap.md) | See planned work, with triggers, owners and definitions of done. |
+
+## What the tests check in these pages
+
+`DocumentationTests` and `DocSampleTests` check exactly this, and nothing else about the prose:
+
+- every C# fence is preceded by `<!-- sample: name -->` on the line before it and matches a compiled region in `test/EccentricWare.Web3.Auditing.Tests/Documentation/DocSamples.cs`. A using, namespace and class wrapper may be added around the sample, but the sample lines must be unchanged. Every region is used by some page, and the samples are also run (`DocSampleTests`);
+- no C# fence renders a `// sample:` marker inside the code (`NoDocument_RendersASampleMarkerInsideACodeBlock`);
+- every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main` resolves to a local file. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path;
+- the limits tables (event reference, memory writer, package README) equal the constants in code, and the largest-event size equals a constructed event; the minimum per-event limit that the package README also states in a sentence equals the constant;
+- the multibyte size table in the encoded-size model equals the sizes computed by the library, and the documented known-answer fingerprint, the 225-byte and 128-byte sizes and the FNV test vectors equal the code;
+- the constructor block in the event reference equals the reflected constructor;
+- every `json` fence parses and has the byte size it declares in `<!-- json-size: N -->`;
+- every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`);
+- no page contains a local path or an attribution line;
+- the roadmap exists, is linked from the entry document and the decision log, and keeps its R-1 item (`TheRoadmap_Exists_IsLinkedFromTheEntryDocumentAndTheDecisionLog_AndKeepsItemR1`);
+- a fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`).
+
+Everything else is **not** checked by a test: claims in prose, every table other than those named, and the numbers in the performance page, which are copied by hand from the raw output in `docs/performance-data/`. Tests that build a non-ASCII identifier are skipped under invariant globalization mode.
+
+Local-only inputs (`docs/specs/`, `deps/`) are git-ignored and not linked here. [agent-start-here.md](../agent-start-here.md) summarises what an agent needs from them.

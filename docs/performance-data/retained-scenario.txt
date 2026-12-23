@@ -1,0 +1,26 @@
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Writes per case: 1,000,000
+
+Case: default limits (4 KiB / 256 events / 1 MiB), count binds
+  append pass (1,000,000 appends of prebuilt events, one eviction per append):
+    mean time per append: 140.6 ns
+    allocated per append: 152.0 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+    gen0 collections during pass: 12
+    retained: 256 events, 143,872 encoded bytes; evicted: 2,999,744 events, 1,685,856,128 bytes
+  retained-heap pass (1,000,000 freshly built events, only the retained ones survive):
+    retained: 256 events, 143,872 encoded bytes; evicted: 999,744
+    managed heap growth after forced GC: 127,888 B (499 B per retained event, against 562 encoded B)
+    working set now: 62 MiB (includes runtime and benchmark overhead; not attributable to the writer)
+
+Case: byte-bound (limit 56200 bytes = 100 events of 562 bytes, count limit 100,000)
+  append pass (1,000,000 appends of prebuilt events, one eviction per append):
+    mean time per append: 112.3 ns
+    allocated per append: 152.0 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+    gen0 collections during pass: 12
+    retained: 100 events, 56,200 encoded bytes; evicted: 2,999,900 events, 1,685,943,800 bytes
+  retained-heap pass (1,000,000 freshly built events, only the retained ones survive):
+    retained: 100 events, 56,200 encoded bytes; evicted: 999,900
+    managed heap growth after forced GC: 53,296 B (532 B per retained event, against 562 encoded B)
+    working set now: 63 MiB (includes runtime and benchmark overhead; not attributable to the writer)
+

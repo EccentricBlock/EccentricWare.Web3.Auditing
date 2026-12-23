@@ -1,0 +1,14 @@
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Logical processors: 16; measured duration per case: 3.0 s after a 1 s warm-up
+
+| Mode | Threads | Total ops/s | Per-thread ops/s | Allocated B/op | Retained at end | Evicted | Duplicates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| distinct, evicting | 1 | 8,137,118 | 8,137,118 | 152.0 | 256 | 30,653,858 | 0 |
+| distinct, evicting | 8 | 4,135,974 | 516,997 | 152.0 | 256 | 16,384,873 | 0 |
+| distinct, evicting | 32 | 4,322,780 | 135,087 | 152.0 | 256 | 16,731,266 | 0 |
+| same instance, duplicate | 1 | 17,947,955 | 17,947,955 | 152.0 | 1 | 0 | 70,148,092 |
+| same instance, duplicate | 8 | 6,338,753 | 792,344 | 152.0 | 1 | 0 | 25,477,335 |
+| same instance, duplicate | 32 | 6,664,518 | 208,266 | 152.0 | 1 | 0 | 26,811,596 |
+| equal instances, duplicate | 1 | 11,579,537 | 11,579,537 | 152.0 | 1 | 0 | 45,858,859 |
+| equal instances, duplicate | 8 | 5,328,511 | 666,064 | 152.0 | 1 | 0 | 21,214,145 |
+| equal instances, duplicate | 32 | 5,837,376 | 182,418 | 152.0 | 1 | 0 | 23,211,903 |

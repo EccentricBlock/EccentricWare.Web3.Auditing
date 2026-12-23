@@ -1,0 +1,74 @@
+# Code style for EccentricWare.Web3.Auditing.
+# EnforceCodeStyleInBuild is on and TreatWarningsAsErrors turns any rule set to "warning" into a build error.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{csproj,props,targets,slnx,xml,json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_prefer_braces = true:warning
+dotnet_diagnostic.IDE0011.severity = warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_diagnostic.IDE0161.severity = warning
+dotnet_style_readonly_field = true:warning
+dotnet_diagnostic.IDE0044.severity = warning
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+dotnet_diagnostic.IDE0040.severity = warning
+
+# Private fields are _camelCase; private static readonly fields are PascalCase.
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private, private_protected
+dotnet_naming_symbols.private_static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.private_static_readonly_fields.applicable_accessibilities = private, private_protected
+dotnet_naming_symbols.private_static_readonly_fields.required_modifiers = static, readonly
+dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_style.camel_underscore.capitalization = camel_case
+dotnet_naming_style.camel_underscore.required_prefix = _
+dotnet_naming_style.pascal.capitalization = pascal_case
+dotnet_naming_rule.constants_pascal.symbols = constants
+dotnet_naming_rule.constants_pascal.style = pascal
+dotnet_naming_rule.constants_pascal.severity = warning
+dotnet_naming_rule.private_static_readonly_pascal.symbols = private_static_readonly_fields
+dotnet_naming_rule.private_static_readonly_pascal.style = pascal
+dotnet_naming_rule.private_static_readonly_pascal.severity = warning
+dotnet_naming_rule.private_fields_camel_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_camel_underscore.style = camel_underscore
+dotnet_naming_rule.private_fields_camel_underscore.severity = warning
+dotnet_diagnostic.IDE1006.severity = warning
+
+# Library code must not capture a synchronisation context.
+dotnet_diagnostic.CA2007.severity = warning
+
+# Test code: MSTest method names use underscores (Subject_Condition_Result).
+[test/**/*.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA2007.severity = none
+# Tests repeat small literal arrays and pin constants on purpose.
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.MSTEST0032.severity = none
+# [Timeout] is a hang safety net for tests that block on threads; cooperative cancellation is not needed.
+dotnet_diagnostic.MSTEST0045.severity = none
+dotnet_diagnostic.IDE1006.severity = suggestion
+
+# Benchmarks are executables, not libraries.
+[bench/**/*.cs]
+dotnet_diagnostic.CA2007.severity = none

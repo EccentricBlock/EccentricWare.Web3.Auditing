@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591 (missing XML comment on a public member) is an error, not just a warning. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Package metadata. The version (0.1.0) comes from Directory.Build.props and is the only place it is set. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>EccentricWare.Web3.Auditing</PackageId>
+    <Authors>EccentricBlock</Authors>
+    <Company>EccentricWare</Company>
+    <Description>Immutable, validated audit events, compact receipts and a bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies.</Description>
+    <PackageTags>ethereum;evm;web3;audit;evidence</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!--
+      GPL-3.0-only, the narrow grant: the holder can widen it later, a "later versions" grant cannot be withdrawn. A package cannot
+      declare both an expression and a licence file, so the LICENSE file (the GNU General Public License, version 3) is packed at
+      the package root below without PackageLicenseFile. The copyright holder is EccentricBlock, named by the maintainer.
+    -->
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Copyright>Copyright (C) 2026 EccentricBlock</Copyright>
+    <RepositoryUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</PackageProjectUrl>
+    <!-- No EnablePackageValidation and no PackageValidationBaselineVersion: nothing is published yet, and the baseline is a release-checklist step. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Update="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+</Project>
