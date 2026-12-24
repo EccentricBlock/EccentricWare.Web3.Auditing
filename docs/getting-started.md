@@ -10,7 +10,7 @@ The package version is 0.1.0, but **it has not been published**. Once it is, add
 dotnet add package EccentricWare.Web3.Auditing
 ```
 
-Before a release, reference the project (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0` and has no runtime package dependencies.
+Before a release, reference the project (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages), so a host that uses only the memory or JSONL writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
 
 **Keep your own project outside this repository.** A project placed under the repository root inherits its `Directory.Build.props`: warnings are errors and the analyzers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
 

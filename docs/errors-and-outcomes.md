@@ -85,6 +85,21 @@ Dropping the audit record because the event could not be built is an evidence ga
 
 All option checks run before the directory is touched. `WriteAsync` does not throw for storage trouble: a file that cannot be opened is a FAILED receipt and a failure during the write is an UNKNOWN one ([below](#receipt-outcomes-from-the-jsonl-writer)).
 
+### `EfAuditWriter<TContext>` and `EfAuditWriterOptions`
+
+| Condition | Exception |
+| --- | --- |
+| `contextFactory` or `options` is `null` | `ArgumentNullException` |
+| `MaxEventBytes` is below 128, `MaxConcurrentWrites` is not positive, `MaxWaitingWrites` is negative, or `CommandTimeout` or `ResolutionTimeout` is not positive or exceeds `int.MaxValue` milliseconds | `ArgumentOutOfRangeException` (parameter names the setting). All checks run before the factory is used. |
+| `WriterId` is not a valid identifier | `ArgumentException` |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before a task is returned |
+| `WriteAsync` while `Transaction.Current` is not null (an ambient `TransactionScope`) | `InvalidOperationException`, thrown before a task is returned and before anything else (before the token, the size and admission are looked at). Nothing was stored. |
+| The factory returns a context that already has a transaction (`Database.CurrentTransaction`) | `InvalidOperationException` from the returned task. The context is disposed and nothing was stored. |
+| The context's model does not include `Web3AuditRecord` (no `AddWeb3Auditing`) | `InvalidOperationException` from the returned task. Nothing was stored, and no resolution read follows. |
+| `StageWeb3Audit` with a null argument, a model without the table, or a key already tracked on that context | `ArgumentNullException` or `InvalidOperationException` |
+
+These `InvalidOperationException`s are misconfigurations and are loud on purpose: they are not storage failures. Every other failure of the database is a receipt, never an exception: a failure before the save is FAILED, a failure of the save is settled by one read ([the rule](ef-writer.md#the-one-resolution-rule)) into COMMITTED, ACCEPTED, FAILED or UNKNOWN.
+
 ### `AuditReceipt`
 
 The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). The message names only the two enum values. `IsBoundTo` and `IsCommittedFor` throw `ArgumentNullException` for a null argument.
@@ -130,6 +145,22 @@ The [JSONL writer](jsonl-writer.md) returns every pair the memory writer does, w
 | UNKNOWN | (none) | A failure during or after the write call (the write itself, or the flush to the operating system). The line may be complete, partial or absent. The writer abandons the file, starts a new one at the next write and reports `IsDegraded`. | Do not assume either outcome. Reconcile by scope and event ID in the files, or write the same event again: the files may then hold it twice, and a reader collapses duplicates by key ([Reading the files](jsonl-writer.md#reading-the-files)). Withhold the action if the route requires audit. |
 
 A JSONL receipt never opens a durable gate: its writer reports `BestEffortPersistent`, so `IsCommittedFor` is false for every receipt it issues.
+
+## Receipt outcomes from the EF Core writer
+
+The [EF Core writer](ef-writer.md) returns every pair the memory writer does, plus COMMITTED, `Saturated`, `StorageUnavailable` and UNKNOWN. The full table of when each occurs is in [the EF page](ef-writer.md#receipts). COMMITTED and ACCEPTED differ only in whether durability was established for the write, so a caller that must act on durable evidence checks `IsCommittedFor` and treats ACCEPTED like any non-durable receipt. What to do with the others:
+
+| Status | Reason | When it occurs | What the caller should do |
+| --- | --- | --- | --- |
+| COMMITTED | `Retained` or `DuplicateRetry` | The save succeeded (or a failed save was settled by finding an identical record) and durability is established: SQLite with `synchronous` FULL or EXTRA on a file, or another provider with `AssertDurableCommit`. | This is the only receipt that opens a durable gate, through `IsCommittedFor`. |
+| ACCEPTED | `Retained` or `DuplicateRetry` | The row is stored but durability could not be established (SQLite `OFF` or `NORMAL`, an in-memory database, or another provider without the assertion). | Treat as non-durable evidence. A route that requires durable evidence withholds. Fix the database settings or assert them. |
+| FAILED | `Saturated` | More writes than `MaxConcurrentWrites` plus `MaxWaitingWrites` are inside. The call returned at once and created no context. | Retry later with backoff, or withhold. Do not retry in a tight loop. |
+| FAILED | `StorageUnavailable` | The factory, the connection or the durability check failed **before the save began**. Nothing was sent. | The same event can be written again once the cause is fixed. Withhold if the route requires audit and raise a health signal. |
+| FAILED | `Conflict` | A save failed and the stored record under the key is different (or a case-insensitive column made two distinct keys collide). | A different event owns this key. Fix the caller. Never retry unchanged. See [collation](ef-writer.md#the-schema). |
+| FAILED | `Cancelled` | The token was cancelled before the save began, or while waiting for a slot. | Nothing was stored. Retry with a live token if the route needs one. A cancellation after the save began is UNKNOWN or settled by the read, never this. |
+| UNKNOWN | (none) | A save failed (a timeout, a lost connection, a cancellation after dispatch) and the one resolution read found **no row** or failed. The row may or may not exist. | Do not assume either outcome. Write the same event again: it is stored, recognised as an identical duplicate (COMMITTED or ACCEPTED / `DuplicateRetry`) or reported as a conflict. Withhold if the route requires audit. An absent row is never FAILED, because the failed save may have committed. |
+
+On SQLite a call can block its thread for up to `CommandTimeout` (and `ResolutionTimeout` again after a failed save): see [SQLite](ef-writer.md#sqlite).
 
 Always check the binding as well as the status. In this sample `authoritativeWriterId` is the identity of the writer instance you hold (`MemoryAuditWriter.WriterId`, or a durable writer's configured identity), never a value read from the receipt. It checks the binding, then reads the status and reason together:
 

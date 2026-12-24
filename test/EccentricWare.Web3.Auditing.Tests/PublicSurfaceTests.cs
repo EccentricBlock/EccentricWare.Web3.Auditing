@@ -16,6 +16,8 @@ public sealed class PublicSurfaceTests
         "AuditReceiptReason",
         "AuditReceiptStatus",
         "AuditWriterDurability",
+        "EfAuditWriterOptions",
+        "EfAuditWriter`1",
         "IAuditWriter",
         "JsonlAuditWriter",
         "JsonlAuditWriterOptions",
@@ -23,9 +25,18 @@ public sealed class PublicSurfaceTests
         "MemoryAuditWriter",
         "MemoryAuditWriterOptions",
         "MemoryAuditWriterStatistics",
+        "Web3AuditDbContextExtensions",
         "Web3AuditEvent",
         "Web3AuditEventKind",
+        "Web3AuditModelBuilderExtensions",
+        "Web3AuditRecord",
     ];
+
+    // The one place the EF types live. Every public type in this namespace is EF code; no other public type is.
+    private const string EfNamespace = "EccentricWare.Web3.Auditing.EntityFrameworkCore";
+
+    private static readonly string[] ExpectedEfPublicTypes =
+        ["EfAuditWriterOptions", "EfAuditWriter`1", "Web3AuditDbContextExtensions", "Web3AuditModelBuilderExtensions", "Web3AuditRecord"];
 
     [TestMethod]
     public void PublicTypes_AreExactlyTheDocumentedSet()
@@ -36,14 +47,80 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
-    public void TheAssembly_ReferencesOnlyTheBaseClassLibrary()
+    public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheTwoApprovedEfCorePackages()
     {
+        // EF Core is a hard runtime dependency (maintainer decision, second increment): exactly the two approved packages, and their
+        // assemblies are the only references beyond the base class library. The Sqlite provider is not among them.
         string[] references = typeof(Web3AuditEvent).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
+        string[] approved = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational"];
 
         Assert.IsNotEmpty(references);
         foreach (string name in references)
         {
-            Assert.IsTrue(name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard" or "mscorlib", $"unexpected reference {name}");
+            Assert.IsTrue(name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard" or "mscorlib" || approved.Contains(name), $"unexpected reference {name}");
+        }
+
+        CollectionAssert.IsSubsetOf(approved, references);
+    }
+
+    [TestMethod]
+    public void TheEfTypes_AreExactlyTheFivePublicOnesInTheEfNamespace_AndNoOtherNamespaceHoldsEfCode()
+    {
+        string[] efPublic = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace == EfNamespace).Select(t => t.Name).Order(StringComparer.Ordinal).ToArray();
+        string[] others = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace != EfNamespace).Select(t => t.Namespace ?? string.Empty).Distinct().ToArray();
+
+        CollectionAssert.AreEqual(ExpectedEfPublicTypes, efPublic);
+        CollectionAssert.AreEqual(new[] { "EccentricWare.Web3.Auditing" }, others);
+    }
+
+    [TestMethod]
+    public void EfAuditWriter_IsASealedAuditWriter_WithOnePublicConstructor_AndNoDisposal()
+    {
+        Type writer = typeof(EntityFrameworkCore.EfAuditWriter<>);
+
+        Assert.IsTrue(writer.IsSealed);
+        Assert.IsTrue(typeof(IAuditWriter).IsAssignableFrom(typeof(EntityFrameworkCore.EfAuditWriter<AuditTestContext>)));
+        Assert.IsFalse(typeof(IDisposable).IsAssignableFrom(writer), "the writer owns no unmanaged resource and no thread");
+        ConstructorInfo only = Assert.ContainsSingle(writer.GetConstructors());
+        CollectionAssert.AreEqual(new[] { "contextFactory", "options" }, only.GetParameters().Select(p => p.Name).ToArray());
+        string[] publicMethods = [.. writer.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal)];
+        CollectionAssert.AreEqual(
+            new[] { "WriteAsync", "get_Durability", "get_WriterId" },
+            publicMethods,
+            "no public member beyond the interface and the two descriptive properties: no statistics type in this increment");
+    }
+
+    [TestMethod]
+    public void EfAuditWriterOptions_AreInitOnly_AndSealed()
+    {
+        Type options = typeof(EntityFrameworkCore.EfAuditWriterOptions);
+        PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+        Assert.IsTrue(options.IsSealed);
+        Assert.HasCount(7, properties);
+        foreach (PropertyInfo property in properties)
+        {
+            Assert.IsTrue(property.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)), $"{property.Name} must be init-only");
+        }
+    }
+
+    [TestMethod]
+    public void Web3AuditRecord_IsASealedEntity_WithInitOnlyProperties_AndTheExtensionClassesAreStatic()
+    {
+        Type record = typeof(EntityFrameworkCore.Web3AuditRecord);
+
+        Assert.IsTrue(record.IsSealed);
+        Assert.HasCount(15, record.GetProperties(BindingFlags.Public | BindingFlags.Instance));
+        foreach (PropertyInfo property in record.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            Assert.IsTrue(property.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)), $"{property.Name} must be init-only");
+        }
+
+        foreach (Type extensions in new[] { typeof(EntityFrameworkCore.Web3AuditModelBuilderExtensions), typeof(EntityFrameworkCore.Web3AuditDbContextExtensions) })
+        {
+            Assert.IsTrue(extensions.IsAbstract && extensions.IsSealed, extensions.Name + " is static");
+            MethodInfo method = Assert.ContainsSingle(extensions.GetMethods(BindingFlags.Public | BindingFlags.Static));
+            Assert.IsTrue(method.IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), inherit: false), method.Name);
         }
     }
 

@@ -161,7 +161,7 @@ public sealed partial class DocumentationTests
     {
         TestEnv.RequireNonAsciiIdentifiers();
         int rowsChecked = 0;
-        foreach (string relative in new[] { "docs/event-reference.md", "docs/memory-writer.md", "docs/jsonl-writer.md", "src/EccentricWare.Web3.Auditing/README.md" })
+        foreach (string relative in new[] { "docs/event-reference.md", "docs/memory-writer.md", "docs/jsonl-writer.md", "docs/ef-writer.md", "src/EccentricWare.Web3.Auditing/README.md" })
         {
             string[] lines = File.ReadAllLines(Path.Combine(Root, relative));
             int header = Array.FindIndex(lines, l => l.TrimStart().StartsWith("| Limit | Value | Constant |", StringComparison.Ordinal));
@@ -453,6 +453,7 @@ public sealed partial class DocumentationTests
             "docs/encoded-size-model.md",
             "docs/memory-writer.md",
             "docs/jsonl-writer.md",
+            "docs/ef-writer.md",
             "docs/implementing-a-writer.md",
             "docs/privacy-and-data-handling.md",
             "docs/errors-and-outcomes.md",
@@ -501,6 +502,7 @@ public sealed partial class DocumentationTests
     {
         string[] parts = qualified.Split('.');
         Type type = typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing." + parts[0])
+            ?? typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing.EntityFrameworkCore." + parts[0])
             ?? throw new InvalidOperationException($"unknown type {parts[0]}");
         FieldInfo field = type.GetField(parts[1], BindingFlags.Public | BindingFlags.Static)
             ?? throw new InvalidOperationException($"unknown constant {qualified}");

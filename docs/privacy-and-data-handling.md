@@ -49,6 +49,15 @@ The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, w
 - **Duplicates.** The same event can appear twice in the files. A reader collapses them by scope and event ID.
 - **Do not put personal data in identifiers**, for the same reason as above: the files keep them until they expire.
 
+## The EF Core table
+
+The [EF Core writer](ef-writer.md) and `StageWeb3Audit` store the same allowlisted data in the table `web3_audit_events`, one row per event: the identity columns, the kind, disposition and outcome names, the time in epoch milliseconds, the withheld flag, the fingerprint, the schema version and one `record` column that holds the canonical record, which repeats the references and codes. Nothing is added: no host name, no process information, no exception text. A row therefore holds whatever the host put into its event, and the host is responsible for it.
+
+- **Access, encryption and retention belong to the database and the host.** This package grants nothing, encrypts nothing, deletes nothing and signs nothing. Anyone who can update the table can change evidence. Restrict who can read, update and delete the table; consider an append-only role for the writer.
+- **Reads are the host's.** There is no read API. Scope every read through trusted host authorisation and use bounded projections (the `record` column can be up to a few kilobytes).
+- **The record column repeats the other columns**, so a redaction or deletion has to cover both.
+- **Do not put personal data in identifiers**, for the same reason as above: the rows keep them until the host deletes them.
+
 ## Retention and your responsibilities
 
 - Events in the memory writer live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.
@@ -56,4 +65,4 @@ The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, w
 - Restrict who can read a writer's snapshot: `GetRetainedEvents()` returns everything it holds.
 - Keep references opaque. A reference such as `req:0001` should resolve in a system that has its own access control and retention rules.
 - **Do not put personal data in identifiers.** Letters of many scripts are accepted, so a person's name fits.
-- The JSONL writer applies a storage quota, expiry and Unix file modes ([above](#the-jsonl-file)). A database writer must apply its own. Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).
+- The JSONL writer applies a storage quota, expiry and Unix file modes ([above](#the-jsonl-file)). The EF Core writer applies none: retention, access and deletion rights belong to the database and the host ([above](#the-ef-core-table)). Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).

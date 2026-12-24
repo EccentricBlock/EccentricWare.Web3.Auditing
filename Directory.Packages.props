@@ -4,14 +4,23 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <!-- The shipping project has no runtime package dependency. MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. -->
+  <!--
+    The shipping project has exactly two runtime package dependencies, both approved by the maintainer: Microsoft.EntityFrameworkCore and
+    Microsoft.EntityFrameworkCore.Relational, as minimum versions with no upper bound (the RPC package pins EF Core 10.0.15 too).
+    MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. The Sqlite provider is a test-only pin.
+  -->
   <ItemGroup>
+    <!-- Runtime (shipping project). -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
+
     <!-- Build-time only (private asset). 5.6.0 was approved by the maintainer; the RPC package pins 5.0.0. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
 
     <!-- Tests and benchmarks only. -->
     <PackageVersion Include="MSTest" Version="4.0.1" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
   </ItemGroup>
 
 </Project>

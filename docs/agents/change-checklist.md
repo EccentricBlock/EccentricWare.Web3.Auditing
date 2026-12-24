@@ -69,6 +69,15 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 - [ ] Update [concepts](../concepts.md) (the single source for receipt trust), [memory-writer](../memory-writer.md) (the single source for the retry rule), [durable-evidence](../durable-evidence.md), [implementing-a-writer](../implementing-a-writer.md) and [troubleshooting](../troubleshooting.md).
 - [ ] The no-key flow tests are the reference for how a host uses the contract. Keep them passing and truthful.
 
+## If you change the EF Core writer
+
+- [ ] The seven `ef-*` invariants and `runtime-dependencies-are-the-two-approved-ef-packages` in [architecture and invariants](architecture-and-invariants.md), and the tests that hold each. A change to when COMMITTED is returned, to the resolution rule or to the order of the checks is a contract change.
+- [ ] [The EF page](../ef-writer.md): its schema table, limits table, settings table and receipt table are checked against the code (`TheEfSchemaTable_...`, `TheLimitsTables_...`, `TheEfSettingsTable_...`, `TheEfReceiptTable_...`); prose is not. A column, a length, the key or the index is a change to every host's migration: say so in [compatibility](../compatibility-and-versioning.md) and bump the schema version only if the canonical record changes. Update [errors and outcomes](../errors-and-outcomes.md), [troubleshooting](../troubleshooting.md), [privacy](../privacy-and-data-handling.md), [concepts](../concepts.md), [durable evidence](../durable-evidence.md) and the package README where they restate it.
+- [ ] Failures are injected with an EF Core interceptor (`CommandScript`, `PragmaInterceptor`, `TestContextFactory.FailCreate` in `TestSupport/EfTestKit.cs`), never with a seam in the writer. Tests use real SQLite files through `SqliteFile`, which clears the connection pool and deletes the directory, `-wal` and `-shm` files included, even when the test fails. Anything that makes a call wait for a SQLite lock runs it on another thread: the provider executes async calls synchronously.
+- [ ] No EF Core type outside the EF namespace (`NoTypeOutsideTheEfNamespace_...`), no provider package in the shipping project, no `Task.Run`, `EnsureCreated` or `Migrate`, and the trim and AOT annotations unchanged unless the decision changes (`EfBoundaryTests`). After a change to EF code, re-run the manual Native AOT publish in [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot): the Roslyn analyzers do not see what ILC sees.
+- [ ] Only SQLite is tested. Do not claim another provider without running it (roadmap R-15).
+- [ ] No performance claim without a measurement: none has been made for this writer.
+
 ## Constants
 
 Keep `Max*`, the writer defaults and `MinimumEventBytes` as `public const` until 1.0, then move them to `static readonly` if they are expected to change. Changing a `const` value is a recompile-required change for consumers: say so in the change.
@@ -83,7 +92,7 @@ Keep `Max*`, the writer defaults and `MinimumEventBytes` as `public const` until
 
 - [ ] `dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental` has no warnings.
 - [ ] `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` passes, including `DocumentationTests` and `BuildInputTests`.
-- [ ] `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive`: no new runtime dependency.
+- [ ] `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive`: no new runtime dependency. The shipping project's direct packages are the two approved EF Core packages, the private analyser and the implicit ILLink task; the Sqlite provider appears only under the test project.
 - [ ] Nothing under `deps/`, `docs/specs/` or `scratchpad/` is a build input or is staged.
 - [ ] If the cost of an append may have changed, rerun the measurements.
 
@@ -100,7 +109,7 @@ An agent prepares nothing here without the maintainer's instruction. The steps, 
 - [ ] After the first publish, set `EnablePackageValidation` and `PackageValidationBaselineVersion` to 0.1.0 for the next release.
 - [ ] Recommended before the first publish: add a `CHANGELOG` and `SECURITY.md` (roadmap R-8, R-9).
 - [ ] The maintainer's call for 0.1.0, planned for the release after it: a CI workflow without release or tag triggers (R-10), then the consumer-smoke and AOT smoke projects (R-11). Add release automation only if the maintainer asks for it.
-- [ ] Run the build, the tests, a pack to a scratch directory (nuspec version, licence expression, copyright, empty dependency group, `LICENSE` identical) and delete the output.
+- [ ] Run the build, the tests, a pack to a scratch directory (nuspec version, licence expression, copyright, a dependency group of exactly `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` as minimum versions, `LICENSE` identical) and delete the output.
 - [ ] Update the [decision log](decision-log.md) and the [roadmap](roadmap.md).
 
 ## Definition of done

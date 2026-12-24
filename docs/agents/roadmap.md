@@ -12,7 +12,7 @@ The single place for planned work on this package. An item that is not here, or 
 | ID | Item | Trigger | Owner | Target | Status |
 | --- | --- | --- | --- | --- | --- |
 | R-1 | `IAuditWriter` capability members (writer identity and durability level) | The first durable (EF Core) writer is built | Maintainer decided; implementer builds | In the change that adds the first durable writer, or the release before it | Done on the feature branch `feature/auditing-writers-jsonl-ef` (unmerged, unreleased); durable-writer numbers await confirmation |
-| R-2 | EF Core durable writer (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A route needs required pre-action evidence | Maintainer | Next release after 0.1.0 | Not started |
+| R-2 | EF Core durable writer (`EccentricWare.Web3.Auditing.EntityFrameworkCore`, in this package) | A route needs required pre-action evidence | Maintainer decided (one package, EF Core a hard dependency); implementer builds | The second increment | Done on the feature branch `feature/auditing-writers-jsonl-ef` (unmerged, unreleased), against SQLite only (the maintainer's amendment); implementation choices await confirmation; PostgreSQL unverified ([R-15](#other-items)); cost not measured |
 | R-3 | JSONL file writer matching the canonical record and fingerprint | A host needs file evidence for best-effort or local routes | Maintainer decided (the default writer); implementer builds | The second increment, before the EF writer | Done on the feature branch `feature/auditing-writers-jsonl-ef` (unmerged, unreleased); implementation choices await confirmation; cost not measured, Windows not tested |
 | R-4 | `ILogger` adapter | A host wants audit events mirrored to diagnostics | Maintainer | When needed | Not started |
 | R-5 | Integrity checkpoints and signing | Tamper evidence is required | Maintainer | When needed | Not started |
@@ -25,6 +25,12 @@ The single place for planned work on this package. An item that is not here, or 
 | R-12 | Per-file licence notices (optional) | The maintainer wants them | Maintainer | Optional | Not started |
 | R-13 | Release checklist run | The maintainer decides to publish | Maintainer | At every release, starting with 0.1.0 | Checklist written |
 | R-14 | Measurement beyond the first increment | A host exists, or a requirement is measured | Maintainer | When triggered | Not started |
+| R-15 | PostgreSQL verification, including sustained concurrency | A host wants the EF writer on PostgreSQL, or sustained concurrent gateway use | Maintainer | When triggered | Not started |
+| R-16 | Split the EF code into its own package | A consumer objects to receiving EF Core for the memory or JSONL writer | Maintainer | When triggered | Not started (kept cheap by a test) |
+| R-17 | Scoped time index for the EF table | Browsing or purging by time is needed | Maintainer | When triggered | Not started |
+| R-18 | EF writer statistics | A host needs counters or a health signal from the EF writer | Maintainer | When triggered | Not started |
+| R-19 | Native AOT with a compiled model for the EF writer | A host wants the EF writer in a Native AOT application | Maintainer | When triggered | Not started |
+| R-20 | Retry inside the audit operation, and context pooling | A measured need, or a provider with transient failures | Maintainer | When triggered | Not started |
 
 ## R-1: IAuditWriter capability members (writer identity and durability level)
 
@@ -107,11 +113,47 @@ public interface IAuditWriter
 
 **Risks.** Retention deletes evidence that has not been copied, and a quota sized too small deletes evidence before its age (watch `QuotaDeletedFiles`). A degraded writer keeps writing, so a host must act on `IsDegraded`. A write blocks its caller while an earlier one finishes, bounded by `MaxWaitingWrites`.
 
+## R-2: EF Core writer
+
+**Status.** Done on the feature branch (unmerged, unreleased), **against SQLite only**: the maintainer amended the original "against SQLite and PostgreSQL" to SQLite for now, with PostgreSQL verification as [R-15](#other-items). `EfAuditWriter<TContext>`, `EfAuditWriterOptions`, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit` are implemented with tests, and [the EF page](../ef-writer.md) documents them. The implementation choices behind it (the order of the checks, the options and defaults, the column lengths and names, the three extra rules, the trim and AOT annotations) are "awaiting confirmation" ([decision log](decision-log.md#decided-during-implementation-second-increment-unit-c)). **Trigger.** A route needs required pre-action evidence; the maintainer put the code in this package, with EF Core as a hard runtime dependency, instead of a companion package. **Version.** Additive public API (61 lines in `PublicAPI.Unshipped.txt` for this unit) plus two new runtime dependencies, so a minor increment under the [compatibility policy](../compatibility-and-versioning.md#policy). The maintainer chooses the number.
+
+**As built.** A table `web3_audit_events` (key `scope`, `event_id`; one index on `scope`, `operation_id`, `item_ordinal`; portable scalar columns; the canonical record in a `record` column), `modelBuilder.AddWeb3Auditing()`, `db.StageWeb3Audit(entry)` (tracks a row, never a receipt), and an independent writer over an `IDbContextFactory<TContext>`. `Durable` as a capability. COMMITTED only when durability is verified (SQLite: `synchronous` FULL or EXTRA on the writer's own connection and a file database; another provider: only with `AssertDurableCommit`), otherwise ACCEPTED. One portable resolution read after any failed save. Bounded concurrency and waiting with `Saturated`. An ambient transaction or a transactional context is rejected loudly. No `EnsureCreated`, `Migrate`, `DbContext` or `Task.Run`.
+
+**Acceptance criteria.**
+
+- [x] The model: table, composite key, index, columns, types and lengths, no provider-specific type, no time index (`EfModelTests`).
+- [x] Staging tracks one row, saves nothing, yields no receipt, is rolled back with the caller's transaction and has no per-event limit (`EfModelTests`).
+- [x] The independent writer: a clean context from the factory, own connection, outside any business transaction; an ambient `System.Transactions` transaction and a context with a transaction are rejected; no `EnsureCreated`, `Migrate` or `DbContext` (`EfAuditWriterReceiptTests`, `EfBoundaryTests`).
+- [x] COMMITTED only when durability is established: SQLite `synchronous` FULL or EXTRA on the writer's connection and a file; another provider only with `AssertDurableCommit`; ACCEPTED otherwise (`EfAuditWriterReceiptTests`, `EfAuditWriterBatteryTests`).
+- [x] A primary-key violation, or any failed save, is resolved by one read of the stored record on a fresh context: identical gives `DuplicateRetry`, different gives FAILED / `Conflict`; records are compared, never fingerprints alone (`EfAuditWriterReceiptTests`, `EfAuditWriterResolutionTests`).
+- [x] An uncertain save is UNKNOWN after at most one bounded read, which can upgrade it to COMMITTED or FAILED / `Conflict` but never to FAILED because the row was absent (`EfAuditWriterResolutionTests`).
+- [x] Cancellation before dispatch is FAILED / `Cancelled`; after dispatch it is resolved, never reported as cancelled (`EfAuditWriterReceiptTests`, `EfAuditWriterResolutionTests`).
+- [x] Bounded concurrency and waiting; saturation is FAILED / `Saturated` without touching the database; one admitted writer for SQLite; no `Task.Run` (`EfAuditWriterConcurrencyTests`, `EfBoundaryTests`).
+- [x] A real SQLite file, several writers on one file, in the delete and WAL journal modes (`EfAuditWriterConcurrencyTests`).
+- [x] The reason matrix needed no further change (`Saturated` and `StorageUnavailable` were added in unit A).
+- [x] No type outside the EF namespace refers to an EF Core type (`EfBoundaryTests`).
+- [x] The trim and Native AOT decision, run by hand and pinned by tests ([compatibility](../compatibility-and-versioning.md#trimming-and-native-aot)).
+- [x] Build inputs: the two approved runtime pins and the test-only Sqlite pin, the nuspec dependency group pinned by a test (`BuildInputTests`).
+- [x] Docs, invariants (`ef-*`), public API lines and the decision log updated.
+- [ ] Against PostgreSQL: **not done**, by the maintainer's amendment: [R-15](#other-items).
+- [ ] Measured cost of a write (unit D of this increment; no figure is claimed anywhere).
+
+**Not done, not tested, or deferred.**
+
+- Only SQLite is tested. The "another provider" branch is tested against the real SQLite provider presented under another provider name, which proves the branch and nothing about any other database.
+- On SQLite a write blocks its calling thread while the database is busy (the provider runs async calls synchronously), for up to `CommandTimeout`, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt it.
+- A Native AOT host that uses the EF writer is unverified (it needs a compiled model: [R-19](#other-items)).
+- No statistics ([R-18](#other-items)), no time index ([R-17](#other-items)), no read API, no migrations, no `DbContext`, no retry or context pooling ([R-20](#other-items)).
+- The durability check is the provider's own settings: no check of the file system, the journal mode or the disk's write cache.
+- Windows was not tested.
+
+**Risks.** A host that sets SQLite `synchronous` to `NORMAL` or `OFF` gets ACCEPTED and cannot satisfy a durable route, which is intended. A host that asserts durability for another provider without checking it gets COMMITTED that the writer cannot back: the assertion is the host's. A case-insensitive database turns two distinct keys into a `Conflict` (fail closed). EF Core is a runtime dependency of every consumer, including one that only uses JSONL.
+
 ## Other items
 
 Each has a trigger and a one-line definition of done.
 
-- **R-2 EF Core durable writer.** Trigger: a route needs required pre-action evidence, the only route that initially qualifies. Done when: a companion package builds a writer that can return COMMITTED, is idempotent by (scope, event ID), rejects conflicting content, reads stored content back before COMMITTED on a retry, returns UNKNOWN on an ambiguous commit, and passes the [writer checklist](../implementing-a-writer.md#what-to-test) against SQLite and PostgreSQL. R-1 lands with or before it.
+- **R-2 EF Core durable writer.** Trigger: a route needs required pre-action evidence, the only route that initially qualifies. Done when: a writer that can return COMMITTED is idempotent by (scope, event ID), rejects conflicting content, reads stored content back before COMMITTED on a retry, returns UNKNOWN on an ambiguous commit, and passes the [writer checklist](../implementing-a-writer.md#what-to-test) against SQLite (and PostgreSQL: R-15). Done on the feature branch, in this package and against SQLite only: see [R-2: EF Core writer](#r-2-ef-core-writer).
 - **R-3 JSONL writer.** Trigger: file evidence is wanted. Done when: it writes one bounded canonical record per line (matching the [canonical record](../encoded-size-model.md) byte for byte, tested against the library), with one serialising owner per file, rotation under a quota and detection of an incomplete tail. Done on the feature branch: see [R-3: JSONL writer](#r-3-jsonl-writer).
 - **R-4 `ILogger` adapter.** Trigger: a host wants events mirrored to diagnostics. Done when: an adapter maps events to log entries with no payload beyond the event's allowlisted fields, and logging stays off the hot path.
 - **R-5 Integrity checkpoints.** Trigger: tamper evidence is required. Done when: signed checkpoints with independent retention and gap verification exist, and the claim in the docs is stated precisely.
@@ -124,3 +166,9 @@ Each has a trigger and a one-line definition of done.
 - **R-12 Per-file licence notices.** Optional, not required for the licence to apply.
 - **R-13 Release checklist.** Done when: every step in the [release checklist](change-checklist.md#release-checklist-the-maintainers-gate-agents-never-tag-publish-or-release) is complete. Agents do not run it.
 - **R-14 Measurement.** Trigger: a host exists, or a requirement is measured. Done when: latency percentiles, GC pauses and host-level figures are recorded in [performance](../performance.md). A lock-free or sharded writer is built only against a measured requirement.
+- **R-15 PostgreSQL verification, including sustained concurrency.** Trigger: a host wants the EF writer on PostgreSQL, or sustained concurrent gateway use (SQLite is a serial writer and blocks its calling thread while busy). Done when: the EF tests run against PostgreSQL (the model, `Committed` only with an asserted or verified durable commit, the resolution rule on a real primary-key violation, concurrent writers under sustained load, cancellation after dispatch), the durable-commit settings the writer should check or the host should assert are decided and documented, the provider-specific migration is shown, and the Npgsql provider is a test-only pin the maintainer approved. Until then no PostgreSQL support is claimed.
+- **R-16 Split the EF code into its own package.** Trigger: a consumer objects to receiving EF Core for the memory or JSONL writer. Done when: `EccentricWare.Web3.Auditing.EntityFrameworkCore` is a separate package that depends on this one, this package has no runtime package dependency again (`runtime-dependencies-are-the-two-approved-ef-packages` returns to its old meaning), the public namespace and types are unchanged, and a migration note says what moves. It stays cheap because no type outside the EF namespace refers to an EF Core type (`EfBoundaryTests`).
+- **R-17 Scoped time index for the EF table.** Trigger: browsing or purging by time is needed. Done when: a justified index (scope, then `observed_at_ms`) is added to the mapping with its migration note, the query plans are checked, and the schema table in [the EF page](../ef-writer.md#the-schema) is updated. Do not derive causal order from timestamps.
+- **R-18 EF writer statistics.** Trigger: a host needs counters (writes by outcome, resolution reads, saturated, durability not verified) or a health signal. Done when: an immutable snapshot type like the other writers', balancing counters and tests that every write ends in exactly one counted outcome. Not built in this increment: it was an open question and a public type.
+- **R-19 Native AOT with a compiled model for the EF writer.** Trigger: a host wants the EF writer in a Native AOT application. Done when: a compiled model that includes `Web3AuditRecord` is generated and a Native AOT publish of a consumer that uses the writer runs and stores a row, with the warnings that remain listed (they are EF Core's). The first run, with a stock model, failed with "Model building is not supported when publishing with NativeAOT. Use a compiled model.": see [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot).
+- **R-20 Retry inside the audit operation, and context pooling.** Trigger: a measured need, or a provider with transient failures. Done when: a bounded retry confined to the audit operation (EF Core's execution strategy, or the writer's own) is justified, its effect on the receipt rules is decided and tested, and context pooling is added only after measuring setup cost and testing tenant and connection-state reset. The writer retries nothing today.

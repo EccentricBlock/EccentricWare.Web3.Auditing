@@ -7,6 +7,7 @@
 - `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - `JsonlAuditWriter`, its options and its statistics: a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
+- `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when durability is established. Only SQLite is tested.
 - The canonical encoded-size model and the content fingerprint.
 
 ## Deferred
@@ -15,7 +16,12 @@ These are deliberately not in this package. They are later work in the verificat
 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
-| EF Core integration (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A separate companion package, so this package never depends on EF. | Initially the only writer that can qualify for required pre-action evidence, because it can return COMMITTED. |
+| EF Core writer statistics | The writer counts nothing for a host yet. | [Roadmap R-18](agents/roadmap.md#other-items). |
+| PostgreSQL (and any provider other than SQLite) | Not tested: no support is claimed. A provider other than SQLite returns ACCEPTED unless the host asserts durable commit. | [Roadmap R-15](agents/roadmap.md#other-items), including sustained concurrency. |
+| A scoped time index, browsing or purging by time | The table has the key and one reconstruction index only. | [Roadmap R-17](agents/roadmap.md#other-items). |
+| A read or query API over the table | The host reads its own table and scopes every read. | Not planned. |
+| Migrations and a `DbContext` | The host owns its schema. The package never calls `EnsureCreated` or `Migrate`. | The schema is documented for hosts to write provider migrations ([the schema](ef-writer.md#the-schema)). |
+| The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |
 | `ILogger` adapter | Diagnostics stay separate from the audit trail. | Logging filters and rate limits cannot account for every decision. |
 | Integrity checkpoints and signing | Need independent retention and gap verification. | The base design gives no tamper-evidence guarantee. |
 | The Security engine and its projection | A separate package, `EccentricWare.Web3.Security`. | It will call this package through an explicit, optional projection. |

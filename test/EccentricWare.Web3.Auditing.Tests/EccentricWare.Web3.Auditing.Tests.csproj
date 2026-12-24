@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <PackageReference Include="MSTest" />
+    <!-- Test only: the real SQLite files the EF writer tests use. The shipping project never references the provider. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 
   <ItemGroup>

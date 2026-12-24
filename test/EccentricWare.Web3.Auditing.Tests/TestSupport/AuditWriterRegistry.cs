@@ -48,7 +48,31 @@ internal static class AuditWriterRegistry
             typeof(JsonlAuditWriter),
             AuditWriterDurability.BestEffortPersistent,
             CreateJsonl),
+        new(
+            "ef",
+            typeof(EntityFrameworkCore.EfAuditWriter<>),
+            AuditWriterDurability.Durable,
+            CreateEf),
     ];
+
+    // A real SQLite file with the schema created by test code, deleted (with its pool entries) when the fixture is disposed. The
+    // writer is Durable, so the capability tests build it and the outcome battery skips it: Ef/EfAuditWriterBatteryTests runs the
+    // battery against it with durability verified and unverified.
+    private static WriterFixture CreateEf()
+    {
+        SqliteFile file = new();
+        try
+        {
+            file.CreateSchema();
+            EntityFrameworkCore.EfAuditWriter<AuditTestContext> writer = new(file.NewFactory(), new EntityFrameworkCore.EfAuditWriterOptions { MaxEventBytes = OutcomeBattery.RecommendedMaxEventBytes });
+            return new WriterFixture(writer, file.Dispose);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
 
     // Small files and a small quota, so the battery also reaches rotation and quota deletion. The temporary directory is deleted
     // when the fixture is disposed, and here if the writer cannot be created.

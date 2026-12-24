@@ -88,6 +88,31 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    public async Task EfSamples_WriteACommittedRowThroughTheFactory_AndStageInsideTheCallersSave()
+    {
+        using SqliteFile file = new();
+        DocSamples.HostDbContextFactory factory = new(file.ConnectionString);
+        using (DocSamples.HostDbContext setup = factory.CreateDbContext())
+        {
+            setup.Database.EnsureCreated();
+        }
+
+        Web3AuditEvent committed = TestEvents.Numbered(1);
+        Web3AuditEvent staged = TestEvents.Numbered(2);
+
+        bool mayDispatch = await DocSamples.RecordDurablyThenMayDispatchAsync(factory, committed);
+        using (DocSamples.HostDbContext db = factory.CreateDbContext())
+        {
+            await DocSamples.SaveBusinessChangesWithTheAuditRowAsync(db, staged);
+        }
+
+        Assert.IsTrue(mayDispatch, "a SQLite file with the default synchronous setting is verified durable");
+        Assert.AreEqual(2, file.RowCount());
+        Assert.HasCount(1, file.Records(committed.Scope, committed.EventId));
+        Assert.HasCount(1, file.Records(staged.Scope, staged.EventId));
+    }
+
+    [TestMethod]
     public async Task JsonlReadSample_SkipsAnIncompleteLastLine_AndCollapsesDuplicatesByKey()
     {
         using TempDirectory dir = new();

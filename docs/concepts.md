@@ -24,10 +24,10 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
-| COMMITTED | The exact event is durably committed by an authoritative writer. | A durable writer only. `MemoryAuditWriter` and `JsonlAuditWriter` never return it. |
-| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `MemoryAuditWriter`, on retention and on an identical retry. `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. |
-| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. `JsonlAuditWriter` also on a full admission limit and on a file that could not be opened. |
-| UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and a durable writer. `MemoryAuditWriter` never returns it. |
+| COMMITTED | The exact event is durably committed by an authoritative writer. | A durable writer only: `EfAuditWriter<TContext>`, and only when it has verified durability. `MemoryAuditWriter` and `JsonlAuditWriter` never return it. |
+| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `MemoryAuditWriter`, on retention and on an identical retry. `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. `EfAuditWriter<TContext>`, when the row is stored but durability could not be verified. |
+| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. `JsonlAuditWriter` and `EfAuditWriter<TContext>` also on a full admission limit and on storage that could not be used before anything was sent. |
+| UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and `EfAuditWriter<TContext>`, when a save failed and one read could not find the row. `MemoryAuditWriter` never returns it. |
 
 The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable`, `None`) says why. FAILED means this append stored nothing and UNKNOWN means it may have. [Errors and outcomes](errors-and-outcomes.md) says which pairs are valid and what to do with each.
 
@@ -59,16 +59,20 @@ It can claim that it retained the event now, or that it recognised an identical 
 
 It can claim that it wrote the line and flushed it to the operating system (ACCEPTED), that it stored nothing (FAILED, including `Saturated` and `StorageUnavailable`), or that it cannot tell (UNKNOWN, after a failure during or after the write). It cannot claim durability: it does not call `fsync`, it does not check the disk and a deduplication window of recent keys is its only memory, so it reports `BestEffortPersistent` and never returns COMMITTED. Its evidence survives the process exiting, and an operating-system crash or power loss can still lose it. It suits routes that accept best-effort evidence and it never satisfies a route that requires durable evidence. Details: [JSONL writer](jsonl-writer.md).
 
+## What the EF Core writer can and cannot claim
+
+It can claim COMMITTED when a save succeeded **and** it has established that the save is durable: for SQLite, `PRAGMA synchronous` is FULL or EXTRA on the connection it saved with and the main database is a file; for any other provider, only when the host asserts it (`AssertDurableCommit`). It claims ACCEPTED when the row is stored but durability is not established, FAILED when this append stored nothing, and UNKNOWN when a save failed and one read of the stored row could not settle it. It reports `Durable` as a capability, not as a promise about one write, so a host still gates every action on `IsCommittedFor`. It cannot claim durability it did not verify: an in-memory SQLite database, `synchronous` of `OFF` or `NORMAL` and any unasserted provider give ACCEPTED. Only SQLite is tested. Details: [EF Core writer](ef-writer.md).
+
 ## Routes and what to expect
 
 | Route | Writer | If the write does not succeed |
 | --- | --- | --- |
 | Local inspection | None, or memory | No effect on the request. |
 | Explicit best effort | JSONL (evidence kept in files) or memory | Continue within the route's policy. Expose the losses and degraded health. Do not retry in a loop on the request thread. |
-| Required pre-action | A writer that reports `Durable` and can return COMMITTED | Withhold the action and alert independently. A memory writer is not enough. |
+| Required pre-action | A writer that reports `Durable` and returns COMMITTED (the EF Core writer, on a verified-durable database) | Withhold the action and alert independently. A memory writer is not enough. |
 | Denied or incomplete | Any | Keep the action withheld even if audit fails. Surface the evidence gap through a separate health signal. |
 
-No writer in this package reports `Durable` yet. The file writer (JSONL, `BestEffortPersistent`) is in the package and the durable writer (EF Core) is later work: see the [JSONL writer](jsonl-writer.md), [Deferred features](deferred-and-compatibility.md) and [Implementing a writer](implementing-a-writer.md).
+The EF Core writer is the one writer in this package that reports `Durable` and can return COMMITTED, and only for a write whose durability it established ([EF Core writer](ef-writer.md#receipts)). The file writer (JSONL, `BestEffortPersistent`) is for best-effort routes: see the [JSONL writer](jsonl-writer.md), [Requiring durable evidence](durable-evidence.md) and [Implementing a writer](implementing-a-writer.md).
 
 ## Scope, attempts and retries
 

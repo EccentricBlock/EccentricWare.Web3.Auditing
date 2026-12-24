@@ -1,6 +1,6 @@
 # Requiring durable evidence
 
-Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The memory writer cannot satisfy such a route, and the package is built so that it never appears to. Today no writer in this package can: none reports the `Durable` level, and the file writer reports `BestEffortPersistent` (see [what is available today](#what-is-available-today)). Terms are in the [glossary](glossary-and-context.md).
+Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The memory writer cannot satisfy such a route, and the package is built so that it never appears to. The EF Core writer is the one writer in this package that can, and only for a write whose durability it has established. The file writer reports `BestEffortPersistent` and cannot (see [what is available today](#what-is-available-today)). Terms are in the [glossary](glossary-and-context.md).
 
 ## The rule
 
@@ -35,7 +35,7 @@ Where `authoritativeWriterId` comes from: it is the identity you configured for 
 | `Unspecified` | 0 | The writer does not say. Every older one-method writer reports this. | Not by this rule: it is not `Durable`. |
 | `Volatile` | 1 | In-process memory only, lost when the process exits (`MemoryAuditWriter`). | No |
 | `BestEffortPersistent` | 2 | Survives the process exiting when the operating system flushes, but the writer does not establish durable commit. For file evidence on routes that accept best effort (`JsonlAuditWriter`). | No |
-| `Durable` | 3 | May return COMMITTED, and does so only for an append whose durability it has established; otherwise it answers ACCEPTED. | Yes, when it has established durability |
+| `Durable` | 3 | May return COMMITTED, and does so only for an append whose durability it has established; otherwise it answers ACCEPTED (`EfAuditWriter<TContext>`). | Yes, when it has established durability |
 
 The invariant `only-durable-writers-commit` ([architecture and invariants](agents/architecture-and-invariants.md#only-durable-writers-commit)) is the rule behind the last column: a writer that does not report `Durable` never returns COMMITTED. A writer that returns COMMITTED while reporting a lower level breaks it.
 
@@ -71,8 +71,13 @@ public static void RequireDurableWriter(IAuditWriter writer, string configuredWr
 ### What is available today
 
 - `MemoryAuditWriter` reports `Volatile`. It never returns COMMITTED, so a route that requires durable evidence and holds only a memory writer **withholds** the action. The check above makes that visible when the host starts.
-- **No writer in this package reports `Durable` yet.** The EF Core writer is the first planned (roadmap [R-2](agents/roadmap.md#other-items)), so until it exists nothing in this package can satisfy such a route. A writer from another package can, if it reports `Durable` and returns COMMITTED only when it has established durability.
-- `JsonlAuditWriter` reports `BestEffortPersistent`: file evidence for routes that accept best effort ([JSONL writer](jsonl-writer.md)). It returns ACCEPTED once a line is written and flushed to the operating system, never COMMITTED, because it does not call `fsync` or verify anything about the disk. It is persistent evidence, not durable evidence, and **it is never a durable route**: a receipt from it never passes `IsCommittedFor`, and a host that configures it for a route that requires durable evidence is rejected by the check above.
+- **`EfAuditWriter<TContext>` reports `Durable`** ([EF Core writer](ef-writer.md)). `Durable` is a capability: the writer cannot know its provider without creating a context, so it reports the level it can reach and decides each write. **It returns COMMITTED only when durability is established**:
+  - **SQLite:** a save succeeded, `PRAGMA synchronous` is 2 (`FULL`) or 3 (`EXTRA`) on the connection the save used, and the main database is a file. An in-memory database, `synchronous` of `OFF` or `NORMAL` give ACCEPTED, and no option overrides that.
+  - **Any other provider:** only when the host sets `EfAuditWriterOptions.AssertDurableCommit`, which says the host has verified the provider's durable commit settings. The writer cannot check them. Otherwise it returns ACCEPTED.
+  - An identical retry after a failed save is COMMITTED / `DuplicateRetry` only after one read found a stored record equal to the event, and only when durability is established as above.
+  - Only SQLite is tested. PostgreSQL is not claimed ([roadmap R-15](agents/roadmap.md#other-items)).
+  A host therefore configures an `EfAuditWriter<TContext>` for a durable route, checks `Durability` and `WriterId` at start-up with the configuration check above, **and still checks every receipt with `IsCommittedFor`**: an ACCEPTED receipt from this writer is not durable evidence, and an action that needs it is withheld. A writer from another package can also satisfy a route if it reports `Durable` and returns COMMITTED only when it has established durability.
+- `JsonlAuditWriter` reports `BestEffortPersistent`: file evidence for routes that accept best effort ([JSONL writer](jsonl-writer.md)). It returns ACCEPTED once a line is written and flushed to the operating system, never COMMITTED, because it does not call `fsync` or verify anything about the disk. It is persistent evidence, not durable evidence, and **it is never a durable route**: a receipt from it never passes `IsCommittedFor`, and a host that configures it for a route that requires durable evidence is rejected by the check above. The memory and JSONL writers **cannot** return COMMITTED; the EF Core writer can, under the conditions above.
 
 ## Testing a gate: obtaining a COMMITTED receipt
 
@@ -107,6 +112,6 @@ When the decision is `Allow` but the host then withholds because the receipt doe
 
 - It does not know your routes or decide which require durable evidence.
 - It does not bound the number of callers waiting for a durable writer. Admit work before you build events and before you wait: a semaphore with unlimited waiters still retains requests.
-- It does not yet provide a durable writer: the EF Core writer is later work, and the JSONL writer is not one ([what is available today](#what-is-available-today)).
+- It does not make the EF Core writer durable by itself: that depends on the database settings (SQLite `synchronous`, or the host's assertion for another provider) and on a file system that keeps its promises. The JSONL writer is not durable ([what is available today](#what-is-available-today)).
 - It does not make a decision single-use. Atomic single-use ownership of an attempt belongs to the enforcing host.
 - It does not prove tamper evidence.

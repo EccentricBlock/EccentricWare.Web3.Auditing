@@ -9,7 +9,7 @@ The user documentation is self-contained. The design documents behind this packa
 - **Security** (`EccentricWare.Web3.Security`): a separate package that evaluates a bounded request against trusted facts and policy. It will project its results into audit events. This package does not depend on it.
 - **RPC** (`EccentricWare.Web3.RPC`): a separate JSON-RPC 2.0 request codec package with an event sink. The host adapts its sink. This package does not depend on it.
 - **DataTypes** (`EccentricWare.Web3.DataTypes`): a separate package of EVM data types. This package does not depend on it.
-- **Package family:** this package is the shared contract. The JSONL writer is in it. An EF Core writer, a logging adapter and the Security projection are later work ([Deferred features](deferred-and-compatibility.md)).
+- **Package family:** this package is the shared contract. The JSONL writer and the EF Core writer are in it. A logging adapter and the Security projection are later work ([Deferred features](deferred-and-compatibility.md)).
 
 ## Terms
 
@@ -36,4 +36,8 @@ The user documentation is self-contained. The design documents behind this packa
 - **Rotation, quota, expiry:** the JSONL writer starting a new file when the current one is full, then deleting old files by age and then oldest first to stay within the storage quota. Done at a rotation, never by a timer, and counted.
 - **Incomplete tail:** a file whose last line has no newline, left by a write that failed part way. The writer never repairs it and a reader skips it.
 - **Degraded:** the JSONL writer's sticky flag that it found or caused damage to its files. See [JSONL writer](jsonl-writer.md#degraded).
+- **EF Core writer (`EfAuditWriter<TContext>`):** the writer that stores each event as one row of `web3_audit_events` through a host-supplied `IDbContextFactory<TContext>`. It reports `Durable` and returns COMMITTED only when it has established durability. See [EF Core writer](ef-writer.md).
+- **Staging (`StageWeb3Audit`):** tracking an audit row on the host's own context so that the host's `SaveChanges` stores it. It has no receipt and is not independent evidence.
+- **Resolution read:** the one read of the stored record, on a fresh context with its own timeout, that the EF Core writer makes after a save fails, to turn an uncertain save into a duplicate retry, a conflict or UNKNOWN.
+- **Durability verification:** the EF Core writer's check that a successful save is durable: for SQLite, `PRAGMA synchronous` FULL or EXTRA on its own connection and a file database; for another provider, the host's `AssertDurableCommit`.
 - **BestEffortPersistent:** the durability level of a writer whose evidence survives the process but is not established as durably committed: the JSONL writer.

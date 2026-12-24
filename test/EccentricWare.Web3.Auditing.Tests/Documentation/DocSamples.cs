@@ -1,4 +1,6 @@
 using System.Text.Json;
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
@@ -205,6 +207,51 @@ internal static class DocSamples
         }
 
         return keys;
+    }
+    #endregion
+
+    #region sample:ef-context-and-factory
+    // The host owns its context, its model and its migrations. The package defines no context.
+    public sealed class HostDbContext(DbContextOptions<HostDbContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.AddWeb3Auditing(); // maps web3_audit_events; it creates nothing
+        }
+    }
+
+    // The writer asks the factory for a clean context on its own connection for every write.
+    public sealed class HostDbContextFactory(string connectionString) : IDbContextFactory<HostDbContext>
+    {
+        public HostDbContext CreateDbContext() =>
+            new(new DbContextOptionsBuilder<HostDbContext>().UseSqlite(connectionString).Options);
+    }
+    #endregion
+
+    #region sample:ef-write-and-gate
+    public static async Task<bool> RecordDurablyThenMayDispatchAsync(IDbContextFactory<HostDbContext> factory, Web3AuditEvent decision)
+    {
+        // Create the writer once and share it. It is safe to call from many threads; it bounds how many writes wait.
+        EfAuditWriter<HostDbContext> writer = new(factory, new EfAuditWriterOptions { WriterId = "ef:main-store" });
+
+        AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+
+        // COMMITTED only when the writer established that a successful save is durable. On a SQLite file that means synchronous is
+        // FULL or EXTRA on the writer's own connection. Anything else is ACCEPTED, FAILED or UNKNOWN: withhold a gated action.
+        return receipt.IsCommittedFor("ef:main-store", decision);
+    }
+    #endregion
+
+    #region sample:ef-stage
+    public static async Task SaveBusinessChangesWithTheAuditRowAsync(HostDbContext db, Web3AuditEvent decision)
+    {
+        // ... the host's own changes on db ...
+
+        db.StageWeb3Audit(decision); // tracks one row. Nothing is saved, and there is no receipt.
+
+        // The audit row commits or rolls back with the business changes. This is not independent, durable evidence.
+        await db.SaveChangesAsync();
     }
     #endregion
 

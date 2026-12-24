@@ -44,11 +44,11 @@ You read them through an `IAuditWriter` reference and the writer does not implem
 
 ## Why does my host reject a writer for a durable route?
 
-The route accepts only a writer that reports `Durable`, with the identity you configured. `MemoryAuditWriter` reports `Volatile`, a file writer reports `BestEffortPersistent`, and an older writer reports `Unspecified`. None can satisfy the route. No writer in this package reports `Durable` yet, and the JSONL writer never will. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+The route accepts only a writer that reports `Durable`, with the identity you configured. `MemoryAuditWriter` reports `Volatile`, a file writer reports `BestEffortPersistent`, and an older writer reports `Unspecified`. None can satisfy the route. `EfAuditWriter<TContext>` reports `Durable`; the JSONL writer never will. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
 
 ## What do FAILED / `Saturated` and FAILED / `StorageUnavailable` mean?
 
-Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either; the JSONL writer does ([below](#jsonl-writer)). See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
+Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either; the JSONL writer and the EF Core writer do ([JSONL](#jsonl-writer), [EF Core](#ef-core-writer)). See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
 
 ## JSONL writer
 
@@ -93,6 +93,38 @@ One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose
 ### Where did my old files go?
 
 Retention deleted them at a rotation: files older than `MaxFileAge`, or the oldest closed files to stay within `MaxTotalBytes`. Both are counted (`ExpiredFiles`, `QuotaDeletedFiles`). Copy files out before they expire if you need to keep them. See [Rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry).
+
+## EF Core writer
+
+The [EF Core writer page](ef-writer.md) owns the behaviour. Short answers:
+
+### Why ACCEPTED and not COMMITTED from the EF Core writer?
+
+It could not establish durability for that write. On SQLite: `PRAGMA synchronous` is not FULL or EXTRA on the connection the write used (a connection string, a connection interceptor or the host set `NORMAL` or `OFF`), or the database is in memory. On another provider: `AssertDurableCommit` is not set. `AssertDurableCommit` has no effect on SQLite. See [When durability is established](ef-writer.md#when-durability-is-established).
+
+### Why does `WriteAsync` throw `InvalidOperationException`?
+
+It is a misconfiguration, and the writer stored nothing. Three causes: an ambient `TransactionScope` is active (write outside it or inside a `TransactionScopeOption.Suppress` scope), the factory returned a context that already has a transaction (return a clean context on its own connection), or the context's model does not call `modelBuilder.AddWeb3Auditing()`. See [Transactions](ef-writer.md#transactions).
+
+### Why FAILED / `StorageUnavailable` every time?
+
+Something fails before the save: the factory throws, the connection cannot be opened (a wrong path, a missing directory, a permission) or the durability check fails. The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
+
+### Why UNKNOWN from the EF Core writer?
+
+A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. Write the same event again. A SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause: find the long transaction, or raise `CommandTimeout`.
+
+### Why does `WriteAsync` block my thread on SQLite?
+
+The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout`, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (not tested: [roadmap R-15](agents/roadmap.md#other-items)).
+
+### Why FAILED / `Conflict` for two events that differ only by case?
+
+The database column compares case-insensitively, so the two keys collided and the stored record differs. The writer fails closed. Use a case-sensitive, ordinal collation for `scope` and `event_id` ([the schema](ef-writer.md#the-schema)).
+
+### Why does JSONL-only code pull in EF Core?
+
+One package, one assembly: the EF code is in the same package, so its two packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
 
 ## Why is `a == b` false for two equal events?
 
