@@ -7,7 +7,7 @@
   <!--
     The shipping project has exactly two runtime package dependencies, both approved by the maintainer: Microsoft.EntityFrameworkCore and
     Microsoft.EntityFrameworkCore.Relational, as minimum versions with no upper bound (the RPC package pins EF Core 10.0.15 too).
-    MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. The Sqlite provider is a test-only pin.
+    MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. The Sqlite provider is a test and benchmark pin.
   -->
   <ItemGroup>
     <!-- Runtime (shipping project). -->

@@ -438,6 +438,25 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void EveryRawDataFile_ThePerformancePageNames_ExistsInThePerformanceDataFolder()
+    {
+        // The figures on the performance page are copied by hand, but the raw files they come from must exist, so a renamed or deleted
+        // file cannot leave the page pointing at nothing. A name with a star is a pattern and must match at least one file.
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "performance.md"));
+        string data = Path.Combine(Root, "docs", "performance-data");
+        List<string> names = [.. Regex.Matches(page, @"`(?<name>[A-Za-z0-9_][A-Za-z0-9_\-*.]*\.(?:txt|csv|\*))`").Select(m => m.Groups["name"].Value).Distinct(StringComparer.Ordinal)];
+
+        foreach (string name in names)
+        {
+            Assert.IsNotEmpty(Directory.GetFiles(data, name), $"docs/performance.md names '{name}' but nothing in docs/performance-data matches it");
+        }
+
+        Assert.IsGreaterThanOrEqualTo(10, names.Count, "the page should name the raw files of every measurement");
+        Assert.Contains("writers-environment.txt", names);
+        Assert.Contains("jsonl-rotation-scenario-run1.txt", names);
+    }
+
+    [TestMethod]
     public void TheExpectedDocumentationSet_Exists()
     {
         string[] expected =

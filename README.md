@@ -88,7 +88,7 @@ public static async Task<AuditReceipt> RecordToAFileAsync(string directory, Web3
 }
 ```
 
-The receipt is ACCEPTED with reason `Retained`: the line is in the file, but the JSONL writer never says COMMITTED. [Getting started](docs/getting-started.md) builds a decision event and walks through the in-memory writer, and the [JSONL writer page](docs/jsonl-writer.md) covers options, file format, rotation and reading the files back. The EF Core writer has its own quick start on the [EF Core writer page](docs/ef-writer.md).
+The receipt is ACCEPTED with reason `Retained`: the line is in the file, but the JSONL writer never says COMMITTED. [Getting started](docs/getting-started.md) builds a decision event, writes it to a JSONL file and reads it back, and the [JSONL writer page](docs/jsonl-writer.md) covers options, file format, rotation and reading the files back. The EF Core writer has its own quick start on the [EF Core writer page](docs/ef-writer.md).
 
 ## Key concepts
 

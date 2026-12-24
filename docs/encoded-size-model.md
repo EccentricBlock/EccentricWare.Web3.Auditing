@@ -1,6 +1,6 @@
 # Encoded-size model and content fingerprint
 
-The memory writer enforces its byte limits on one number per event: the **canonical encoded size**. Each event also has a **content fingerprint** computed from the same bytes. This page defines both exactly, so the JSONL writer, a durable writer in another package or a reader of the files can reproduce them.
+The writers enforce their per-event byte limits on one number per event, and the memory writer its total byte limit too: the **canonical encoded size**. Each event also has a **content fingerprint** computed from the same bytes. This page defines both exactly, so the JSONL writer, a durable writer in another package or a reader of the files can reproduce them.
 
 ## Canonical record
 

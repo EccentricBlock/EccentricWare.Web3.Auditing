@@ -1,8 +1,10 @@
 # Performance
 
-These are measurements of this implementation on one machine. They are not a promise, a requirement or a comparison with anything else. Append cost is measured apart from event construction. The raw output is kept in [performance-data](performance-data/environment.txt) (`environment.txt`, `append-benchmarks-bdn.*`, `first-pass-benchmarks-bdn.*`, `retained-scenario.txt`, `contended-scenario.txt`).
+These are measurements of this implementation on one machine. They are not a promise, a requirement or a comparison with anything else. Append cost is measured apart from event construction. The raw output is kept in [performance-data](performance-data/environment.txt): `environment.txt`, `append-benchmarks-bdn.*`, `first-pass-benchmarks-bdn.*`, `retained-scenario.txt` and `contended-scenario.txt` for the memory writer (23 December 2026), and `writers-environment.txt`, `writers-bdn-run1.txt` to `writers-bdn-run4.txt` (with matching `jsonl-writer-bdn-run*.csv` and `ef-writer-bdn-run*.csv`) and `jsonl-rotation-scenario-run1.txt` and `jsonl-rotation-scenario-run2.txt` for the JSONL and EF Core writers (24 December 2026).
 
-## Environment
+The sections up to [the JSONL and EF Core writers](#the-jsonl-and-ef-core-writers) measure the **memory writer**, on 23 December 2026. That section covers the other two writers, on 24 December 2026, under its own environment.
+
+## Environment (memory writer, 23 December 2026)
 
 | Item | Value |
 | --- | --- |
@@ -93,6 +95,79 @@ The bounds held exactly and the counters balanced. Managed heap growth after for
 
 This shows the gap between the two measures, not a rule. These events share their scope, producer and reference literals, which are held once. Events whose strings are all distinct cost more. Do not derive a heap budget from the encoded limit ([encoded-size model](encoded-size-model.md#encoded-size-is-not-managed-memory)). Process working set read about 62 to 63 MiB and says nothing about the writer.
 
+## The JSONL and EF Core writers
+
+Measured on 24 December 2026, after the writers were built. Everything below states what the raw files show for this machine on those days. Nothing is compared with the memory writer's figures above (different day, different load, different work per call), and nothing is extrapolated to another disk, another database or Windows.
+
+### Environment and method
+
+| Item | Value |
+| --- | --- |
+| Hardware and software | The same virtual machine as above: Intel Core Ultra 9 185H as a VMware guest with 16 virtual CPUs, 51,104 MB of memory, Ubuntu 26.04.1 LTS, Linux 7.0.0-56-generic, SDK 10.0.116, runtime 10.0.16, RyuJIT x86-64-v3, Release build, concurrent workstation garbage collector. BenchmarkDotNet 0.15.8 with `MemoryDiagnoser`. |
+| Storage under the file benchmarks | A directory on an ext4 file system on an LVM volume of the virtual machine (`writers-environment.txt`). The system temporary directory is a RAM file system here, where `fsync` costs nothing, so it was **not** used. The benchmarks read the directory from `AUDITING_BENCH_DIRECTORY`. Whether the virtual disk's write cache honours `fsync` was not checked. |
+| SQLite | `Microsoft.EntityFrameworkCore.Sqlite` 10.0.15 with its bundled native library (SQLitePCLRaw 2.1.13). The SQLite library version was not recorded. A file database, connection pooling on (the default), `PRAGMA synchronous=FULL` set on every connection, and either SQLite's default rollback journal or `PRAGMA journal_mode=WAL`. |
+| Load | **Not quiet.** The machine is shared. One-minute load average was 3.25 before run 1. `vmstat` samples (all 16 virtual CPUs) show about 73 to 74 per cent idle during runs 1, 2 and 4, and **about 40 per cent idle with about 20 per cent I/O wait during run 3**, with heavy disk reads (the cause was not captured: no process was recorded, and no test or build of this work was running). No test or build of this work ran at the same time, apart from BenchmarkDotNet's own build step before each class. The full samples are in `writers-environment.txt`. |
+| What is outside the measured call | Event construction and the first size and fingerprint pass. Events are built, and their size and fingerprint computed, in setup (once for the JSONL pool of 1,024 events, and before every iteration for the EF writer, whose every stored event needs a new key). The 562-byte representative decision from above is the event. |
+| What is inside the measured call | Everything the writer does for one `WriteAsync` and waiting for its completed task: admission, the lock, the writer's own byte encoding of the record, and the I/O. For the EF writer also a context from the factory, the connection, the two PRAGMA reads that verify durability, the insert and its commit. One thread, no contention. |
+| Jobs | JSONL: one launch, 5 warm-up and 15 measured iterations, throughput strategy, BenchmarkDotNet chooses the invocation count. EF: one launch, 3 warm-up and 15 measured iterations of exactly 128 invocations each, throughput strategy. Both with BenchmarkDotNet's default outlier handling, which removes upper outliers before it computes the mean. |
+
+### JSONL writer: warmed append (class `JsonlWriterBenchmarks`)
+
+Default options (4 KiB events, 16 MiB files, 256 MiB quota, 30 days, 256 recent keys), one writer, a pool of 1,024 distinct events that cycles (larger than the 256-key window, so every call writes a new line and none is a duplicate retry; a tally line in the raw output confirms 0 duplicates). Every measured receipt was ACCEPTED / `Retained`. The default quota means a rotation, with deletions, about once per 30,000 appends (203 files created over 6.0 million appends in runs 1, 2 and 4; in run 3 BenchmarkDotNet chose a larger invocation count, so the tally there is 12.1 million appends and 405 files): that cost is **inside** the mean. `Error` is half of the 99.9 per cent confidence interval that BenchmarkDotNet prints.
+
+| Run | Machine | Mean | Error | Std dev | Mean of all 15 iterations | Fastest to slowest iteration | Allocated per operation |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | about 73 % idle | 2.030 µs | 0.176 µs | 0.147 µs | 2.1 µs | 1.8 to 2.8 µs | 153 B |
+| 2 | about 73 % idle | 1.992 µs | 0.149 µs | 0.139 µs | 2.0 µs | 1.8 to 2.3 µs | 153 B |
+| 3 | about 40 % idle, I/O wait | 1.829 µs | 0.127 µs | 0.119 µs | 1.8 µs | 1.7 to 2.0 µs | 153 B |
+| 4 | about 74 % idle | 2.064 µs | 0.401 µs | 0.355 µs | 2.1 µs | 1.7 to 3.3 µs | 153 B |
+
+- **About 1.8 to 2.1 µs per append in four runs**, and 153 bytes allocated per append (the memory writer's figure above, 152 B, is a receipt and a completed task; the JSONL figure was not broken down). Run 4 has the widest error (about 19 per cent of its mean). The four means span 1.83 to 2.06 µs, so quote a range, not a point.
+- The write is a system call to a file in the operating system's page cache. **No `fsync` happens**, so these figures say nothing about what making the line durable would cost. They are for `BestEffortPersistent` evidence only.
+- Only the 562-byte event was measured, so nothing is said about other event sizes.
+
+### JSONL writer: retained behaviour under rotation (scenario `jsonl-rotation`)
+
+A small file size and quota make the writer rotate and delete constantly: 64 KiB files, a 256 KiB quota, 30-day expiry unchanged, 200,000 appends of the same pool of 4,096 distinct events (a 563-byte line each, 112,600,000 bytes in all). The timed pass has nothing else in its loop, after a 100,000-append warm-up on another writer. A second pass, not timed, lists the directory after **every** write and compares the bytes on disk with the quota. Two runs, one after the other:
+
+| Measure | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Mean time per append, rotation and deletion included | 2,582.4 ns | 2,128.5 ns |
+| Allocated per append | 223.7 B | 223.9 B |
+| Garbage collections during the 200,000 appends | gen0 3, gen1 0, gen2 0 | gen0 3, gen1 0, gen2 0 |
+| Files created, rotations | 1,725 and 1,724 | 1,725 and 1,724 |
+| Quota deletions | 1,721 files, 112,395,068 bytes | 1,721 files, 112,395,068 bytes |
+| Age expiries, deletion failures, degraded | 0, 0, no | 0, 0, no |
+| On disk at the end | 4 files, 204,932 bytes (the writer's own figure agrees) | 4 files, 204,932 bytes (the writer's own figure agrees) |
+| Bytes appended against deleted plus on disk | 112,600,000 = 112,395,068 + 204,932 | 112,600,000 = 112,395,068 + 204,932 |
+| Largest total of audit files seen after any write (second pass) | 261,232 bytes, in at most 4 files | 261,232 bytes, in at most 4 files |
+| Writes after which the quota (262,144 bytes) was exceeded | 0 | 0 |
+
+- **Retained bytes stayed within the quota** after every one of 200,000 writes in each run, and the counters balanced exactly. The largest total seen, 261,232 bytes (four files of 65,308 bytes, 116 lines each), is 912 bytes under the quota, because the writer reserves room for the file it is filling.
+- **A rotation, with its deletion, happens about every 116 appends here.** The scenario's mean (2.1 to 2.6 µs per append) is 0.1 to 0.6 µs above the plain-append mean of about 2.0 µs in the table above. That gap is no larger than the spread between the two scenario runs (454 ns), and the two figures come from different harnesses (a timed loop and BenchmarkDotNet) and different machine states, so it is **not** a measured cost of rotation. The scenario allocates about 71 bytes per append more than the plain run (224 against 153); that difference was not attributed.
+- The scenario writes one event shape from one thread. It says nothing about contention, about a slower disk or about a quota much larger than the file size.
+
+### EF Core writer: one write to a SQLite file with `synchronous=FULL` (class `EfWriterBenchmarks`)
+
+The verified-durable path: the writer reads `PRAGMA synchronous` and `PRAGMA database_list` on its own connection, saves one row and answers COMMITTED. The benchmark fails at cleanup if any measured receipt is not COMMITTED / `Retained`, and it did not (a tally line in each raw file counts 2,448 writes per journal mode, none other than COMMITTED / `Retained`). One thread, no contention, an empty-to-small table (about 2,400 rows at the end).
+
+| Run | Machine | Journal mode | Mean | Error | Std dev | Mean of all 15 iterations | Fastest to slowest iteration |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | about 73 % idle | rollback journal | 1.312 ms | 0.179 ms | 0.159 ms | 1.364 ms | 1.08 to 2.09 ms |
+| 1 | about 73 % idle | WAL | 1.465 ms | 0.340 ms | 0.318 ms | 1.465 ms | 0.98 to 2.03 ms |
+| 2 | about 73 % idle | rollback journal | 1.566 ms | 0.199 ms | 0.186 ms | 1.566 ms | 1.18 to 1.85 ms |
+| 2 | about 73 % idle | WAL | 1.123 ms | 0.208 ms | 0.184 ms | 1.164 ms | 0.84 to 1.73 ms |
+| 3 | about 40 % idle, I/O wait | rollback journal | 3.268 ms | 0.856 ms | 0.801 ms | 3.268 ms | 2.42 to 4.86 ms |
+| 3 | about 40 % idle, I/O wait | WAL | 1.984 ms | 0.712 ms | 0.666 ms | 1.984 ms | 1.11 to 3.40 ms |
+| 4 | about 74 % idle | rollback journal | 1.365 ms | 0.262 ms | 0.245 ms | 1.365 ms | 0.95 to 1.92 ms |
+| 4 | about 74 % idle | WAL | 1.380 ms | 0.299 ms | 0.279 ms | 1.380 ms | 1.08 to 1.90 ms |
+
+- **About 1.1 to 1.6 ms per COMMITTED write in the six measurements (three runs, two journal modes) taken on a machine that was about 73 to 74 per cent idle.** **These figures are noisy.** The error is 13 to 36 per cent of the mean in every row (13 to 23 per cent in the six quieter ones), the slowest iteration within a row is 1.6 to 3.1 times the fastest, and the same benchmark gave 1.31, 1.57 and 1.37 ms (rollback journal) and 1.47, 1.12 and 1.38 ms (WAL) in three runs on similar machine states. The two journal modes cannot be told apart: each is faster in some run. No ordering of the two is claimed.
+- **Run 3 shows how sensitive the figure is.** With heavy disk reads on the machine (the cause was not identified), the rollback-journal mean was 3.27 ms and the WAL mean 1.98 ms, with errors of 0.86 and 0.71 ms. It is kept, not trimmed.
+- **Allocation is about 68 KB per write** (68.06 to 68.1 KB in every row, BenchmarkDotNet's kilobyte of 1,024 bytes), against the JSONL writer's 153 bytes. Where the allocation goes was not profiled.
+- **The SQLite figure reflects this machine's file system and its `synchronous=FULL` fsync behaviour**: an ext4 volume on a virtual disk, whose host may cache writes. It does not say what the same write costs on another disk, with another SQLite library or journal setting, on Windows, or on any other database. **PostgreSQL was not measured.**
+- Per-write latency percentiles were not measured: one BenchmarkDotNet iteration is the mean of 128 writes, so its range is a range of means, not of single writes. Concurrent writers (the writer admits one at a time by default) and a table that has grown large were not measured.
+
 ## Limits of these measurements
 
 - **One machine, one virtual machine, a busy host.** Results will move on other hardware and under other load.
@@ -101,14 +176,17 @@ This shows the gap between the two measures, not a rule. These events share thei
 - **A short BenchmarkDotNet job.** One launch, 15 iterations, no outlier tuning.
 - **Steady state versus cold.** The append rows exclude the first pass. The first pass is measured in isolation, with a wider error because each iteration is short.
 - **One event shape.** The size pass is linear in fields and bytes. Maximum-size events were not benchmarked.
-- **No comparison.** No baseline, no other writer and no alternative implementation was measured.
+- **No comparison between writers.** The memory writer was measured on 23 December and the JSONL and EF Core writers on 24 December, under different machine states and doing different work per call. No writer is called faster than another, and no alternative implementation was measured.
+- **JSONL and EF Core.** One event shape, one thread, one virtual disk, one SQLite library, four short BenchmarkDotNet runs on a shared machine that was not idle, no per-write percentiles, no durability cost for the JSONL writer (it never calls `fsync`), no Windows, no PostgreSQL and no other file system.
 
 ## Repeating the measurements
 
 ```text
-dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*' --artifacts artifacts/bdn
+dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*AppendBenchmarks*' '*FirstPassBenchmarks*' --artifacts artifacts/bdn
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- retained
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- contended 3
+AUDITING_BENCH_DIRECTORY=<a directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*JsonlWriterBenchmarks*' '*EfWriterBenchmarks*' --artifacts artifacts/bdn
+AUDITING_BENCH_DIRECTORY=<a directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- jsonl-rotation 200000
 ```
 
-`--artifacts artifacts/bdn` keeps BenchmarkDotNet's output under the git-ignored `artifacts/` folder. Close other heavy work first and record the machine load. Make no contended performance claim from a virtual machine. See [Testing and measurement](agents/testing-and-measurement.md).
+`--artifacts artifacts/bdn` keeps BenchmarkDotNet's output under the git-ignored `artifacts/` folder. The first three commands are the memory writer's measurements; the last two are the JSONL and EF Core ones, and they need a scratch directory on a real disk (they use the system temporary directory when the variable is not set, which is often a RAM file system; the rotation scenario prints whether the variable was set). Close other heavy work first and record the machine load, and run them one at a time: never beside a build or the tests. Make no contended performance claim from a virtual machine. See [Testing and measurement](agents/testing-and-measurement.md).

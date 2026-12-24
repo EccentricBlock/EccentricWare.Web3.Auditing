@@ -23,7 +23,7 @@ One event in, one receipt out. `WriterId` and `Durability` say who the writer is
 Override `WriterId` and `Durability` so a host can reject your writer at configuration time ([Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)).
 
 - **`WriterId`** returns the identity you stamp on every receipt, the same string every time. A host compares it with the identity it configured.
-- **`Durability`** returns the weakest level that is true: `Volatile` for memory only, `BestEffortPersistent` for evidence that survives the process but is not established as durably committed, `Durable` only if you may return COMMITTED. The levels are in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+- **`Durability`** returns the weakest level that is true, and `Durable` only if you may return COMMITTED. The levels and what each means are defined in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
 - **The invariant `only-durable-writers-commit`** ([architecture and invariants](agents/architecture-and-invariants.md#only-durable-writers-commit)): a writer that does not report `Durable` never returns COMMITTED, so a writer that does return it reports `Durable`. A `Durable` writer returns COMMITTED only when it has established durability for that append, and ACCEPTED otherwise.
 - **These members are claims, not proof.** A host still gates every action on `IsCommittedFor`.
 

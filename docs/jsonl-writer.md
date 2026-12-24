@@ -80,7 +80,7 @@ An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentExceptio
 
 A token cancelled after the line was written cannot unwrite it, and the receipt is `Accepted`.
 
-The line buffer is allocated once, when the writer is created. It is sized for the largest record an event can have (4 KiB at most) plus the newline, or for `MaxEventBytes` plus one if that is smaller, so a huge `MaxEventBytes` costs nothing and every event the limit admits fits. Building a line allocates nothing. No performance or allocation figure for a whole write is claimed here: nothing has been measured for this writer.
+The line buffer is allocated once, when the writer is created. It is sized for the largest record an event can have (4 KiB at most) plus the newline, or for `MaxEventBytes` plus one if that is smaller, so a huge `MaxEventBytes` costs nothing and every event the limit admits fits. Building a line allocates nothing. What a whole write costs on one machine, and how the writer behaves under rotation, is in [performance](performance.md#the-jsonl-and-ef-core-writers). Those figures are not a promise and no `fsync` is part of them.
 
 ## Receipts
 

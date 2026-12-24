@@ -71,7 +71,7 @@ public sealed class BuildInputTests
         string props = Path.Combine(Root, "Directory.Packages.props");
         string[] pins = [.. XDocument.Load(props).Descendants().Where(e => e.Name.LocalName == "PackageVersion").Select(e => $"{e.Attribute("Include")!.Value} {e.Attribute("Version")!.Value}")];
 
-        // Runtime (shipping): the two EF Core packages the maintainer approved. Test only: the Sqlite provider. Nothing else.
+        // Runtime (shipping): the two EF Core packages the maintainer approved. Tests and benchmarks only: the Sqlite provider. Nothing else.
         CollectionAssert.AreEquivalent(
             new[]
             {
@@ -166,13 +166,24 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
-    public void ThePackageDescription_NoLongerClaimsNoRuntimeDependencies_AndNamesTheEfPackages()
+    public void ThePackageDescription_LeadsWithTheJsonlWriter_ThenEfCore_ThenMemory_AndNamesTheEfPackages()
     {
         XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
         string description = Assert.ContainsSingle(doc.Descendants().Where(e => e.Name.LocalName == "Description").Select(e => e.Value));
 
         Assert.DoesNotContain("No runtime package dependencies", description);
         Assert.Contains("Microsoft.EntityFrameworkCore", description);
+        Assert.Contains("Microsoft.EntityFrameworkCore.Relational", description);
+
+        // The maintainer decided that JSONL is the default writer, so the description names it first, the EF Core writer second and the
+        // memory writer last.
+        int jsonl = description.IndexOf("JSONL file writer", StringComparison.Ordinal);
+        int ef = description.IndexOf("EF Core writer", StringComparison.Ordinal);
+        int memory = description.IndexOf("in-memory writer", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, jsonl, "the description names the JSONL writer");
+        Assert.IsGreaterThan(jsonl, ef, "the EF Core writer comes after the JSONL writer");
+        Assert.IsGreaterThan(ef, memory, "the memory writer comes last");
+        Assert.Contains("the default", description[jsonl..ef]);
     }
 
     [TestMethod]

@@ -12,6 +12,12 @@ public enum AuditReceiptStatus
     /// <summary>The event is retained by a volatile or best-effort destination. This is not durable evidence.</summary>
     Accepted = 2,
 
-    /// <summary>The exact event is durably committed by an authoritative writer. <see cref="MemoryAuditWriter"/> never returns this.</summary>
+    /// <summary>The exact event is durably committed by an authoritative writer.</summary>
+    /// <remarks>
+    /// Only a writer whose <see cref="IAuditWriter.Durability"/> is <see cref="AuditWriterDurability.Durable"/> returns this status, and
+    /// only for an append whose durability it has established; otherwise it answers <see cref="Accepted"/>. <see cref="MemoryAuditWriter"/>
+    /// (<see cref="AuditWriterDurability.Volatile"/>) and <see cref="JsonlAuditWriter"/> (<see cref="AuditWriterDurability.BestEffortPersistent"/>)
+    /// never return it. A host still gates an action on <see cref="AuditReceipt.IsCommittedFor"/>, not on this status alone.
+    /// </remarks>
     Committed = 3,
 }

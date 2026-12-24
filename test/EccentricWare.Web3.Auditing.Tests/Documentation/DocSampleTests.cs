@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
 /// <summary>Runs the documentation samples, so a sample that compiles but misbehaves still fails.</summary>
@@ -5,15 +7,36 @@ namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 public sealed class DocSampleTests
 {
     [TestMethod]
-    public async Task QuickStart_RetainsTheDeniedRequestAsAccepted()
+    public async Task QuickStart_WritesTheDeniedRequestToAFileAsAccepted_NeverCommitted()
     {
-        MemoryAuditWriter writer = new();
+        using TempDirectory dir = new();
 
-        AuditReceipt receipt = await DocSamples.RecordADeniedRequestAsync(writer);
+        AuditReceipt receipt = await DocSamples.RecordADeniedRequestAsync(dir.Path);
 
         Assert.AreEqual(AuditReceiptStatus.Accepted, receipt.Status);
         Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
-        Assert.IsTrue(writer.GetRetainedEvents().Single().ActionWithheld);
+        string line = Assert.ContainsSingle(File.ReadAllLines(Assert.ContainsSingle(Directory.GetFiles(dir.Path, "audit-*.jsonl"))));
+        using JsonDocument record = JsonDocument.Parse(line);
+        Assert.AreEqual("evt-0001", record.RootElement.GetProperty("eventId").GetString());
+        Assert.AreEqual("tenant-a", record.RootElement.GetProperty("scope").GetString());
+        Assert.IsTrue(record.RootElement.GetProperty("withheld").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task JsonlOptionsSample_BuildsAWriterWithItsOwnIdentity_AndItWrites()
+    {
+        using TempDirectory dir = new();
+        (Web3AuditEvent decision, _) = DocSamples.PlannedDispatch();
+
+        using (JsonlAuditWriter writer = DocSamples.SmallJsonlWriterForATest(dir.Path))
+        {
+            AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+
+            Assert.AreEqual("jsonl:test", writer.WriterId);
+            Assert.AreEqual(AuditReceiptStatus.Accepted, receipt.Status);
+        }
+
+        Assert.HasCount(1, Directory.GetFiles(dir.Path, "audit-*.jsonl"));
     }
 
     [TestMethod]
@@ -88,6 +111,7 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task EfSamples_WriteACommittedRowThroughTheFactory_AndStageInsideTheCallersSave()
     {
         using SqliteFile file = new();

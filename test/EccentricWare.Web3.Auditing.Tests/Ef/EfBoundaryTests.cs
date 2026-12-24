@@ -217,14 +217,15 @@ public sealed class EfBoundaryTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public void TheSqliteProviderIsATestDependencyOnly()
+    public void TheSqliteProviderIsATestAndBenchmarkDependencyOnly()
     {
         string root = BuildInputPaths.Root;
         foreach (string project in Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories).Where(p => !BuildInputPaths.IsExcluded(root, p)))
         {
             bool referencesSqlite = XDocument.Load(project).Descendants().Any(e => e.Name.LocalName == "PackageReference" && e.Attribute("Include")?.Value.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true);
-            bool isTests = Path.GetFileName(project) == "EccentricWare.Web3.Auditing.Tests.csproj";
-            Assert.AreEqual(isTests, referencesSqlite, $"{Path.GetRelativePath(root, project)}: only the test project may reference the Sqlite provider");
+            // The benchmark project measures the EF writer on a real SQLite file, so it uses the same approved test-and-benchmark pin.
+            bool mayReference = Path.GetFileName(project) is "EccentricWare.Web3.Auditing.Tests.csproj" or "EccentricWare.Web3.Auditing.Benchmarks.csproj";
+            Assert.AreEqual(mayReference, referencesSqlite, $"{Path.GetRelativePath(root, project)}: only the test and benchmark projects may reference the Sqlite provider");
         }
     }
 

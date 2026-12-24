@@ -25,7 +25,7 @@ The user documentation is self-contained. The design documents behind this packa
 - **Receipt:** the writer's answer for one append: a status, a reason, the writer's identity and a copy of the event's identity and fingerprint.
 - **COMMITTED, ACCEPTED, FAILED, UNKNOWN:** the four receipt statuses. COMMITTED: durably committed by an authoritative writer. ACCEPTED: held by a volatile or best-effort destination. FAILED: this append stored nothing. UNKNOWN: ambiguous. See [Concepts](concepts.md#receipts).
 - **Writer identity (`WriterId`):** the string a writer stamps on its receipts. `IAuditWriter.WriterId` exposes it (default `null`). A host compares it with the identity it configured. It is a claim, not authentication.
-- **Durability level (`AuditWriterDurability`):** what a writer says it can promise: `Unspecified`, `Volatile`, `BestEffortPersistent` or `Durable`. Only `Durable` may return COMMITTED. See [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+- **Durability level (`AuditWriterDurability`):** what a writer says it can promise. Only `Durable` may return COMMITTED. The four levels are defined in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
 - **Default interface member:** a member of an interface that has a body, so an older implementer that does not write it still compiles. `WriterId` and `Durability` are two. They are reachable only through an interface reference.
 - **Saturated, StorageUnavailable:** two receipt reasons, both with FAILED: the writer was at its admission limit, or the storage could not be used, and in both cases nothing was stored. See [errors and outcomes](errors-and-outcomes.md#which-reasons-each-status-allows).
 - **Authoritative writer:** the one writer instance, with a configured identity, that a route trusts for durable evidence.
@@ -40,4 +40,4 @@ The user documentation is self-contained. The design documents behind this packa
 - **Staging (`StageWeb3Audit`):** tracking an audit row on the host's own context so that the host's `SaveChanges` stores it. It has no receipt and is not independent evidence.
 - **Resolution read:** the one read of the stored record, on a fresh context with its own timeout, that the EF Core writer makes after a save fails, to turn an uncertain save into a duplicate retry, a conflict or UNKNOWN.
 - **Durability verification:** the EF Core writer's check that a successful save is durable: for SQLite, `PRAGMA synchronous` FULL or EXTRA on its own connection and a file database; for another provider, the host's `AssertDurableCommit`.
-- **BestEffortPersistent:** the durability level of a writer whose evidence survives the process but is not established as durably committed: the JSONL writer.
+- **BestEffortPersistent:** the durability level of the JSONL writer, defined in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).

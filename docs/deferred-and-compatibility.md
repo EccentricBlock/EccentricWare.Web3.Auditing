@@ -5,9 +5,9 @@
 - `Web3AuditEvent`: an immutable, validated record for verification, decision and linked outcome events.
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
 - `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
-- `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
-- `JsonlAuditWriter`, its options and its statistics: a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
+- `JsonlAuditWriter`, its options and its statistics: the default writer, a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
 - `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when durability is established. Only SQLite is tested.
+- `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - The canonical encoded-size model and the content fingerprint.
 
 ## Deferred

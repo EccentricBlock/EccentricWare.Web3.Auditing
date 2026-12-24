@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from nothing to one retained audit event and one receipt. No keys, network or database are involved. Terms are in the [glossary](glossary-and-context.md).
+This page takes you from nothing to one audit event written to a file and one receipt. No keys, network or database are involved. Terms are in the [glossary](glossary-and-context.md).
 
 ## Install
 
@@ -10,13 +10,13 @@ The package version is 0.1.0, but **it has not been published**. Once it is, add
 dotnet add package EccentricWare.Web3.Auditing
 ```
 
-Before a release, reference the project (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages), so a host that uses only the memory or JSONL writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
+Before a release, reference the project (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages), so a host that uses only the JSONL or memory writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
 
 **Keep your own project outside this repository.** A project placed under the repository root inherits its `Directory.Build.props`: warnings are errors and the analyzers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
 
 ## Write one event
 
-The samples below are complete methods. Put them in a static class in your own namespace, with `using EccentricWare.Web3.Auditing;` (the first sample shows the wrapper). They assume implicit usings (`System`, `System.Threading`, `System.Threading.Tasks`, `System.Collections.Generic`), which a default `net10.0` project enables. Without them, add those `using` lines.
+The JSONL writer is the one to start with: it needs no database and keeps the evidence in files after the process exits. The samples below are complete methods. Put them in a static class in your own namespace, with `using EccentricWare.Web3.Auditing;` (the first sample shows the wrapper). They assume implicit usings (`System`, `System.Threading`, `System.Threading.Tasks`, `System.Collections.Generic`), which a default `net10.0` project enables. Without them, add those `using` lines.
 
 <!-- sample: quick-start -->
 ```csharp
@@ -26,8 +26,12 @@ namespace MyHost;
 
 public static class AuditExamples
 {
-    public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+    public static async Task<AuditReceipt> RecordADeniedRequestAsync(string directory)
     {
+        // One writer owns the directory for as long as it lives. A host creates it once, shares it and disposes it when it stops:
+        // a second writer on the same directory fails with an IOException. This method creates and disposes one only to stay short.
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = directory });
+
         // Build the event once and keep it. To retry, send this same object again: an event rebuilt
         // with a fresh timestamp is different content, and the writer rejects it as a conflict.
         Web3AuditEvent decision = new(
@@ -47,7 +51,8 @@ public static class AuditExamples
 
         AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
 
-        // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
+        // ACCEPTED with Retained: the line is in the file and handed to the operating system. The JSONL writer never says
+        // COMMITTED, so a route that requires durable evidence cannot use it.
         return receipt;
     }
 }
@@ -56,12 +61,88 @@ public static class AuditExamples
 What happens:
 
 1. The `Web3AuditEvent` constructor validates every field. A violation throws and nothing is created ([Event reference](event-reference.md), [Errors and outcomes](errors-and-outcomes.md)). The code lists take arrays or collection expressions; for a `List<string>` use `.ToArray()`.
-2. `MemoryAuditWriter.WriteAsync` retains the event if it fits. The returned task is already complete.
-3. The receipt says ACCEPTED with reason `Retained`: held in volatile memory, not durable ([Concepts](concepts.md)).
+2. `JsonlAuditWriter` creates the directory if it is missing and takes ownership of it. `WriteAsync` appends one line to a new file, the event's canonical record followed by a newline, and flushes it to the operating system. The returned task is already complete.
+3. The receipt says ACCEPTED with reason `Retained`: the line is in the file, handed to the operating system and not `fsync`ed. The JSONL writer never says COMMITTED ([Concepts](concepts.md), [JSONL writer](jsonl-writer.md#receipts)).
 
 ## Read it back
 
-The following sample also needs `using System.Collections.Immutable;`.
+The files are plain text, one record per line, so any reader can open them. This sample needs `using System.Text.Json;`. It follows the two rules for reading: skip an incomplete last line, and collapse duplicates by scope and event ID ([Reading the files](jsonl-writer.md#reading-the-files)).
+
+<!-- sample: jsonl-read -->
+```csharp
+public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+{
+    // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
+    using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    using MemoryStream copy = new();
+    stream.CopyTo(copy);
+    ReadOnlyMemory<byte> bytes = copy.ToArray();
+
+    HashSet<(string, string)> seen = [];
+    List<(string Scope, string EventId)> keys = [];
+    int start = 0;
+    while (true)
+    {
+        int length = bytes.Span[start..].IndexOf((byte)'\n');
+        if (length < 0)
+        {
+            // Whatever follows the last newline is an incomplete line, left by a write that failed part way. Skip it.
+            break;
+        }
+
+        using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
+        string scope = line.RootElement.GetProperty("scope").GetString()!;
+        string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+        start += length + 1;
+
+        // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+        // Collapse by scope and event ID, and keep the first.
+        if (seen.Add((scope, eventId)))
+        {
+            keys.Add((scope, eventId));
+        }
+    }
+
+    return keys;
+}
+```
+
+## Choose limits
+
+`new JsonlAuditWriterOptions { DirectoryPath = directory }` uses the defaults in [JSONL writer: options and limits](jsonl-writer.md#options-and-limits): files of 16 MiB, a 256 MiB quota for the directory and 30 days of retention. Old files are deleted by age and by quota, and every deletion is counted. For tests you can go smaller:
+
+<!-- sample: jsonl-options -->
+```csharp
+public static JsonlAuditWriter SmallJsonlWriterForATest(string directory) => new(new JsonlAuditWriterOptions
+{
+    DirectoryPath = directory,
+    MaxFileBytes = 1024 * 1024,
+    MaxTotalBytes = 8 * 1024 * 1024,
+    MaxFileAge = TimeSpan.FromDays(7),
+    WriterId = "jsonl:test",
+});
+```
+
+## When the action needs durable evidence
+
+The JSONL writer is not durable evidence. If a route must not act unless the record is durably committed, use the EF Core writer ([EF Core writer](ef-writer.md)) and decide, in your host, what to do when it cannot be: [Requiring durable evidence](durable-evidence.md).
+
+## In tests: the memory writer
+
+`MemoryAuditWriter` keeps events in process memory and loses them when the process exits or when it evicts the oldest at its limits. It suits unit tests and local inspection. `new MemoryAuditWriter()` uses the defaults in [Memory writer](memory-writer.md#options-and-limits); a smaller one for a test:
+
+<!-- sample: writer-options -->
+```csharp
+public static MemoryAuditWriter SmallWriterForATest() => new(new MemoryAuditWriterOptions
+{
+    MaxEventBytes = 1024,
+    MaxEvents = 8,
+    MaxTotalBytes = 4096,
+    WriterId = "memory:test",
+});
+```
+
+It answers ACCEPTED (retained) or FAILED for an append, never COMMITTED. Its events and counters can be read back. The following sample also needs `using System.Collections.Immutable;`.
 
 <!-- sample: inspect -->
 ```csharp
@@ -82,25 +163,10 @@ public static (ImmutableArray<Web3AuditEvent> Events, MemoryAuditWriterStatistic
 }
 ```
 
-## Choose limits
-
-`new MemoryAuditWriter()` uses the defaults in [Memory writer](memory-writer.md#options-and-limits). For tests you can go smaller:
-
-<!-- sample: writer-options -->
-```csharp
-public static MemoryAuditWriter SmallWriterForATest() => new(new MemoryAuditWriterOptions
-{
-    MaxEventBytes = 1024,
-    MaxEvents = 8,
-    MaxTotalBytes = 4096,
-    WriterId = "memory:test",
-});
-```
-
 ## Next
 
 - Record a verification, a decision and a linked outcome: [Event reference](event-reference.md).
+- Everything the JSONL writer does, including rotation, ownership and reading the files: [JSONL writer](jsonl-writer.md).
 - Decide what your host does when evidence cannot be made durable: [Requiring durable evidence](durable-evidence.md).
-- Keep the evidence in files instead of memory: [JSONL writer](jsonl-writer.md). It survives the process, never returns COMMITTED, and its page has a quick start.
-- Understand what you lose when the writer evicts: [Memory writer](memory-writer.md).
+- Understand what you lose when the memory writer evicts: [Memory writer](memory-writer.md).
 - Something rejected? [Troubleshooting](troubleshooting.md).

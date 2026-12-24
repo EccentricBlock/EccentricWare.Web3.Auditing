@@ -9,18 +9,18 @@ flowchart LR
     H[Host: trusted scope, minted event ID] --> C[Web3AuditEvent constructor]
     C -- copies lists, then validates: allowlist, NFC, limits, kind rules --> E[Immutable event, size and fingerprint cached on first use]
     E --> W[IAuditWriter.WriteAsync]
-    W --> M[MemoryAuditWriter]
-    W --> J[JsonlAuditWriter]
+    W --> J[JsonlAuditWriter, the default]
     W --> F[EfAuditWriter over a host IDbContextFactory]
-    M -- ACCEPTED or FAILED --> R[AuditReceipt: writer ID plus the event's identity and fingerprint]
-    J -- ACCEPTED, FAILED or UNKNOWN, never COMMITTED --> R
+    W --> M[MemoryAuditWriter]
+    J -- ACCEPTED, FAILED or UNKNOWN, never COMMITTED --> R[AuditReceipt: writer ID plus the event's identity and fingerprint]
     F -- COMMITTED only when durability is verified, else ACCEPTED, FAILED or UNKNOWN --> R
+    M -- ACCEPTED or FAILED --> R
     R --> G[Host gate: receipt.IsCommittedFor authoritative writer ID and event]
 ```
 
 - **Event.** A sealed class with get-only properties. All validation lives in the constructor and in `AuditFieldRules`. There is no way to build an invalid event, so a writer never validates content. The code lists are copied first and the private copy is validated and exposed.
 - **Size and fingerprint.** `AuditEncodedSize.Measure` walks the canonical record once, counting bytes and folding them into FNV-1a 64 as it goes, with no allocation. The event caches both lazily (a benign race of identical values).
-- **Writer.** `IAuditWriter` has one required method and two default members, `WriterId` and `Durability`, that describe the writer (they default to `null` and `Unspecified`). `MemoryAuditWriter` implements both (`Volatile`). It is one `Lock`, one `Queue<RetainedEntry>` (event plus cached size) for order and one `HashSet<Web3AuditEvent>` with a comparer on scope and event ID for the key. Nothing else. `JsonlAuditWriter` implements both too (`BestEffortPersistent`): one `Lock`, one line buffer allocated at construction, one open file stream, a bounded queue and hash set of recent keys, an `Interlocked` admission counter and a lock file held for its lifetime. `EfAuditWriter<TContext>` implements both too (`Durable`): a counter for admission, a `SemaphoreSlim` for the running writes, a fresh context from the host's factory for every write and one resolution read after an uncertain save; it holds no database state, no queue and no thread. No queue of writes, no timer, no `Task.Run`.
+- **Writer.** `IAuditWriter` has one required method and two default members, `WriterId` and `Durability`, that describe the writer (they default to `null` and `Unspecified`). `JsonlAuditWriter`, the default writer, implements both (`BestEffortPersistent`): one `Lock`, one line buffer allocated at construction, one open file stream, a bounded queue and hash set of recent keys, an `Interlocked` admission counter and a lock file held for its lifetime. `EfAuditWriter<TContext>` implements both too (`Durable`): a counter for admission, a `SemaphoreSlim` for the running writes, a fresh context from the host's factory for every write and one resolution read after an uncertain save; it holds no database state, no queue and no thread. No queue of writes, no timer, no `Task.Run`. `MemoryAuditWriter` implements both too (`Volatile`). It is one `Lock`, one `Queue<RetainedEntry>` (event plus cached size) for order and one `HashSet<Web3AuditEvent>` with a comparer on scope and event ID for the key. Nothing else.
 - **Canonical encoder.** `AuditCanonicalEncoder` (internal) writes the canonical record into a caller's span. It mirrors `AuditEncodedSize.Measure`, member by member, and is what the writers that store the record use: the JSONL writer writes each line with it, and the EF writer fills the `record` column with it. It is a second implementation of one model, held to the first and to the independent `ReferenceEncoder` by tests.
 - **Receipt.** A sealed class: status, reason, writer ID and a copy of the event's scope, event ID, kind, operation ID, item ordinal, attempt ID and fingerprint. The public constructor takes the event and validates; the memory writer uses an internal path that skips re-validating its own identity.
 
@@ -80,7 +80,7 @@ Held by: `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuilt
 ### jsonl-retention-is-counted-and-bounded
 
 At every rotation the JSONL writer deletes closed files older than `MaxFileAge` and then the oldest closed files until the closed files plus `MaxFileBytes` fit in `MaxTotalBytes`, so the audit files never exceed the quota. The current file is never deleted. Every deletion is counted (files and bytes, separately for age and quota), and a failed deletion is counted, sets degraded and never fails the append. The quota pass stops at the first failure so a newer file is not deleted while an older one remains. Why: retention deletes evidence, so it must be bounded, ordered and never silent.
-Held by: `JsonlAuditWriterRotationTests` (exact size boundaries, the quota after every write, oldest first, a quota of one file, files from earlier runs, the age boundary with a manual clock, rotation only, the current file, names that are not the writer's, failed deletions and an unlistable directory).
+Held by: `JsonlAuditWriterRotationTests` (exact size boundaries, the quota after every write, oldest first, a quota of one file, files from earlier runs, the age boundary with a manual clock, rotation only, the current file, names that are not the writer's, failed deletions and an unlistable directory). The `jsonl-rotation` scenario in the benchmark project also lists the directory after every one of 200,000 writes and counts any write after which the bytes on disk exceed the quota (none did in two runs); it is a measurement program, not a test.
 
 ### jsonl-dedup-is-bounded
 
@@ -100,7 +100,7 @@ Held by: `NoTypeOutsideTheEfNamespace_ReferencesAnEfCoreType_PublicOrInternal` (
 ### ef-commits-only-with-verified-durability
 
 `EfAuditWriter<TContext>` reports `Durable` as a capability and returns COMMITTED only when durability is established for that write: for SQLite, `PRAGMA synchronous` is 2 or 3 **on the connection the save uses** and `PRAGMA database_list` shows the main database as a file; for any other provider, only when `AssertDurableCommit` is set. Otherwise ACCEPTED. The host's assertion cannot override a SQLite check. The same rule applies to an identical retry (COMMITTED / `DuplicateRetry`). Why: this is the writer that can open a durable gate, so a claim it cannot back would let a host dispatch on evidence that is not durable. This is the EF half of `only-durable-writers-commit`, which skips `Durable` writers in the registry battery.
-Held by: `OnASqliteFile_TheSynchronousSettingDecidesBetweenCommittedAndAccepted` (OFF, NORMAL, FULL, EXTRA), `TheSynchronousSetting_IsReadOnTheConnectionTheWriterSavesWith`, `AnInMemorySqliteDatabase_IsNeverCommitted_EvenWhenTheHostAssertsDurability`, `ForSqlite_TheHostAssertionCannotOverrideTheVerifiedSettings`, `AProviderOtherThanSqlite_IsAcceptedUnlessTheHostAssertsDurability`, `AProviderOtherThanSqlite_AssertedDurable_DoesNotLookAtSqliteSettings`, the unverified retry tests, and `EfAuditWriterBatteryTests` (the shared battery against the EF writer with durability verified and unverified, so no unverified configuration returns COMMITTED). The other-provider branch is tested against the real SQLite provider presented under another name: it proves the branch, not any other database.
+Held by: `OnASqliteFile_TheSynchronousSettingDecidesBetweenCommittedAndAccepted` (OFF, NORMAL, FULL, EXTRA), `TheSynchronousSetting_IsReadOnTheConnectionTheWriterSavesWith`, `AnInMemorySqliteDatabase_IsNeverCommitted_EvenWhenTheHostAssertsDurability`, `ForSqlite_TheHostAssertionCannotOverrideTheVerifiedSettings`, `AProviderOtherThanSqlite_IsAcceptedUnlessTheHostAssertsDurability`, `AProviderOtherThanSqlite_AssertedDurable_DoesNotLookAtSqliteSettings`, the unverified retry tests, and `EfAuditWriterBatteryTests` (the shared battery against the EF writer with durability verified and unverified, so no unverified configuration returns COMMITTED), and `WriterBackedFlowTests` (a synthetic host that gates on `IsCommittedFor` is dispatched only on a verified-durable receipt, and an unverified `synchronous=NORMAL` setting, an UNKNOWN receipt and an injected failure all withhold). The other-provider branch is tested against the real SQLite provider presented under another name: it proves the branch, not any other database.
 
 ### ef-uncertain-save-resolves-once
 
@@ -181,6 +181,6 @@ Defined in [the model page](../encoded-size-model.md). The code is `AuditEncoded
 
 ## Complexity and allocation
 
-The JSONL writer builds each line into one byte array allocated at construction (the largest possible record, or `MaxEventBytes` if smaller, plus one), so building a line allocates nothing. Nothing has been measured for a whole write, and no figure is claimed.
+The JSONL writer builds each line into one byte array allocated at construction (the largest possible record, or `MaxEventBytes` if smaller, plus one), so building a line allocates nothing. A whole write, and rotation under a small quota, were measured on one virtual machine; the figures and their limits are in [performance](../performance.md#the-jsonl-and-ef-core-writers).
 
 The memory writer: an append of an event whose size is already computed is a hash lookup, a few queue operations and counter updates. A first write pays one pass over the canonical bytes. At steady state an append allocates one `AuditReceipt` and one completed `Task<AuditReceipt>` (152 bytes). Retention and eviction allocate nothing once the queue and hash set have grown to their working size.

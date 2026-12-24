@@ -11,8 +11,12 @@ namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 internal static class DocSamples
 {
     #region sample:quick-start
-    public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+    public static async Task<AuditReceipt> RecordADeniedRequestAsync(string directory)
     {
+        // One writer owns the directory for as long as it lives. A host creates it once, shares it and disposes it when it stops:
+        // a second writer on the same directory fails with an IOException. This method creates and disposes one only to stay short.
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = directory });
+
         // Build the event once and keep it. To retry, send this same object again: an event rebuilt
         // with a fresh timestamp is different content, and the writer rejects it as a conflict.
         Web3AuditEvent decision = new(
@@ -32,7 +36,8 @@ internal static class DocSamples
 
         AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
 
-        // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
+        // ACCEPTED with Retained: the line is in the file and handed to the operating system. The JSONL writer never says
+        // COMMITTED, so a route that requires durable evidence cannot use it.
         return receipt;
     }
     #endregion
@@ -170,6 +175,17 @@ internal static class DocSamples
         // route that requires durable evidence cannot use this writer.
         return receipt;
     }
+    #endregion
+
+    #region sample:jsonl-options
+    public static JsonlAuditWriter SmallJsonlWriterForATest(string directory) => new(new JsonlAuditWriterOptions
+    {
+        DirectoryPath = directory,
+        MaxFileBytes = 1024 * 1024,
+        MaxTotalBytes = 8 * 1024 * 1024,
+        MaxFileAge = TimeSpan.FromDays(7),
+        WriterId = "jsonl:test",
+    });
     #endregion
 
     #region sample:jsonl-read

@@ -1,6 +1,6 @@
 # Requiring durable evidence
 
-Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The memory writer cannot satisfy such a route, and the package is built so that it never appears to. The EF Core writer is the one writer in this package that can, and only for a write whose durability it has established. The file writer reports `BestEffortPersistent` and cannot (see [what is available today](#what-is-available-today)). Terms are in the [glossary](glossary-and-context.md).
+Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The JSONL file writer (the default) and the memory writer cannot satisfy such a route, and the package is built so that neither ever appears to. The EF Core writer is the one writer in this package that can, and only for a write whose durability it has established (see [what is available today](#what-is-available-today)). Terms are in the [glossary](glossary-and-context.md).
 
 ## The rule
 
@@ -70,18 +70,18 @@ public static void RequireDurableWriter(IAuditWriter writer, string configuredWr
 
 ### What is available today
 
-- `MemoryAuditWriter` reports `Volatile`. It never returns COMMITTED, so a route that requires durable evidence and holds only a memory writer **withholds** the action. The check above makes that visible when the host starts.
+- `JsonlAuditWriter` reports `BestEffortPersistent`: file evidence for routes that accept best effort ([JSONL writer](jsonl-writer.md)). It returns ACCEPTED once a line is written and flushed to the operating system, never COMMITTED, because it does not call `fsync` or verify anything about the disk. It is persistent evidence, not durable evidence, and **it is never a durable route**: a receipt from it never passes `IsCommittedFor`, and a host that configures it for a route that requires durable evidence is rejected by the check above. The memory and JSONL writers **cannot** return COMMITTED; the EF Core writer can, under the conditions above.
 - **`EfAuditWriter<TContext>` reports `Durable`** ([EF Core writer](ef-writer.md)). `Durable` is a capability: the writer cannot know its provider without creating a context, so it reports the level it can reach and decides each write. **It returns COMMITTED only when durability is established**:
   - **SQLite:** a save succeeded, `PRAGMA synchronous` is 2 (`FULL`) or 3 (`EXTRA`) on the connection the save used, and the main database is a file. An in-memory database, `synchronous` of `OFF` or `NORMAL` give ACCEPTED, and no option overrides that.
   - **Any other provider:** only when the host sets `EfAuditWriterOptions.AssertDurableCommit`, which says the host has verified the provider's durable commit settings. The writer cannot check them. Otherwise it returns ACCEPTED.
   - An identical retry after a failed save is COMMITTED / `DuplicateRetry` only after one read found a stored record equal to the event, and only when durability is established as above.
   - Only SQLite is tested. PostgreSQL is not claimed ([roadmap R-15](agents/roadmap.md#other-items)).
   A host therefore configures an `EfAuditWriter<TContext>` for a durable route, checks `Durability` and `WriterId` at start-up with the configuration check above, **and still checks every receipt with `IsCommittedFor`**: an ACCEPTED receipt from this writer is not durable evidence, and an action that needs it is withheld. A writer from another package can also satisfy a route if it reports `Durable` and returns COMMITTED only when it has established durability.
-- `JsonlAuditWriter` reports `BestEffortPersistent`: file evidence for routes that accept best effort ([JSONL writer](jsonl-writer.md)). It returns ACCEPTED once a line is written and flushed to the operating system, never COMMITTED, because it does not call `fsync` or verify anything about the disk. It is persistent evidence, not durable evidence, and **it is never a durable route**: a receipt from it never passes `IsCommittedFor`, and a host that configures it for a route that requires durable evidence is rejected by the check above. The memory and JSONL writers **cannot** return COMMITTED; the EF Core writer can, under the conditions above.
+- `MemoryAuditWriter` reports `Volatile`. It never returns COMMITTED, so a route that requires durable evidence and holds only a memory writer **withholds** the action. The check above makes that visible when the host starts.
 
 ## Testing a gate: obtaining a COMMITTED receipt
 
-A test cannot get a COMMITTED receipt from `MemoryAuditWriter`. Build one with a test-only fake durable writer that constructs the receipt from the event. It reports `Durable` and its identity, so it also passes the configuration check above:
+A test cannot get a COMMITTED receipt from the JSONL or memory writer. Run the [EF Core writer](ef-writer.md) on a SQLite file for a real one, or build one with a test-only fake durable writer that constructs the receipt from the event. It reports `Durable` and its identity, so it also passes the configuration check above:
 
 <!-- sample: fake-durable-writer -->
 ```csharp
@@ -98,7 +98,7 @@ public sealed class FakeDurableWriter(string writerId) : IAuditWriter
 }
 ```
 
-The repository's own tests use this pattern (`StubDurableWriter` in `test/EccentricWare.Web3.Auditing.Tests/Flows/SyntheticHost.cs`) together with a mirror writer, a writer that acknowledges the wrong event and a failing writer, to show that only the authoritative writer's receipt for the exact event opens the gate.
+The repository's own tests use this pattern (`StubDurableWriter` in `test/EccentricWare.Web3.Auditing.Tests/Flows/SyntheticHost.cs`) together with a mirror writer, a writer that acknowledges the wrong event and a failing writer, to show that only the authoritative writer's receipt for the exact event opens the gate. `WriterBackedFlowTests` runs the same synthetic host over the EF Core writer on a real SQLite file and over the JSONL writer: a matching approval is dispatched exactly once on a COMMITTED receipt, a denied or unknown decision stays withheld, an injected audit failure withholds the action, an UNKNOWN receipt withholds it and the retry of the same event resolves as COMMITTED / `DuplicateRetry`, and a JSONL receipt, being ACCEPTED, never opens a gate that requires COMMITTED.
 
 ## Denied, incomplete and withheld decisions
 
@@ -106,7 +106,9 @@ A decision that is `Deny`, `Unknown` or incomplete stays withheld even if the au
 
 ## Recording a late withholding
 
-When the decision is `Allow` but the host then withholds because the receipt does not qualify, do not rewrite the decision. Append a separate `Outcome` event linked to it, with `ObservedOutcome.NotDispatched` and a gap code such as `AUDIT_NOT_COMMITTED`. The decision stays what policy said and the outcome says what the host did. The no-key flow tests (`NoKeyFlowTests`, synthetic inputs, no keys) exercise this for a matching approval on a best-effort route, a finite amount mismatch, and a matching approval withheld because only the memory writer is available. If the writer is down you cannot record the late withholding. The withholding still holds, and the gap is a health signal.
+When the decision is `Allow` but the host then withholds because the receipt does not qualify, do not rewrite the decision. Append a separate `Outcome` event linked to it, with `ObservedOutcome.NotDispatched` and a gap code such as `AUDIT_NOT_COMMITTED`. The decision stays what policy said and the outcome says what the host did. The no-key flow tests (`NoKeyFlowTests` and `WriterBackedFlowTests`, synthetic inputs, no keys) exercise this for a matching approval on a best-effort route, a finite amount mismatch, and a matching approval withheld because the writer available (memory, or JSONL) can only answer ACCEPTED. If the writer is down you cannot record the late withholding. The withholding still holds, and the gap is a health signal.
+
+An UNKNOWN receipt withholds the action too, because the event may or may not be stored. Keep the decision event and send the same object again: the EF Core writer then answers COMMITTED / `DuplicateRetry` if the first attempt had stored the record, or COMMITTED / `Retained` if it had not, and the host may act in either case. Give the outcome events of the retry their own event IDs: an earlier late-withholding outcome already owns its ID, and a different outcome under it is a conflict.
 
 ## What this package does not do for you
 

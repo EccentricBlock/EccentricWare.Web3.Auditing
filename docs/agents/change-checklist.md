@@ -65,7 +65,7 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 - [ ] A change to the canonical record is a change to every file the writer has produced ([the model page](../encoded-size-model.md), schema version, [compatibility](../compatibility-and-versioning.md)).
 - [ ] Failure behaviour changes get a test through `FaultInjector` (before any byte, part way, after the line, flush, close, open, delete). Keep the internal seam minimal.
 - [ ] Rerun the file tests on the platforms you can, and say which you could not (Windows behaviour is documented, not tested).
-- [ ] No performance claim without a measurement ([testing and measurement](testing-and-measurement.md#measurement)): none has been made for this writer.
+- [ ] No performance claim without a measurement ([testing and measurement](testing-and-measurement.md#measurement)). The append and the rotation scenario were measured ([performance](../performance.md#the-jsonl-and-ef-core-writers)); rerun `JsonlWriterBenchmarks` and `jsonl-rotation` after a change to the write path, rotation or retention, and update the page.
 - [ ] Update [concepts](../concepts.md) (the single source for receipt trust), [memory-writer](../memory-writer.md) (the single source for the retry rule), [durable-evidence](../durable-evidence.md), [implementing-a-writer](../implementing-a-writer.md) and [troubleshooting](../troubleshooting.md).
 - [ ] The no-key flow tests are the reference for how a host uses the contract. Keep them passing and truthful.
 
@@ -76,7 +76,8 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 - [ ] Failures are injected with an EF Core interceptor (`CommandScript`, `PragmaInterceptor`, `TestContextFactory.FailCreate` in `TestSupport/EfTestKit.cs`), never with a seam in the writer. Tests use real SQLite files through `SqliteFile`, which clears the connection pool and deletes the directory, `-wal` and `-shm` files included, even when the test fails. Anything that makes a call wait for a SQLite lock runs it on another thread: the provider executes async calls synchronously.
 - [ ] No EF Core type outside the EF namespace (`NoTypeOutsideTheEfNamespace_...`), no provider package in the shipping project, no `Task.Run`, `EnsureCreated` or `Migrate`, and the trim and AOT annotations unchanged unless the decision changes (`EfBoundaryTests`). After a change to EF code, re-run the manual Native AOT publish in [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot): the Roslyn analyzers do not see what ILC sees.
 - [ ] Only SQLite is tested. Do not claim another provider without running it (roadmap R-15).
-- [ ] No performance claim without a measurement: none has been made for this writer.
+- [ ] `WriterBackedFlowTests` is the reference for how a host gates an action on a COMMITTED receipt from this writer (a lost acknowledgement, an UNKNOWN receipt and its retry, an injected failure). Keep it passing and truthful.
+- [ ] No performance claim without a measurement. A write on a SQLite file was measured ([performance](../performance.md#the-jsonl-and-ef-core-writers)); rerun `EfWriterBenchmarks` after a change to the write path, the durability check or the resolution read, and update the page. The figure is for SQLite on one machine: no other provider is claimed.
 
 ## Constants
 

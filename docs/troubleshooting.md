@@ -44,7 +44,7 @@ You read them through an `IAuditWriter` reference and the writer does not implem
 
 ## Why does my host reject a writer for a durable route?
 
-The route accepts only a writer that reports `Durable`, with the identity you configured. `MemoryAuditWriter` reports `Volatile`, a file writer reports `BestEffortPersistent`, and an older writer reports `Unspecified`. None can satisfy the route. `EfAuditWriter<TContext>` reports `Durable`; the JSONL writer never will. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+The route accepts only a writer that reports `Durable`, with the identity you configured. Every other level, including that of an older writer, fails the check ([the levels](durable-evidence.md#choosing-and-checking-the-authoritative-writer)). `EfAuditWriter<TContext>` reports `Durable`; the JSONL and memory writers never will. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
 
 ## What do FAILED / `Saturated` and FAILED / `StorageUnavailable` mean?
 

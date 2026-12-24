@@ -25,8 +25,8 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
 | COMMITTED | The exact event is durably committed by an authoritative writer. | A durable writer only: `EfAuditWriter<TContext>`, and only when it has verified durability. `MemoryAuditWriter` and `JsonlAuditWriter` never return it. |
-| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `MemoryAuditWriter`, on retention and on an identical retry. `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. `EfAuditWriter<TContext>`, when the row is stored but durability could not be verified. |
-| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. `JsonlAuditWriter` and `EfAuditWriter<TContext>` also on a full admission limit and on storage that could not be used before anything was sent. |
+| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. `EfAuditWriter<TContext>`, when the row is stored but durability could not be verified. `MemoryAuditWriter`, on retention and on an identical retry. |
+| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `JsonlAuditWriter` and `EfAuditWriter<TContext>`, on cancellation, conflict and oversize, on a full admission limit and on storage that could not be used before anything was sent. `MemoryAuditWriter`, on cancellation, conflict and oversize only. |
 | UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and `EfAuditWriter<TContext>`, when a save failed and one read could not find the row. `MemoryAuditWriter` never returns it. |
 
 The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable`, `None`) says why. FAILED means this append stored nothing and UNKNOWN means it may have. [Errors and outcomes](errors-and-outcomes.md) says which pairs are valid and what to do with each.
@@ -49,11 +49,7 @@ This section is the single source for receipt trust.
 
 ## Writer capabilities
 
-A writer can describe itself through `IAuditWriter.WriterId` (the identity on its receipts, or `null`) and `IAuditWriter.Durability`: `Unspecified` (it does not say, as with every older one-method writer), `Volatile` (memory only), `BestEffortPersistent` (survives the process, but never claims COMMITTED) or `Durable` (may return COMMITTED when it has established durability). Only a writer that reports `Durable` returns COMMITTED (the invariant `only-durable-writers-commit`). The members let a host reject an unsuitable writer when it starts. They are claims, not proof, so the gate on an action stays `IsCommittedFor`. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
-
-## What the memory writer can and cannot claim
-
-It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it reports `Volatile` and returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. Its failures are `Cancelled`, `Conflict` and `EventTooLarge` only. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
+A writer can describe itself through `IAuditWriter.WriterId` (the identity on its receipts, or `null`) and `IAuditWriter.Durability` (what it says it can promise). The four levels, and which may return COMMITTED, are defined once in [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer). Only a writer that reports `Durable` returns COMMITTED (the invariant `only-durable-writers-commit`). The members let a host reject an unsuitable writer when it starts. They are claims, not proof, so the gate on an action stays `IsCommittedFor`.
 
 ## What the JSONL writer can and cannot claim
 
@@ -62,6 +58,10 @@ It can claim that it wrote the line and flushed it to the operating system (ACCE
 ## What the EF Core writer can and cannot claim
 
 It can claim COMMITTED when a save succeeded **and** it has established that the save is durable: for SQLite, `PRAGMA synchronous` is FULL or EXTRA on the connection it saved with and the main database is a file; for any other provider, only when the host asserts it (`AssertDurableCommit`). It claims ACCEPTED when the row is stored but durability is not established, FAILED when this append stored nothing, and UNKNOWN when a save failed and one read of the stored row could not settle it. It reports `Durable` as a capability, not as a promise about one write, so a host still gates every action on `IsCommittedFor`. It cannot claim durability it did not verify: an in-memory SQLite database, `synchronous` of `OFF` or `NORMAL` and any unasserted provider give ACCEPTED. Only SQLite is tested. Details: [EF Core writer](ef-writer.md).
+
+## What the memory writer can and cannot claim
+
+It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it reports `Volatile` and returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. Its failures are `Cancelled`, `Conflict` and `EventTooLarge` only. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
 
 ## Routes and what to expect
 
