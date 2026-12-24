@@ -7,8 +7,9 @@ namespace EccentricWare.Web3.Auditing.Benchmarks;
 /// <summary>
 /// Retained behaviour of the JSONL writer under rotation. A small file size and a small quota make the writer rotate and delete
 /// many times. Pass 1 times the writes and counts allocation and garbage collections with no other work in the loop. Pass 2 lists
-/// the directory after every write and checks that the bytes on disk never exceed the quota. Event construction and the first size
-/// and fingerprint pass are outside both passes.
+/// the directory after every write and checks that the bytes on disk never exceed the quota. Pass 2 is the independent check: the
+/// "balance" line of pass 1 adds up the writer's own statistics against one another, so it checks the bookkeeping and not the disk.
+/// Event construction and the first size and fingerprint pass are outside both passes.
 /// </summary>
 internal static class JsonlRotationScenario
 {
@@ -95,7 +96,7 @@ internal static class JsonlRotationScenario
         Console.WriteLine($"  files created: {s.FilesCreated:N0}; rotations: {s.FilesCreated - 1:N0}");
         Console.WriteLine($"  quota deletions: {s.QuotaDeletedFiles:N0} files, {s.QuotaDeletedBytes:N0} bytes; age expiries: {s.ExpiredFiles:N0} files, {s.ExpiredBytes:N0} bytes; deletion failures: {s.DeletionFailures:N0}; degraded: {s.IsDegraded}");
         Console.WriteLine($"  at the end: {files} audit files holding {bytes:N0} bytes on disk (statistics: {s.TotalBytesOnDisk:N0}); quota {MaxTotalBytes:N0}; within quota: {bytes <= MaxTotalBytes}");
-        Console.WriteLine($"  balance: appended bytes {s.AppendedBytes:N0} = deleted {s.QuotaDeletedBytes + s.ExpiredBytes:N0} + on disk {s.TotalBytesOnDisk:N0}: {s.AppendedBytes == s.QuotaDeletedBytes + s.ExpiredBytes + s.TotalBytesOnDisk}");
+        Console.WriteLine($"  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes {s.AppendedBytes:N0} = deleted {s.QuotaDeletedBytes + s.ExpiredBytes:N0} + on disk {s.TotalBytesOnDisk:N0}: {s.AppendedBytes == s.QuotaDeletedBytes + s.ExpiredBytes + s.TotalBytesOnDisk}");
         Console.WriteLine();
     }
 

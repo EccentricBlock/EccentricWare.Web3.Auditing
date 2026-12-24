@@ -1,3 +1,4 @@
+SUPERSEDED, kept as recorded (see docs/performance.md). The EF rows labelled rollback-journal in this file ran in WAL: EF Core's EnsureCreated leaves a new SQLite file in WAL and the benchmark did not change the mode, so the two EF rows are not two journal modes. The JSONL row was measured before the JSONL retention, deduplication and sequence fixes. Replaced by writers-rerun-bdn-run1.txt to writers-rerun-bdn-run5.txt.
 BenchmarkDotNet output for the JSONL and EF Core writer benchmarks, run 3 of 4. Summary tables are BenchmarkDotNet's own (markdown report).
 Below them, the iteration lines and tally lines are copied unchanged from the BenchmarkDotNet log; its build command lines are left out because they carry local paths.
 WorkloadActual lists every measured iteration. WorkloadResult lists the iterations BenchmarkDotNet kept: by default it removes upper outliers before it computes the mean, so a table mean can be lower than the mean of the WorkloadActual lines.

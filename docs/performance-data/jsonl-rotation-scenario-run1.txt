@@ -1,3 +1,4 @@
+SUPERSEDED, kept as recorded (see docs/performance.md). Measured before the JSONL retention, deduplication and sequence fixes. Its balance line is the writer's own counters, not independent evidence. Replaced by jsonl-rotation-rerun-run1.txt to jsonl-rotation-rerun-run6.txt.
 Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
 Server GC: False, logical processors: 16
 Scratch directory variable AUDITING_BENCH_DIRECTORY: set

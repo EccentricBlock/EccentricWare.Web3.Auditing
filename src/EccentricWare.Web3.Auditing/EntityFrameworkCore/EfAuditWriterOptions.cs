@@ -39,15 +39,18 @@ public sealed class EfAuditWriterOptions
     public int MaxWaitingWrites { get; init; } = DefaultMaxWaitingWrites;
 
     /// <summary>
-    /// The command timeout applied to the writer's contexts (<c>Database.SetCommandTimeout</c>), rounded up to whole seconds by EF Core.
-    /// For SQLite it also bounds how long a command waits for a database lock. Must be positive. The default is
-    /// <see cref="DefaultTimeoutSeconds"/> seconds.
+    /// The command timeout applied to the writer's contexts (<c>Database.SetCommandTimeout</c>). The writer rounds it up to whole
+    /// seconds before it calls EF Core, which would truncate it (200 ms would become 0, which providers read as no timeout). For SQLite
+    /// it also bounds how long each command waits for a database lock (each durability PRAGMA and the save), and because SQLite runs synchronously the calling thread is blocked
+    /// for that time. Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
     /// </summary>
     public TimeSpan CommandTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 
     /// <summary>
     /// The time allowed for the one resolution read that follows an uncertain write. It is the timeout of its own cancellation token and
-    /// its command timeout, and it never uses the caller's token. Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
+    /// its command timeout (rounded up to whole seconds), and it never uses the caller's token. It is not a hard bound on SQLite: the
+    /// token fires at this value but cannot interrupt a SQLite command that has started, the command timeout is a whole number of
+    /// seconds, and SQLite runs synchronously, so a 200 ms value can block the calling thread for up to 1 second. Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
     /// </summary>
     public TimeSpan ResolutionTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 

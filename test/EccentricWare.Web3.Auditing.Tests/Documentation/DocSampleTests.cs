@@ -1,3 +1,4 @@
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using System.Text.Json;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
@@ -77,8 +78,8 @@ public sealed class DocSampleTests
         Web3AuditEvent conflicting = (EventSpec.Decision() with { EventId = decision.EventId, Scope = decision.Scope, OperationId = decision.OperationId, Disposition = AuditDisposition.Deny }).Build();
         AuditReceipt conflict = await writer.WriteAsync(conflicting, CancellationToken.None);
 
-        Assert.StartsWith("held by a volatile", DocSamples.Describe(retained, writer.WriterId, decision));
-        Assert.StartsWith("an identical event", DocSamples.Describe(duplicate, writer.WriterId, decision));
+        Assert.StartsWith("stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)", DocSamples.Describe(retained, writer.WriterId, decision));
+        Assert.StartsWith("an identical event is already stored, but not verified durable", DocSamples.Describe(duplicate, writer.WriterId, decision));
         Assert.StartsWith("cancelled", DocSamples.Describe(cancelled, writer.WriterId, decision));
         Assert.StartsWith("the writer is at its admission limit", DocSamples.Describe(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, writer.WriterId, decision), writer.WriterId, decision));
         Assert.StartsWith("the storage could not be used", DocSamples.Describe(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable, writer.WriterId, decision), writer.WriterId, decision));
@@ -89,10 +90,43 @@ public sealed class DocSampleTests
         AuditReceipt committed = new(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", decision);
         Assert.IsTrue(DocSamples.MayDispatch(committed, "durable-1", decision));
         Assert.IsFalse(DocSamples.MayDispatch(committed, "mirror-1", decision));
-        Assert.AreEqual("durably committed", DocSamples.Describe(committed, "durable-1", decision));
+        Assert.AreEqual("committed, and the writer had checked the settings that make a commit durable", DocSamples.Describe(committed, "durable-1", decision));
 
         AuditReceipt unknown = new(AuditReceiptStatus.Unknown, AuditReceiptReason.None, "durable-1", decision);
         Assert.StartsWith("ambiguous", DocSamples.Describe(unknown, "durable-1", decision));
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ReceiptSample_DescribesADurableWritersAcceptedReceipt_AsStoredButNotVerified_NotAsVolatileOrBestEffort()
+    {
+        // An EF Core writer reports Durable. On synchronous=NORMAL it stores the row and answers ACCEPTED, because it cannot verify
+        // durability. The sample must not call that a volatile or best-effort writer's receipt.
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        EfAuditWriter<AuditTestContext> writer = new(file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor("synchronous=NORMAL"))), new EfAuditWriterOptions());
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt first = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt again = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual(AuditWriterDurability.Durable, ((IAuditWriter)writer).Durability);
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (first.Status, first.Reason));
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry), (again.Status, again.Reason));
+        Assert.Contains("a durable writer that could not verify", DocSamples.Describe(first, writer.WriterId, entry));
+        Assert.Contains("a durable writer that could not verify", DocSamples.Describe(again, writer.WriterId, entry));
+        Assert.DoesNotContain("held by a volatile", DocSamples.Describe(first, writer.WriterId, entry));
+    }
+
+    [TestMethod]
+    public void ReceiptSample_ADescriptionOfAReasonlessPair_SaysToCheckTheStatus_NotThatNothingWasStored()
+    {
+        // ACCEPTED / None and COMMITTED are coherent pairs that mean stored. FAILED / None means nothing was stored.
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        AuditReceipt accepted = new(AuditReceiptStatus.Accepted, AuditReceiptReason.None, "w", entry);
+        AuditReceipt failed = new(AuditReceiptStatus.Failed, AuditReceiptReason.None, "w", entry);
+
+        Assert.AreEqual("no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it", DocSamples.Describe(accepted, "w", entry));
+        Assert.AreEqual("no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it", DocSamples.Describe(failed, "w", entry));
     }
 
     [TestMethod]
@@ -107,7 +141,7 @@ public sealed class DocSampleTests
         Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
         Assert.IsFalse(receipt.IsCommittedFor(receipt.WriterId, decision));
         Assert.HasCount(1, Directory.GetFiles(dir.Path, "audit-*.jsonl"));
-        Assert.StartsWith("held by a volatile or best-effort", DocSamples.Describe(receipt, receipt.WriterId, decision));
+        Assert.StartsWith("stored, but not verified durable (volatile, best-effort", DocSamples.Describe(receipt, receipt.WriterId, decision));
     }
 
     [TestMethod]

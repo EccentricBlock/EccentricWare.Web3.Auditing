@@ -325,6 +325,58 @@ public sealed class EfAuditWriterResolutionTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public async Task ADurabilityCheckBlockedByAnotherConnectionsLock_WaitsOnlyAsLongAsTheCommandTimeout_ThenIsFailedAsStorageUnavailable_BecauseNothingWasStored()
+    {
+        // In a rollback-journal database (not WAL) an EXCLUSIVE lock also blocks the PRAGMA journal_mode read, which the writer runs
+        // before the save. Those PRAGMAs are raw ADO.NET commands, so Database.SetCommandTimeout does not reach them unless the writer
+        // sets CommandTimeout on each one: without that, SQLite's own 30 second default applies.
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        file.Execute("PRAGMA journal_mode=DELETE");
+        EfAuditWriter<AuditTestContext> writer = NewWriter(
+            file.NewFactory(),
+            new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(1), ResolutionTimeout = TimeSpan.FromSeconds(12) }); // above the test's 10 s upper bound, so using it for the PRAGMAs would fail the test
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        AuditReceipt blocked;
+        TimeSpan waited;
+
+        using (SqliteConnection holder = new(file.ConnectionString))
+        {
+            holder.Open();
+            using SqliteCommand begin = holder.CreateCommand();
+            begin.CommandText = "BEGIN EXCLUSIVE";
+            begin.ExecuteNonQuery();
+
+            // Microsoft.Data.Sqlite runs async calls synchronously, so the blocked write must run on another thread.
+            Task<(AuditReceipt Receipt, TimeSpan Waited)> write = Task.Run(async () =>
+            {
+                Stopwatch clock = Stopwatch.StartNew();
+                AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+                return (receipt, clock.Elapsed);
+            });
+            try
+            {
+                (blocked, waited) = await write;
+            }
+            finally
+            {
+                using SqliteCommand rollback = holder.CreateCommand();
+                rollback.CommandText = "ROLLBACK";
+                rollback.ExecuteNonQuery();
+            }
+        }
+
+        Assert.AreEqual((AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable), (blocked.Status, blocked.Reason), "the durability check failed before the save began, so nothing was stored");
+        Assert.IsGreaterThanOrEqualTo(900, (long)waited.TotalMilliseconds, "the check waited for the lock");
+        Assert.IsLessThan(10_000, (long)waited.TotalMilliseconds, "the wait is bounded by CommandTimeout, not by SQLite's own default of 30 seconds");
+        Assert.AreEqual(0, file.RowCount());
+
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (retry.Status, retry.Reason), "once the lock is gone the same event is stored");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task AShortLockHeldByAnotherConnection_IsWaitedOutWithinTheCommandTimeout()
     {
         using SqliteFile file = new SqliteFile().CreateSchema();

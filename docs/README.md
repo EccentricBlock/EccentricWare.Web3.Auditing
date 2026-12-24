@@ -41,24 +41,39 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 
 ## What the tests check in these pages
 
-`DocumentationTests` and `DocSampleTests` check exactly this, and nothing else about the prose:
+`DocumentationTests` (in several files), `DocSampleTests` and `WriterSwitchingTests` check exactly this, and nothing else about the prose.
 
-- every C# fence is preceded by `<!-- sample: name -->` on the line before it and matches a compiled region in `test/EccentricWare.Web3.Auditing.Tests/Documentation/DocSamples.cs`. A using, namespace and class wrapper may be added around the sample, but the sample lines must be unchanged. Every region is used by some page, and the samples are also run (`DocSampleTests`);
-- no C# fence renders a `// sample:` marker inside the code (`NoDocument_RendersASampleMarkerInsideACodeBlock`);
-- every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main` resolves to a local file. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path;
-- the limits tables (event reference, memory writer, JSONL writer, EF Core writer, package README) equal the constants in code, and the largest-event size equals a constructed event; the minimum per-event limit that the package README also states in a sentence equals the constant;
-- the multibyte size table in the encoded-size model equals the sizes computed by the library, and the documented known-answer fingerprint, the 225-byte and 128-byte sizes and the FNV test vectors equal the code;
-- the constructor block in the event reference equals the reflected constructor;
-- every `json` fence parses and has the byte size it declares in `<!-- json-size: N -->`;
-- every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`);
-- no page contains a local path or an attribution line;
-- the durability table in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer) lists exactly the values of `AuditWriterDurability` and says which may return COMMITTED, and the status and reason matrix in [errors and outcomes](errors-and-outcomes.md#which-reasons-each-status-allows) equals what the `AuditReceipt` constructor accepts (`TheDurabilityTable_MatchesTheEnum...`, `TheCoherenceMatrix_MatchesTheReceiptConstructor`);
-- the JSONL writer page: its settings table lists every option with its type and default, its statistics table lists every statistic, and every status and reason pair in its receipt table is one the `AuditReceipt` constructor accepts and none is COMMITTED (`TheJsonl...` tests in `DocumentationTests`);
-- the EF Core writer page: its schema table equals the EF Core model (columns, types, nullability, lengths, key and index), its settings table lists every option with its type and default, its limits table equals the constants, and every status and reason pair in its receipt table is one the `AuditReceipt` constructor accepts (`TheEf...` tests in `DocumentationTests`);
-- every raw data file the [performance](performance.md) page names exists in `docs/performance-data/`, and a name with a star matches at least one file (`EveryRawDataFile_ThePerformancePageNames_ExistsInThePerformanceDataFolder`); the figures themselves are not checked;
-- the roadmap exists, is linked from the entry document and the decision log, and keeps its R-1 item (`TheRoadmap_Exists_IsLinkedFromTheEntryDocumentAndTheDecisionLog_AndKeepsItemR1`);
-- a fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`).
+**Samples and fences**
 
-Everything else is **not** checked by a test: claims in prose, every table other than those named, and the numbers in the performance page, which are copied by hand from the raw output in `docs/performance-data/`. Tests that build a non-ASCII identifier are skipped under invariant globalization mode.
+- Every C# fence (`csharp`, `cs` or `c#`, in any case, with or without trailing words) is preceded by `<!-- sample: name -->` on the line before it and matches a compiled region in `test/EccentricWare.Web3.Auditing.Tests/Documentation/DocSamples.cs`. A using, namespace and class wrapper may be added around the sample, but the sample lines must be unchanged. Every region is used by some page, and the samples are also run (`DocSampleTests`).
+- A fence in a language other than `text`, `json`, `bash` or `mermaid` fails the build, so a C# block cannot hide under an unusual spelling (`EveryFence_HasAKnownLanguage_SoNoCSharpBlockEscapesTheSampleCheck`).
+- No C# fence renders a `// sample:` marker inside the code (`NoDocument_RendersASampleMarkerInsideACodeBlock`).
+- Every `json` fence parses and has the byte size it declares in `<!-- json-size: N -->`.
+
+**Links and structure**
+
+- Every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main` resolves to a local file and, where it names one, to a heading in it. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path.
+- Every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`).
+- A fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`), and the roadmap exists, is linked from the entry document and the decision log and keeps its R-1 item.
+- No page contains a local path (a Unix home, user, temporary or mounted path, a tilde path, a Windows drive or user path, a file URL), an attribution or generated-by statement (a co-author trailer, a statement that a tool produced the text, a model or vendor name) or an emoji (`Documents_ContainNoLocalPathsOrAttributionOrEmoji`, with its patterns listed in the test).
+- Every backticked name that looks like a test (it starts with a capital and has an underscore, or is 25 characters or more) exists as a name in the code of `src`, `test` or `bench` or in a build file, and a name ending in `...` is the start of one (`EveryTestNameTheDocsMention_ExistsInTheTestSources`). A name that only a string or a comment spells does not count.
+
+**Tables and figures equal to code**
+
+- The limits tables (event reference, memory writer, JSONL writer, EF Core writer, package README) equal the constants in code, in every globalization mode. The largest-event row equals a constructed event (`TheLimitsTables_LargestEventRow_MatchesAConstructedEvent`). The minimum per-event limit that the package README also states in a sentence equals the constant.
+- The multibyte size table in the encoded-size model equals the sizes the library computes (`TheMultibyteSizeTable_AsciiRows_MatchTheCode` in every mode, `TheMultibyteSizeTable_NonAsciiRows_MatchTheCode`), and the documented known-answer fingerprint, the 225-byte and 128-byte sizes and the FNV test vectors equal the code.
+- The constructor block in the event reference equals the reflected constructor.
+- The durability table in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer) lists exactly the values of `AuditWriterDurability` and says which may return COMMITTED, and the status and reason matrix in [errors and outcomes](errors-and-outcomes.md#which-reasons-each-status-allows) equals what the `AuditReceipt` constructor accepts (`TheDurabilityTable_ListsExactlyTheEnumValues_AndOnlyDurableMayCommit`, `TheCoherenceMatrix_MatchesTheReceiptConstructor`).
+- The JSONL writer page: its settings table lists every option with its type and default, its statistics table lists every statistic, and every status and reason pair in its receipt table is one the `AuditReceipt` constructor accepts and none is COMMITTED (`TheJsonl...` tests in `DocumentationTests`).
+- The EF Core writer page: its schema table equals the EF Core model (columns, types, nullability, lengths, key and index), its settings table lists every option with its type and default, its limits table equals the constants, and every status and reason pair in its receipt table is one the `AuditReceipt` constructor accepts (`TheEf...` tests in `DocumentationTests`).
+- In every receipt table that has a "Stored by this append?" column, that column agrees with the status and reason: FAILED stores nothing, UNKNOWN maybe, and the rest yes or already stored (`TheStoredColumn_OfEveryReceiptTable_AgreesWithTheStatusAndReason`).
+- Every numbered or named pair of SQLite `synchronous` levels in any page is the pair that gives COMMITTED or the pair that gives ACCEPTED when the EF Core writer is run on a file at each level (`TheSynchronousLevelsThePagesName_AreExactlyTheOnesThatGiveCommitted_AndTheOthersGiveAccepted`).
+- The EF Core writer page's durability table names exactly the journal modes the writer treats as crash safe (`TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe`).
+- The credential markers listed in the privacy page are exactly the ones in code, and each is rejected in an identifier and accepted in a code (`TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode`).
+- The blank-looking letters that the event reference lists as a known limit are accepted today (`TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`), so a change to the rule also forces the page to change.
+- The order-of-checks table in [Switching writers](concepts.md#switching-writers) and the rules in [Combining the JSONL and EF Core writers](durable-evidence.md#combining-the-jsonl-and-ef-core-writers) describe behaviour that `WriterSwitchingTests` runs against the real writers; the table text itself is not read by a test. A context with no provider throws `InvalidOperationException` through the returned task, as the errors page says.
+- Every raw data file the [performance](performance.md) page names exists in `docs/performance-data/`, and a name with a star matches at least one file (`EveryRawDataFile_ThePerformancePageNames_ExistsInThePerformanceDataFolder`). The figures themselves are not checked.
+
+**Not checked by any test.** Claims in prose; every table other than those named; the "When" and "What the caller should do" columns of the receipt tables (only their status and reason, and their stored column, are checked); the rule texts in the EF and JSONL pages beyond the `synchronous` levels above (for example the journal-mode rule anywhere except the EF Core writer page's durability table, and that a file exactly `MaxFileAge` old is kept); the links to outside sites; spelling; and the numbers in the performance page, which are copied by hand from the raw output in `docs/performance-data/`. A mutation of such a sentence passes the documentation tests. Tests that build a non-ASCII identifier are reported as inconclusive under the .NET "invariant globalization" mode; the ASCII rows of the limits and multibyte tables are still checked there.
 
 Local-only inputs (`docs/specs/`, `deps/`) are git-ignored and not linked here. [agent-start-here.md](../agent-start-here.md) summarises what an agent needs from them.

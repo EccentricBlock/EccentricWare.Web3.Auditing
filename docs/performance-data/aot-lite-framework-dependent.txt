@@ -1,0 +1,47 @@
+Native AOT and trimming check: scenario (c), the same consumer, ordinary framework-dependent publish
+Date: 24 December 2026, about 14:49 to 14:55 UTC, by hand, run once. Evidence for docs/compatibility-and-versioning.md ("Trimming and Native AOT"). Not an automated test.
+Machine and tools: Ubuntu 26.04.1 LTS, Linux 7.0.0-56-generic x64; Intel Core Ultra 9 185H as a VMware guest, 16 virtual CPUs; .NET SDK 10.0.116; runtime 10.0.16; ILCompiler (Microsoft.DotNet.ILCompiler) 10.0.16, `-r linux-x64`. The machine was shared and busy (see writers-rerun-environment.txt for the load); that does not affect what a publish reports.
+Project: a scratch copy of the shipping project (the working tree with the uncommitted writer fixes, not a packed package) referenced by ProjectReference from a scratch consumer, under the repository's Directory.Build.props (warnings as errors, analysis level latest-recommended) and central package pins (EF Core 10.0.15, Sqlite provider 10.0.15 for the EF consumer only). Restore used a NuGet.config with ONE source, the local package cache, so nothing came from the network and nothing outside the approved pins and their transitive packages was needed (restore succeeded).
+<scratch> stands for the scratch directory and <package cache> for the local NuGet package cache; local paths and user names are otherwise removed. Warning and error text is copied unchanged apart from that.
+Limits: one platform (linux-x64), one SDK, one run of each scenario, one consumer program per scenario. What the consumer calls is listed below; other call shapes were not tried.
+
+Consumer: the one in aot-lite-native.txt (same project file and program).
+
+Command:
+dotnet publish lite/lite.csproj -c Release -o out/lite-fdd
+
+Result:
+- Exit code 0. Lines containing "warning" in the publish output: 0.
+- The output folder holds 20 files. Files named Microsoft.EntityFrameworkCore*: 3. Files named Microsoft.Extensions*: 9. Together 12 EF-related assemblies, which a consumer of only the JSONL and memory writers still ships when it neither trims nor compiles ahead of time.
+- Run with `dotnet lite.dll` (exit code 0): memory: Accepted / Retained; jsonl: Accepted / Retained; files: 1, lines: 1.
+
+Files in the output folder:
+EccentricWare.Web3.Auditing.dll
+EccentricWare.Web3.Auditing.pdb
+EccentricWare.Web3.Auditing.xml
+Microsoft.EntityFrameworkCore.Abstractions.dll
+Microsoft.EntityFrameworkCore.Relational.dll
+Microsoft.EntityFrameworkCore.dll
+Microsoft.Extensions.Caching.Abstractions.dll
+Microsoft.Extensions.Caching.Memory.dll
+Microsoft.Extensions.Configuration.Abstractions.dll
+Microsoft.Extensions.DependencyInjection.Abstractions.dll
+Microsoft.Extensions.DependencyInjection.dll
+Microsoft.Extensions.Logging.Abstractions.dll
+Microsoft.Extensions.Logging.dll
+Microsoft.Extensions.Options.dll
+Microsoft.Extensions.Primitives.dll
+lite
+lite.deps.json
+lite.dll
+lite.pdb
+lite.runtimeconfig.json
+
+Publish output:
+  Determining projects to restore...
+  Restored <scratch>/src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj (in 391 ms).
+  Restored <scratch>/lite/lite.csproj (in 391 ms).
+  EccentricWare.Web3.Auditing -> <scratch>/src/EccentricWare.Web3.Auditing/bin/Release/net10.0/EccentricWare.Web3.Auditing.dll
+  lite -> <scratch>/lite/bin/Release/net10.0/lite.dll
+  lite -> <scratch>/out/lite-fdd/
+exit code: 0

@@ -22,7 +22,7 @@ The long-hex check rejects 40 or more hex digits. Use a truncated digest, base32
 
 The event's canonical encoded size exceeds the writer's `MaxEventBytes`. A default writer admits every valid event, so this means you configured a smaller limit. See [Memory writer](memory-writer.md#options-and-limits) and the [encoded-size model](encoded-size-model.md).
 
-## Why does 17 finding codes, or a duplicated code, throw?
+## Why do 17 finding codes, or a duplicated code, throw?
 
 The type never truncates or deduplicates: that would hide a finding, so it rejects the whole event. Cap and de-duplicate codes before you construct the event. See [Event reference](event-reference.md#the-event-never-omits-it-rejects).
 
@@ -84,7 +84,7 @@ Retention orders files by their name, which carries the clock at creation. A clo
 
 ### My writer says ACCEPTED but I cannot find the file
 
-Something deleted the open file or its directory. The writer does not notice until its next rotation, and until then it writes into the unlinked file. See [Known limits](jsonl-writer.md#known-limits).
+Something deleted the open file or its directory. The writer does not notice until its next rotation, and until then, on Unix, it writes into the unlinked file (on Windows the open file cannot be deleted). See [Known limits](jsonl-writer.md#known-limits).
 
 ### Why did constructing a second JSONL writer throw `IOException`?
 
@@ -100,23 +100,23 @@ The [EF Core writer page](ef-writer.md) owns the behaviour. Short answers:
 
 ### Why ACCEPTED and not COMMITTED from the EF Core writer?
 
-It could not establish durability for that write. On SQLite: `PRAGMA synchronous` is not FULL or EXTRA on the connection the write used (a connection string, a connection interceptor or the host set `NORMAL` or `OFF`), or the database is in memory. On another provider: `AssertDurableCommit` is not set. `AssertDurableCommit` has no effect on SQLite. See [When durability is established](ef-writer.md#when-durability-is-established).
+It could not verify durability for that write. On SQLite: `PRAGMA synchronous` is not FULL or EXTRA on the connection the write used (a connection string, a connection interceptor or the host set `NORMAL` or `OFF`), the journal mode is MEMORY or OFF, or the database is in memory. On another provider: `AssertDurableCommit` is not set. `AssertDurableCommit` has no effect on SQLite. See [When durability is established](ef-writer.md#when-durability-is-established).
 
 ### Why does `WriteAsync` throw `InvalidOperationException`?
 
-It is a misconfiguration, and the writer stored nothing. Three causes: an ambient `TransactionScope` is active (write outside it or inside a `TransactionScopeOption.Suppress` scope), the factory returned a context that already has a transaction (return a clean context on its own connection), or the context's model does not call `modelBuilder.AddWeb3Auditing()`. See [Transactions](ef-writer.md#transactions).
+It is a misconfiguration, and the writer stored nothing. Three causes: an ambient `TransactionScope` is active (write outside it or inside a `TransactionScopeOption.Suppress` scope), the factory returned a context that already has a transaction (return a clean context on its own connection), or the context's model does not call `modelBuilder.AddWeb3Auditing()`. A context that cannot build its model at all, for example one with no database provider configured, throws the same exception through the returned task. See [Transactions](ef-writer.md#transactions).
 
 ### Why FAILED / `StorageUnavailable` every time?
 
-Something fails before the save: the factory throws, the connection cannot be opened (a wrong path, a missing directory, a permission) or the durability check fails. The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
+Something fails before the save: the factory throws, the connection cannot be opened (a wrong path, a missing directory, a permission) or the durability check fails (including a lock timeout in a rollback-journal database, where a PRAGMA waits up to `CommandTimeout` and then gives up). The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
 
 ### Why UNKNOWN from the EF Core writer?
 
-A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. Write the same event again. A SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause: find the long transaction, or raise `CommandTimeout`.
+A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. Write the same event again: while the cause persists the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. In a WAL database a SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause (in a rollback-journal database the durability check times out first and the receipt is FAILED / `StorageUnavailable`, see above): find the long transaction, or raise `CommandTimeout`.
 
 ### Why does `WriteAsync` block my thread on SQLite?
 
-The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout`, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (not tested: [roadmap R-15](agents/roadmap.md#other-items)).
+The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout` for each durability PRAGMA and for the save, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (not tested: [roadmap R-15](agents/roadmap.md#other-items)).
 
 ### Why FAILED / `Conflict` for two events that differ only by case?
 

@@ -144,20 +144,20 @@ internal static class DocSamples
 
         if (receipt.IsCommittedFor(authoritativeWriterId, entry))
         {
-            return "durably committed";
+            return "committed, and the writer had checked the settings that make a commit durable";
         }
 
         return (receipt.Status, receipt.Reason) switch
         {
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile or best-effort writer (not durable)",
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile or best-effort writer",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
             (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
             (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
             (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
-            _ => "this append stored nothing, or the writer gave no reason",
+            _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it",
         };
     }
     #endregion

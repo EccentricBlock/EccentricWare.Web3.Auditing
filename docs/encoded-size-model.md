@@ -96,7 +96,7 @@ A decision with every optional field at its limit (twelve 64-byte identifiers of
 
 ## Content fingerprint
 
-`ContentFingerprint` is a `ulong`: the **FNV-1a 64-bit** hash of exactly the canonical record bytes, the bytes whose count is the canonical encoded size. FNV-1a is specified in the IETF draft [The FNV Non-Cryptographic Hash Algorithm](https://datatracker.ietf.org/doc/draft-eastlake-fnv/) and on the [authors' page](http://www.isthe.com/chongo/tech/comp/fnv/).
+`ContentFingerprint` is a `ulong`: the **FNV-1a 64-bit** hash of exactly the canonical record bytes, the bytes whose count is the canonical encoded size. FNV-1a is specified in the IETF draft [The FNV Non-Cryptographic Hash Algorithm](https://datatracker.ietf.org/doc/draft-eastlake-fnv/) and on the [authors' page](https://www.isthe.com/chongo/tech/comp/fnv/).
 
 ```text
 hash = 0xcbf29ce484222325                 (offset basis)

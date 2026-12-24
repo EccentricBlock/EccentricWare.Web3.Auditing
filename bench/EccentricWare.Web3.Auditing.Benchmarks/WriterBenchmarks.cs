@@ -4,7 +4,6 @@ using EccentricWare.Web3.Auditing;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace EccentricWare.Web3.Auditing.Benchmarks;
 
@@ -90,31 +89,15 @@ internal sealed class BenchContext(DbContextOptions<BenchContext> options) : DbC
     }
 }
 
-/// <summary>Sets <c>PRAGMA synchronous=FULL</c> on every connection EF Core opens, so the setting is explicit and not left to the library default.</summary>
-internal sealed class SynchronousFullInterceptor : DbConnectionInterceptor
-{
-    public override void ConnectionOpened(System.Data.Common.DbConnection connection, ConnectionEndEventData eventData) => Apply(connection);
-
-    public override Task ConnectionOpenedAsync(System.Data.Common.DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
-    {
-        Apply(connection);
-        return Task.CompletedTask;
-    }
-
-    private static void Apply(System.Data.Common.DbConnection connection)
-    {
-        using System.Data.Common.DbCommand command = connection.CreateCommand();
-        command.CommandText = "PRAGMA synchronous=FULL";
-        command.ExecuteNonQuery();
-    }
-}
-
-/// <summary>A factory with its options built once, as a host's <c>AddDbContextFactory</c> would.</summary>
+/// <summary>
+/// A factory with its options built once, as a host's <c>AddDbContextFactory</c> would. The documented sample builds its options on
+/// every call instead, so the figures belong to this shape. It adds no interceptor: <c>synchronous</c> is the SQLite default and the
+/// writer verifies it on its own connection at every measured write.
+/// </summary>
 internal sealed class BenchContextFactory(string connectionString) : IDbContextFactory<BenchContext>
 {
     private readonly DbContextOptions<BenchContext> _options = new DbContextOptionsBuilder<BenchContext>()
         .UseSqlite(connectionString)
-        .AddInterceptors(new SynchronousFullInterceptor())
         .Options;
 
     public BenchContext CreateDbContext() => new(_options);
@@ -124,9 +107,12 @@ internal sealed class BenchContextFactory(string connectionString) : IDbContextF
 /// Cost of one write through the EF Core writer to a SQLite file database with <c>PRAGMA synchronous=FULL</c>, the setting under which
 /// the writer verifies durability and returns COMMITTED. Each iteration is preceded by an unmeasured setup that builds 128 fresh
 /// events and computes their canonical size and fingerprint, because every stored event needs a new key. The measured call is the
-/// writer alone: admission, a context from the factory, the connection, the two PRAGMA reads that verify durability, the insert
-/// and its commit. Every measured receipt must be COMMITTED / Retained or the benchmark fails at cleanup. Journal modes: the SQLite
-/// default (a rollback journal) and write-ahead logging. The figure belongs to this machine's file system and its fsync behaviour.
+/// writer alone: admission, a context from the factory, the connection, the three PRAGMA reads that verify durability, the insert
+/// and its commit. Every measured receipt must be COMMITTED / Retained or the benchmark fails at cleanup. Journal modes: a rollback
+/// journal (<c>delete</c>) and write-ahead logging (<c>wal</c>). EF Core's <c>EnsureCreated</c> leaves a new file in WAL, so setup
+/// sets the mode explicitly in both cases, then reads <c>journal_mode</c> and <c>synchronous</c> back on a connection from the
+/// measured factory and fails the run if either is not what the parameter names. The figure belongs to this machine's file system
+/// and its fsync behaviour, and to a factory whose options are built once.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 15, invocationCount: Batch, id: "EfSqliteFull")]
@@ -141,8 +127,8 @@ public class EfWriterBenchmarks : IDisposable
     private long _notCommitted;
     private long _measured;
 
-    [Params("rollback-journal", "wal")]
-    public string JournalMode { get; set; } = "rollback-journal";
+    [Params("delete", "wal")]
+    public string JournalMode { get; set; } = "delete";
 
     [GlobalSetup]
     public void Setup()
@@ -155,13 +141,34 @@ public class EfWriterBenchmarks : IDisposable
             context.Database.EnsureCreated(); // benchmark setup only: the package never creates a schema
         }
 
-        if (JournalMode == "wal")
+        if (JournalMode is not ("delete" or "wal"))
         {
-            using SqliteConnection connection = new(connectionString);
+            throw new InvalidOperationException($"Unknown journal mode parameter '{JournalMode}'.");
+        }
+
+        // EnsureCreated leaves the new file in WAL, so the mode is set explicitly for both parameters. Leaving WAL needs every other
+        // connection closed, so the pool is emptied first and the change is made on an unpooled connection. The mode is stored in the file.
+        SqliteConnection.ClearAllPools();
+        using (SqliteConnection connection = new(new SqliteConnectionStringBuilder(connectionString) { Pooling = false }.ToString()))
+        {
             connection.Open();
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "PRAGMA journal_mode=WAL";
+            command.CommandText = "PRAGMA journal_mode=" + JournalMode.ToUpperInvariant();
             command.ExecuteNonQuery();
+        }
+
+        // Read the effective settings back on a connection opened through the measured factory, the shape the writer saves with.
+        using (BenchContext probeContext = factory.CreateDbContext())
+        {
+            probeContext.Database.OpenConnection();
+            string effectiveJournal = Convert.ToString(ReadPragma(probeContext, "journal_mode"), System.Globalization.CultureInfo.InvariantCulture)!;
+            long effectiveSynchronous = Convert.ToInt64(ReadPragma(probeContext, "synchronous"), System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.Equals(effectiveJournal, JournalMode, StringComparison.OrdinalIgnoreCase) || effectiveSynchronous is not (2 or 3))
+            {
+                throw new InvalidOperationException($"The effective settings are journal_mode={effectiveJournal} and synchronous={effectiveSynchronous}; the run needs journal_mode={JournalMode} and synchronous 2 (FULL) or 3 (EXTRA).");
+            }
+
+            Console.WriteLine($"// EF setup: effective journal_mode={effectiveJournal}, synchronous={effectiveSynchronous}");
         }
 
         _writer = new EfAuditWriter<BenchContext>(factory, new EfAuditWriterOptions());
@@ -171,6 +178,13 @@ public class EfWriterBenchmarks : IDisposable
         {
             throw new InvalidOperationException($"The setup write was {receipt.Status}/{receipt.Reason}, not COMMITTED/Retained: durability was not verified.");
         }
+    }
+
+    private static object? ReadPragma(BenchContext context, string pragma)
+    {
+        using System.Data.Common.DbCommand command = context.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "PRAGMA " + pragma;
+        return command.ExecuteScalar();
     }
 
     [IterationSetup]

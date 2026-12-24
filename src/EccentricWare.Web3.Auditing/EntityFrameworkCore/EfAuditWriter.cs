@@ -19,10 +19,12 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <remarks>
 /// <para>
 /// <b>COMMITTED only when durability is established.</b> A successful save returns <see cref="AuditReceiptStatus.Committed"/> only when
-/// the writer has verified it. For SQLite it reads <c>PRAGMA synchronous</c> on the connection it saves with (2 FULL or 3 EXTRA) and
-/// checks that the main database is a file (<c>PRAGMA database_list</c>; an in-memory database is never durable). For another provider
+/// the writer has verified it. For SQLite it reads three PRAGMAs on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
+/// or 3 (EXTRA), <c>journal_mode</c> must be DELETE, TRUNCATE, PERSIST or WAL (MEMORY, OFF or any other value is not crash safe), and
+/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). For another provider
 /// it returns COMMITTED only when <see cref="EfAuditWriterOptions.AssertDurableCommit"/> is set. Otherwise it returns
-/// <see cref="AuditReceiptStatus.Accepted"/>.
+/// <see cref="AuditReceiptStatus.Accepted"/>. The writer does not check the file system, the disk's write cache or a network file
+/// system.
 /// </para>
 /// <para>
 /// <b>Uncertain saves are resolved once.</b> Any exception from the save (a primary key violation, a timeout, a lost connection,
@@ -31,7 +33,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
 /// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the failed save may have committed. Records are
-/// compared, never fingerprints alone.
+/// compared, never fingerprints alone. A retry cannot create a second row: it resolves once the database answers, and while the cause
+/// persists it can be UNKNOWN again. A missing audit table is one such cause: the save fails, and so does the read, so every write is
+/// UNKNOWN until the host has created the schema with its own migrations. A host acts only on a COMMITTED receipt.
 /// </para>
 /// <para>
 /// <b>Nothing stored.</b> A failure before the save began (the factory, the connection, the durability check) is FAILED with
@@ -40,9 +44,15 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <see cref="AuditReceiptReason.Saturated"/>, without touching the database.
 /// </para>
 /// <para>
-/// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/>, a context from the factory that already has a
-/// transaction, and a context whose model lacks <see cref="Web3AuditRecord"/> throw <see cref="InvalidOperationException"/>, before
-/// anything is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
+/// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
+/// synchronously from <see cref="WriteAsync"/>, before a task exists. A context from the factory that already has a transaction, a
+/// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
+/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned task. In every case
+/// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
+/// </para>
+/// <para>
+/// <b>Record column.</b> The <c>record</c> column must store Unicode and compare ordinally and case-sensitively. A non-Unicode column
+/// turns non-ASCII text into a replacement character, and every retry of such an event is then reported as a conflict.
 /// </para>
 /// <para>
 /// EF Core is not trim or Native AOT safe, so the constructor carries <see cref="System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute"/>
@@ -137,8 +147,9 @@ public sealed class EfAuditWriter<
     /// <returns>A receipt bound to this writer and the exact event.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// An ambient <see cref="Transaction.Current"/> exists, the factory returned a context that already has a transaction, or the
-    /// context's model lacks <see cref="Web3AuditRecord"/>. Nothing was stored.
+    /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before a task is returned. Also, through the returned
+    /// task: the factory returned a context that already has a transaction, the context's model lacks <see cref="Web3AuditRecord"/>,
+    /// the context has no provider configured, or the provider does not support transactions. Nothing was stored.
     /// </exception>
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
@@ -305,15 +316,27 @@ public sealed class EfAuditWriter<
             return _assertDurableCommit;
         }
 
-        // Open the connection now so both PRAGMAs and the save run on it. The provider package is not referenced: plain ADO.NET.
+        // Open the connection now so the PRAGMAs and the save run on it. The provider package is not referenced: plain ADO.NET.
         await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
         DbConnection connection = context.Database.GetDbConnection();
         using DbCommand command = connection.CreateCommand();
+
+        // This command is raw ADO.NET, so Database.SetCommandTimeout does not reach it: without this line SQLite's own 30 second
+        // default would apply. The one command object carries all three PRAGMAs. A timeout here stored nothing, so it is FAILED.
+        command.CommandTimeout = _commandTimeoutSeconds;
         command.CommandText = "PRAGMA synchronous";
         object? level = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (level is not (2L or 3L))
         {
             return false; // OFF (0) and NORMAL (1) can lose a committed transaction on power loss
+        }
+
+        // The journal mode is the second condition. synchronous=FULL protects nothing if the rollback journal is kept in memory or
+        // switched off: a crash during a commit can corrupt the database. Only the modes that keep a recoverable journal count.
+        command.CommandText = "PRAGMA journal_mode";
+        if (!IsCrashSafeJournalMode(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)))
+        {
+            return false;
         }
 
         command.CommandText = "PRAGMA database_list";
@@ -328,6 +351,14 @@ public sealed class EfAuditWriter<
 
         return false;
     }
+
+    // SQLite reports the mode in lower case. MEMORY, OFF and anything unrecognised (including no value) are not crash safe.
+    internal static bool IsCrashSafeJournalMode(object? mode) =>
+        mode is string name
+        && (name.Equals("delete", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("truncate", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("persist", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("wal", StringComparison.OrdinalIgnoreCase));
 
     // The failure happened before the save began: nothing was stored.
     private AuditReceipt NothingStored(Web3AuditEvent entry, CancellationToken ct) =>
@@ -368,7 +399,7 @@ public sealed class EfAuditWriter<
     }
 
     // EF Core truncates a TimeSpan to whole seconds, so 200 ms would become 0, which providers read as "no timeout" or "do not wait".
-    // Rounding up keeps every positive timeout positive.
+    // The writer rounds up before it calls SetCommandTimeout, which keeps every positive timeout positive.
     private static int WholeSeconds(TimeSpan timeout) => (int)Math.Ceiling(timeout.TotalSeconds);
 
     // A timer cannot take more than int.MaxValue milliseconds.

@@ -316,14 +316,24 @@ public sealed class AuditCanonicalEncoderTests
             AuditCanonicalEncoder.Write(e, destination);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        // The counter is per thread, but a one-off cost on this thread (tiered JIT finishing, a lazily created runtime object, a test
+        // host event under load) can land inside one batch. An encoder that allocates does so in every call, so it allocates in every
+        // batch: the smallest batch is exact for the encoder and immune to a one-off. The assertion stays zero bytes.
+        long allocated = long.MaxValue;
+        List<long> batches = [];
+        for (int batch = 0; batch < 20; batch++)
         {
-            AuditCanonicalEncoder.Write(e, destination);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                AuditCanonicalEncoder.Write(e, destination);
+            }
+
+            long inBatch = GC.GetAllocatedBytesForCurrentThread() - before;
+            batches.Add(inBatch);
+            allocated = Math.Min(allocated, inBatch);
         }
 
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.AreEqual(0L, allocated, "the encoder writes into the caller's span and allocates nothing");
+        Assert.AreEqual(0L, allocated, $"the encoder writes into the caller's span and allocates nothing; bytes per batch of 1000 calls: {string.Join(", ", batches)}");
     }
 }

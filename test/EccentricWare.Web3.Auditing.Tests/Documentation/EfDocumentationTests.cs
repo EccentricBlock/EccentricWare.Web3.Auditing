@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -91,7 +92,7 @@ public sealed partial class DocumentationTests
             }
             else
             {
-                string constantName = System.Text.RegularExpressions.Regex.Match(cell, @"`(?<name>Default\w+)`").Groups["name"].Value;
+                string constantName = Regex.Match(cell, @"`(?<name>Default\w+)`").Groups["name"].Value;
                 long constant = Convert.ToInt64(typeof(EfAuditWriterOptions).GetField(constantName, BindingFlags.Public | BindingFlags.Static)!.GetRawConstantValue(), CultureInfo.InvariantCulture);
                 object expected = actual is TimeSpan ? TimeSpan.FromSeconds(constant) : Convert.ChangeType(constant, property.PropertyType, CultureInfo.InvariantCulture);
                 Assert.AreEqual(expected, actual, $"{property.Name} defaults to {constantName}");
@@ -144,5 +145,130 @@ public sealed partial class DocumentationTests
         {
             Assert.Contains($"- **{item} ", roadmap, $"the roadmap must define {item}");
         }
+    }
+
+    [TestMethod]
+    public void TheEfPagesMigrationBlock_IsTheCompiledSampleInEfMigrationSample()
+    {
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
+        Match block = System.Text.RegularExpressions.Regex.Match(page, @"<!-- migration-sample: (?<name>\S+) -->\r?\n```cs\r?\n(?<body>.*?)```", System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.IsTrue(block.Success, "the page must show the migration sample in a cs fence after its marker");
+        Assert.AreEqual("ef-migration", block.Groups["name"].Value);
+
+        string source = File.ReadAllText(Path.Combine(Root, "test", "EccentricWare.Web3.Auditing.Tests", "Documentation", "EfMigrationSample.cs"));
+        Match region = System.Text.RegularExpressions.Regex.Match(source, @"#region sample:ef-migration\r?\n(?<body>.*?)#endregion", System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.IsTrue(region.Success);
+        string expected = Dedent(TrimBlankEdges(region.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
+        string actual = Dedent(TrimBlankEdges(block.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
+
+        Assert.AreEqual(expected, actual, "the page's migration block differs from EfMigrationSample.cs. Edit the sample first, then copy it.");
+    }
+
+    [TestMethod]
+    public void TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe()
+    {
+        List<string[]> rows = TableRows("docs/ef-writer.md", "| Provider | A successful save is COMMITTED when | Otherwise |");
+        string[] sqlite = Assert.ContainsSingle(rows.Where(r => r[0] == "SQLite").ToArray());
+        string committed = sqlite[1];
+        string otherwise = sqlite[2];
+
+        Assert.Contains("`PRAGMA journal_mode`", committed);
+        Assert.Contains("`PRAGMA synchronous` is 2 (`FULL`) or 3 (`EXTRA`)", committed);
+        foreach (string mode in new[] { "delete", "truncate", "persist", "wal", "memory", "off" })
+        {
+            bool safe = EfAuditWriter<AuditTestContext>.IsCrashSafeJournalMode(mode);
+            Assert.AreEqual(safe, committed.Contains($"`{mode}`", StringComparison.Ordinal), $"'{mode}' in the COMMITTED column");
+            if (!safe)
+            {
+                Assert.Contains($"`{mode}`", otherwise, $"'{mode}' must be listed as ACCEPTED");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TheEfPage_DoesNotCallNormalDurable_AndDoesNotPromiseThatARetryAlwaysResolves()
+    {
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
+
+        Assert.DoesNotContain("below FULL or NORMAL", page, "NORMAL is not durable: it is below FULL");
+        Assert.Contains("below FULL (OFF or NORMAL)", page);
+        Assert.DoesNotContain("A retry after UNKNOWN is safe, and resolves on the next try", page);
+        Assert.Contains("A host may act only on a COMMITTED receipt", page);
+        Assert.DoesNotContain("confirmation query", page, "the writer does read PRAGMAs on every SQLite write");
+        Assert.Contains("A missing audit table is UNKNOWN on every write", page);
+        Assert.Contains("The `record` column must store Unicode", page.Replace("**Record column encoding.** The", "The", StringComparison.Ordinal));
+    }
+
+    // SQLite's four synchronous levels, with the number PRAGMA synchronous reports for each.
+    private static readonly (string Name, int Number)[] SynchronousLevels = [("OFF", 0), ("NORMAL", 1), ("FULL", 2), ("EXTRA", 3)];
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task TheSynchronousLevelsThePagesName_AreExactlyTheOnesThatGiveCommitted_AndTheOthersGiveAccepted()
+    {
+        // Derive the truth by running the writer once per level on a SQLite file, then compare every statement of the pages with it.
+        List<(string Name, int Number)> committed = [];
+        List<(string Name, int Number)> accepted = [];
+        foreach ((string name, int number) in SynchronousLevels)
+        {
+            using SqliteFile file = new SqliteFile().CreateSchema();
+            EfAuditWriter<AuditTestContext> writer = new(file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor("synchronous=" + name))), new EfAuditWriterOptions());
+
+            AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(number + 1), CancellationToken.None);
+
+            (receipt.Status == AuditReceiptStatus.Committed ? committed : accepted).Add((name, number));
+            Assert.IsTrue(receipt.Status is AuditReceiptStatus.Committed or AuditReceiptStatus.Accepted, $"synchronous {name} gave {receipt.Status}");
+        }
+
+        string committedNumbered = string.Join(" or ", committed.Select(l => $"{l.Number} (`{l.Name}`)"));
+        string acceptedNumbered = string.Join(" or ", accepted.Select(l => $"{l.Number} (`{l.Name}`)"));
+        int numberedStatements = 0;
+        int namedStatements = 0;
+        foreach (string file in DocumentFiles())
+        {
+            string text = File.ReadAllText(file);
+
+            // "PRAGMA synchronous is 2 (`FULL`) or 3 (`EXTRA`)" and "of 0 (`OFF`) or 1 (`NORMAL`)": the numbered form, which must be
+            // the committed pair or the accepted pair as the run found them.
+            foreach (Match statement in Regex.Matches(text, @"\b\d \(`?[A-Z]+`?\)(?: or \d \(`?[A-Z]+`?\))+"))
+            {
+                string written = statement.Value.Replace("`", string.Empty, StringComparison.Ordinal);
+                Assert.IsTrue(written == committedNumbered.Replace("`", string.Empty, StringComparison.Ordinal) || written == acceptedNumbered.Replace("`", string.Empty, StringComparison.Ordinal), $"{Relative(file)} says '{statement.Value}' but the levels that give COMMITTED are '{committedNumbered}' and those that give ACCEPTED are '{acceptedNumbered}'");
+                numberedStatements++;
+            }
+
+            // "FULL or EXTRA" and "OFF or NORMAL": every pair of level names joined by "or" must be the committed pair or the accepted pair.
+            foreach (Match pair in Regex.Matches(text, @"\b(?<a>OFF|NORMAL|FULL|EXTRA)\b`? or `?\b(?<b>OFF|NORMAL|FULL|EXTRA)\b"))
+            {
+                string[] names = [pair.Groups["a"].Value, pair.Groups["b"].Value];
+                bool isCommittedPair = names.Order().SequenceEqual(committed.Select(l => l.Name).Order());
+                bool isAcceptedPair = names.Order().SequenceEqual(accepted.Select(l => l.Name).Order());
+                Assert.IsTrue(isCommittedPair || isAcceptedPair, $"{Relative(file)} pairs '{pair.Value}' but COMMITTED is given by {string.Join(" and ", committed.Select(l => l.Name))} and ACCEPTED by {string.Join(" and ", accepted.Select(l => l.Name))}");
+                namedStatements++;
+            }
+        }
+
+        CollectionAssert.AreEqual(new[] { ("FULL", 2), ("EXTRA", 3) }, committed, "only FULL and EXTRA give COMMITTED on a SQLite file");
+        Assert.IsGreaterThanOrEqualTo(2, numberedStatements, "the EF page and the durable-evidence page state the numbered rule");
+        Assert.IsGreaterThanOrEqualTo(4, namedStatements, "the pages state the named rule in several places");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AContextWithNoProvider_MakesWriteAsyncThrowInvalidOperationException_ThroughTheReturnedTask()
+    {
+        // The errors page says that a context that cannot build its model is an exception, not a receipt. A context with no database
+        // provider is the case that needs no extra package: reading its transaction or model throws outside the writer's try block.
+        // Kept beside EfAuditWriterFaultTests.AContextWithNoProviderConfigured_...: both reach the same throw, but this one pins what the
+        // errors page quotes (the message names the provider, and the task never completes with a receipt) on a context with a mapped model,
+        // and that one pins that no resolution read follows.
+        EfAuditWriter<AuditTestContext> writer = new(new TestContextFactory(_ => { }), new EfAuditWriterOptions());
+
+        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.IsFalse(task.IsCompletedSuccessfully, "no receipt was produced");
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => task);
+        Assert.Contains("provider", error.Message);
+        Assert.AreEqual(0, writer.InFlightWrites, "the slot is returned even though the write threw");
     }
 }

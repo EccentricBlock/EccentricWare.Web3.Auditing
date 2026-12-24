@@ -42,7 +42,7 @@ Do not add any of these without the maintainer's instruction. Do not add a depen
 4. [docs/agents/roadmap.md](docs/agents/roadmap.md): planned work, each item with its trigger, owner and definition of done. Check it before starting work and when preparing a release.
 5. [docs/agents/change-checklist.md](docs/agents/change-checklist.md): how to change behaviour safely, which documents to update, and the maintainer's release checklist.
 6. [docs/agents/testing-and-measurement.md](docs/agents/testing-and-measurement.md): tests, mutation checks, measurement.
-7. [docs/agents/decision-log.md](docs/agents/decision-log.md): the decisions taken.
+7. [docs/agents/decision-log.md](docs/agents/decision-log.md): the decisions taken and, at its end, the decisions the maintainer still has to make.
 8. [docs/README.md](docs/README.md): the user documentation index. The user pages own consumer behaviour. Link to them and do not repeat them.
 
 ## Repository map
@@ -68,6 +68,7 @@ Run from the repository root. `global.json` asks for SDK 10.0.100 with `rollForw
 | Restore | `dotnet restore EccentricWare.Web3.Auditing.slnx` |
 | Build (warnings are errors) | `dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental` |
 | Test | `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` |
+| Before a pull request | The numbered [verification matrix](docs/agents/testing-and-measurement.md#verification-matrix): restore, a Release build with 0 warnings, ten consecutive full runs, an invariant-globalization run, the documentation tests from a path containing `scratchpad`, the package and pack inspections, and when a benchmark rerun is needed |
 | One test or a set | `dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Name"` (a class, a method or a namespace fragment; combine with `\|`) |
 | Memory writer append, allocation and first-pass benchmarks | `dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*AppendBenchmarks*' '*FirstPassBenchmarks*' --artifacts artifacts/bdn` |
 | Sustained eviction scenario | `dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- retained` |
@@ -77,7 +78,7 @@ Run from the repository root. `global.json` asks for SDK 10.0.100 with `rollForw
 | Resolved dependencies | `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` (expect, for the shipping project, the two approved EF Core packages and their transitive ones, the private analyser and the implicit `Microsoft.NET.ILLink.Tasks`; the Sqlite provider only under the test project). Add `--vulnerable` to check for advisories. The dated graph is in the [decision log](docs/agents/decision-log.md#resolved-dependency-graph-23-december-2026) |
 | Confirm `deps/` is not a build input | `dotnet msbuild <project> -getItem:Compile` for each project; nothing resolves under `deps/` |
 | Inspect package contents | `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp directory outside the repository>`, unzip to look (the nuspec dependency group must be exactly the two EF Core packages), delete it. It produces 0.1.0 files, which are **not** a release artefact and must never be pushed. |
-| Native AOT and trim check | By hand, in a scratch tree outside the repository, after any change to the EF code: see [testing and measurement](docs/agents/testing-and-measurement.md#package-and-dependency-inspection). The Roslyn analyzers do not see what ILC sees. |
+| Native AOT and trim check | By hand, in a scratch tree outside the repository, after any change to the EF code: see [testing and measurement](docs/agents/testing-and-measurement.md#package-and-dependency-inspection). The Roslyn analysers do not see what ILC sees. |
 
 Set `MSBUILDDISABLENODEREUSE=1` for builds beside other work. Check the build error count before trusting a test count. Do not build or test while a benchmark runs.
 
@@ -113,7 +114,7 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 - XML documentation is mandatory on every public member (CS1591 is an error).
 - **The canonical record is a contract.** A field, key, name, order or encoding change alters sizes, fingerprints, retained totals and any file a JSONL writer produces. Change `AuditEncodedSize`, `AuditCanonicalEncoder`, `ReferenceEncoder`, the model page and the schema version together.
 - **A new writer** reports a non-null `WriterId` and the weakest true `Durability` (type-exact members), never returns COMMITTED unless it is `Durable`, and gets one entry in `AuditWriterRegistry` (`test/.../TestSupport/`): the reflection test fails until it has one. A writer that owns files or connections builds them per test in its registry factory and deletes them when the `WriterFixture` is disposed, even when the test fails.
-- **The JSONL writer** is a second design: one lock, synchronous I/O under it, no queue, no timer, no `Task.Run`. A change to its file format, names, lock, rotation, retention or counters is a contract change: update [the JSONL page](docs/jsonl-writer.md) (four of its tables are machine-checked), the `jsonl-*` invariants and the change checklist. Its tests inject write failures through an internal seam (`FaultInjector`); keep that seam minimal.
+- **The JSONL writer** is a second design: one lock, synchronous I/O under it, no queue, no timer, no `Task.Run`. A change to its file format, names, lock, rotation, retention or counters is a contract change: update [the JSONL page](docs/jsonl-writer.md) (four of its tables and its sizing example are machine-checked), the `jsonl-*` invariants and the change checklist. Its tests inject write failures through an internal seam (`FaultInjector`); keep that seam minimal.
 - **The EF Core writer** keeps no state between writes beyond an admission counter and a semaphore, uses a fresh context from the host's factory for every write, and never calls `Task.Run`, `EnsureCreated` or `Migrate`. A change to when COMMITTED is returned, to the one resolution rule, to the order of the checks or to the schema (a column, a length, the key, the index) is a contract change: update [the EF page](docs/ef-writer.md) (its schema, limits, settings and receipt tables are machine-checked), the `ef-*` invariants and the change checklist, and re-run the manual Native AOT publish. No EF Core type may appear outside the EF namespace. Tests inject failures with EF Core interceptors, not seams; anything that waits for a SQLite lock runs on another thread.
 - Keep the memory writer simple: one lock, no background queue, no `Task.Run`, no LINQ on the append path, no pooling. A change needs a measured bottleneck first.
 
@@ -131,7 +132,7 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 | Planned work (start, finish or change an item) | [roadmap](docs/agents/roadmap.md) |
 | Build, layout, commands | this file, [testing-and-measurement](docs/agents/testing-and-measurement.md) |
 
-`DocumentationTests` checks exactly what [docs/README.md](docs/README.md) lists. Edit the sample first, then the documents.
+`DocumentationTests`, `DocSampleTests` and `WriterSwitchingTests` check exactly what [docs/README.md](docs/README.md) lists. Edit the sample first, then the documents.
 
 ## Git and release rules
 
@@ -144,12 +145,13 @@ The full checklist is [docs/agents/change-checklist.md](docs/agents/change-check
 
 Two kinds of local material are git-ignored and are **not** in a clone.
 
-**`docs/specs/`** holds two files that the maintainer keeps and supplied locally:
+**`docs/specs/`** holds three files that the maintainer keeps and supplied locally:
 
 - `Chaindall-Verification-Architecture-v3.md`, the design ("v3");
-- `Chaindall-Auditing-Implementation-Prompt.md`, the task specification for the first increment.
+- `Chaindall-Auditing-Implementation-Prompt.md`, the task specification for the first increment;
+- `Chaindall-Auditing-Writers-Implementation-Prompt.md`, the task specification for the second increment (the JSONL and EF Core writers).
 
-You cannot fetch them. The summary below is sufficient for the work in this repository. If a decision needs the original text, stop and ask the human a focused question. What you need from them:
+You cannot fetch them. The summary below covers the first increment only: for the second, read the decision log and the roadmap, which record its decisions. It is sufficient for the work in this repository. If a decision needs the original text, stop and ask the human a focused question. What you need from them:
 
 - v3 section names: "What to build", "What v2 missed", "The request path", "Bound retained memory before tuning the decoder", "Semantics that must survive optimisation", "Shared audit contract", "EF Core integration", "Evidence and performance gates", "Delivery order and compatibility".
 - Trial limits (not measured requirements, per process): 4 KiB per encoded event, 256 events, 1 MiB total encoded payload in the memory destination. Evict oldest under both limits and expose counts. Reject an invalid required event. Encoded bytes do not predict managed heap size or RSS.
@@ -169,7 +171,7 @@ You cannot fetch them. The summary below is sufficient for the work in this repo
 
 The authoritative list, with owners, is in [decision-log](docs/agents/decision-log.md). Headlines:
 
-- The JSONL writer (the default) keeps evidence in files but never `fsync`s, never returns COMMITTED, deletes old evidence by age and quota (counted), can hold the same event twice, and owns its directory through an advisory lock. The EF Core writer is the one `Durable` writer, tested against SQLite only (PostgreSQL is unverified); on SQLite it blocks its calling thread while the database is busy. The JSONL writer was tested on Linux only (Windows behaviour is documented, not tested) and the cross-process lock by hand. Its append, the EF Core writer's write on a SQLite file and the JSONL writer under rotation were measured (four short runs, two for the scenario), on one busy virtual machine and with noisy results ([performance](docs/performance.md#the-jsonl-and-ef-core-writers)). The memory writer is volatile and loses evidence on eviction, by design and with counters.
+- The JSONL writer (the default) keeps evidence in files but never `fsync`s, never returns COMMITTED, deletes old evidence by age and quota (counted), can hold the same event twice, and owns its directory through an advisory lock. The EF Core writer is the one `Durable` writer, tested against SQLite only (PostgreSQL is unverified): on SQLite it returns COMMITTED only for `synchronous` FULL or EXTRA with a journal mode of `delete`, `truncate`, `persist` or `wal` on a file database (the journal-mode condition awaits the maintainer's explicit acceptance), and it blocks its calling thread while the database is busy. The JSONL writer was tested on Linux only (Windows behaviour is documented, not tested) and the cross-process lock by hand. Its append, the EF Core writer's write on a SQLite file and the JSONL writer under rotation were measured (five short BenchmarkDotNet runs and six scenario runs, on 24 December 2026), on one shared virtual machine that was never quiet and with noisy results; the two EF journal modes differed in every paired run, by an unstable factor whose cause was not measured ([performance](docs/performance.md#the-jsonl-and-ef-core-writers)). The memory writer is volatile and loses evidence on eviction, by design and with counters.
 - The sensitive-input checks are a typo guard, not a security control.
 - Throughput does not scale with threads (one lock), and measurements come from one busy virtual machine ([performance](docs/performance.md)).
 - There is no CI, no package validation baseline and no automated AOT publish test. The Native AOT and trim position is from manual publishes ([compatibility](docs/compatibility-and-versioning.md#trimming-and-native-aot)): JSONL and memory are clean, the EF types are annotated as unsafe, and an EF consumer fails at run time without a compiled model.

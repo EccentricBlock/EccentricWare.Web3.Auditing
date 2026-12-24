@@ -30,12 +30,14 @@ namespace EccentricWare.Web3.Auditing;
 /// <para>
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.StorageUnavailable"/> means a file could not be opened
 /// and nothing was written. Any failure during or after the write call is <see cref="AuditReceiptStatus.Unknown"/>: the line may be
-/// complete, partial or absent. The writer then abandons that file, so a partial line stays at the end of a closed file, starts a
-/// new file for the next write and reports <see cref="JsonlAuditWriterStatistics.IsDegraded"/>.
+/// complete, partial or absent. The writer then abandons that file, so a partial line stays at the end of a closed file (a file
+/// that holds no byte is removed), starts a new file for the next write and reports
+/// <see cref="JsonlAuditWriterStatistics.IsDegraded"/>.
 /// </para>
 /// <para>
 /// The file is never modified once written. A reader skips an incomplete last line and collapses duplicate lines by scope and
-/// event ID, because deduplication covers only a bounded window of recent keys and ends at a restart.
+/// event ID, because deduplication covers only a bounded window of recent keys and ends at a restart. A key leaves the window when
+/// retention deletes the file that holds its line, so a retry of an event whose only copy was deleted is a new write.
 /// </para>
 /// </remarks>
 public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
@@ -66,13 +68,16 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private readonly byte[] _line;
     private readonly FileStream _lockFile;
     private readonly Queue<Web3AuditEvent> _windowOrder;
-    private readonly HashSet<Web3AuditEvent> _windowIndex = new(AuditEventKeyComparer.Instance);
+    private readonly Dictionary<Web3AuditEvent, WindowEntry> _windowIndex = new(AuditEventKeyComparer.Instance);
 
     private Stream? _current;
     private string? _currentPath;
+    private string? _currentName;
     private long _currentBytes;
     private long _totalBytes;
-    private int _sequence;
+    private string? _lastStamp;
+    private long _lastSequence;
+    private bool _retentionIsCurrent;
     private bool _disposed;
     private bool _degraded;
 
@@ -335,9 +340,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     // Caller holds _gate.
     private (AuditReceiptStatus Status, AuditReceiptReason Reason) Append(Web3AuditEvent entry, int size)
     {
-        if (_windowIndex.TryGetValue(entry, out Web3AuditEvent? existing))
+        if (_windowIndex.TryGetValue(entry, out WindowEntry remembered))
         {
-            if (existing.Equals(entry))
+            if (remembered.Event.Equals(entry))
             {
                 _duplicateRetries++;
                 return (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry);
@@ -355,7 +360,8 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         int lineLength = size + 1;
-        if (_current is null || _currentBytes + lineLength > _maxFileBytes)
+        // _currentBytes never exceeds _maxFileBytes, so the subtraction cannot overflow (the sum could, near long.MaxValue).
+        if (_current is null || lineLength > _maxFileBytes - _currentBytes)
         {
             if (!TryRotate())
             {
@@ -377,7 +383,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 #pragma warning restore CA1031
         {
             // Never retry on the same file and never trust it again: a partial line stays at the end of a closed file.
-            CloseCurrent();
+            AbandonCurrent();
             _unknownWrites++;
             _degraded = true;
             return (AuditReceiptStatus.Unknown, AuditReceiptReason.None);
@@ -385,13 +391,15 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
         _currentBytes += lineLength;
         _totalBytes += lineLength;
+        _retentionIsCurrent = false; // the file now holds a line, so closing it changes the closed files
         _appendedEvents++;
         _appendedBytes += lineLength;
         Remember(entry);
         return (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained);
     }
 
-    // Caller holds _gate. A key enters the window only after its line was written.
+    // Caller holds _gate. A key enters the window only after its line was written, and it is remembered with the file that holds the
+    // line, so that deleting the file can forget the key. The queue and the index always hold the same keys, one each.
     private void Remember(Web3AuditEvent entry)
     {
         while (_windowOrder.Count >= _recentKeyWindow)
@@ -400,7 +408,26 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         _windowOrder.Enqueue(entry);
-        _windowIndex.Add(entry);
+        _windowIndex.Add(entry, new WindowEntry(entry, _currentName!));
+    }
+
+    // Caller holds _gate. Retention deleted these files, so the lines in them are gone: a key whose line was in one of them may not
+    // answer a retry (DuplicateRetry) or a conflict. The survivors keep their order, and a freed place is not refilled by an old key.
+    private void ForgetKeysIn(HashSet<string> deletedNames)
+    {
+        int count = _windowOrder.Count;
+        for (int i = 0; i < count; i++)
+        {
+            Web3AuditEvent key = _windowOrder.Dequeue();
+            if (deletedNames.Contains(_windowIndex[key].File))
+            {
+                _windowIndex.Remove(key);
+            }
+            else
+            {
+                _windowOrder.Enqueue(key);
+            }
+        }
     }
 
     // Caller holds _gate. Closes the current file, opens a new one, then enforces age and quota. Returns false only when the new file
@@ -425,13 +452,22 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
         _current = stream;
         _currentPath = path;
+        _currentName = Path.GetFileName(path);
         _currentBytes = 0;
         _filesCreated++;
-        EnforceRetention();
+
+        // The closed files are as the last complete pass left them when the file before this one held no byte and was removed (a
+        // failed write abandons its file, so a persistent failure would otherwise list the directory on every attempt).
+        if (!_retentionIsCurrent)
+        {
+            EnforceRetention();
+        }
+
         return true;
     }
 
-    // Caller holds _gate. The current file is never in the list, so it is never deleted.
+    // Caller holds _gate. The current file is never in the list, so it is never deleted. A key whose line was in a deleted file is
+    // forgotten, so no retry or conflict is decided from a line that is no longer on disk.
     private void EnforceRetention()
     {
         List<OwnFile> closed;
@@ -447,42 +483,65 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         DateTime now = _time.GetUtcNow().UtcDateTime;
+        HashSet<string> deleted = new(StringComparer.Ordinal);
         List<OwnFile> kept = new(closed.Count);
         long keptBytes = 0;
+        bool complete = true;
         foreach (OwnFile file in closed)
         {
             // Age is the last write, so a long-lived file that is still being filled is not expired by when it was created.
-            if (now - file.LastWriteUtc > _maxFileAge && TryDelete(file))
+            if (now - file.LastWriteUtc > _maxFileAge)
             {
-                _expiredFiles++;
-                _expiredBytes += file.Length;
+                if (TryDelete(file.Path))
+                {
+                    deleted.Add(file.Name);
+                    _expiredFiles++;
+                    _expiredBytes += file.Length;
+                    continue;
+                }
+
+                complete = false;
             }
-            else
-            {
-                kept.Add(file);
-                keptBytes += file.Length;
-            }
+
+            kept.Add(file);
+            keptBytes += file.Length;
         }
 
-        // The new current file may grow to MaxFileBytes, so the closed files must leave room for it. Oldest first, and stop at the
-        // first failure so a newer file is never deleted while an older one remains.
+        // The new current file may grow to MaxFileBytes, so the closed files must leave room for it. The constructor guarantees
+        // MaxTotalBytes >= MaxFileBytes, so the subtraction cannot go below zero, and unlike keptBytes + MaxFileBytes it cannot
+        // overflow. Oldest first, and stop at the first failure so a newer file is never deleted while an older one remains.
+        long room = _maxTotalBytes - _maxFileBytes;
         int next = 0;
-        while (next < kept.Count && keptBytes + _maxFileBytes > _maxTotalBytes && TryDelete(kept[next]))
+        while (next < kept.Count && keptBytes > room)
         {
+            if (!TryDelete(kept[next].Path))
+            {
+                complete = false;
+                break;
+            }
+
+            deleted.Add(kept[next].Name);
             _quotaDeletedFiles++;
             _quotaDeletedBytes += kept[next].Length;
             keptBytes -= kept[next].Length;
             next++;
         }
 
+        if (deleted.Count > 0)
+        {
+            ForgetKeysIn(deleted);
+        }
+
         _totalBytes = keptBytes;
+        _retentionIsCurrent = complete;
     }
 
-    private bool TryDelete(OwnFile file)
+    // Retention never fails an append: a file that cannot be deleted is counted, marks the writer degraded and stays.
+    private bool TryDelete(string path)
     {
         try
         {
-            _deleteFile(file.Path);
+            _deleteFile(path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -493,12 +552,42 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
     }
 
+    // Caller holds _gate. Closes the current file for good after a failed write. A file that holds no byte is evidence of nothing, so
+    // it is removed: a persistent failure would otherwise leave one empty file per attempt. A file that holds any byte stays, whatever
+    // the writer believes it wrote: it may be the only copy of an event or end in a partial line, and it is never touched.
+    private void AbandonCurrent()
+    {
+        string? path = _currentPath;
+        CloseCurrent();
+        if (path is null)
+        {
+            return;
+        }
+
+        bool removed = false;
+        try
+        {
+            // Read after the close, which flushed what the stream still held: this is what is on disk, not what the writer counted.
+            removed = new FileInfo(path).Length == 0 && TryDelete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The length could not be read, so it cannot be said to be empty: the file stays.
+        }
+
+        if (!removed)
+        {
+            _retentionIsCurrent = false;
+        }
+    }
+
     // Caller holds _gate (or is the constructor). Closes without ever failing the caller.
     private void CloseCurrent()
     {
         Stream? stream = _current;
         _current = null;
         _currentPath = null;
+        _currentName = null;
         _currentBytes = 0;
         if (stream is null)
         {
@@ -527,7 +616,10 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             return;
         }
 
+        // New files at the same timestamp take suffixes above the highest one that exists, so a suffix retention freed is not reused.
         OwnFile newest = files[^1];
+        _lastStamp = newest.Stamp;
+        _lastSequence = long.TryParse(newest.Sequence, NumberStyles.None, CultureInfo.InvariantCulture, out long sequence) ? sequence : long.MaxValue;
         if (newest.Length == 0)
         {
             return;
@@ -555,33 +647,79 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         return RandomAccess.Read(handle, last, length - 1) == 1 && last[0] == (byte)'\n';
     }
 
-    // The audit files this writer recognises by name, oldest first (the name starts with its UTC creation time).
+    // The audit files this writer recognises by name, oldest first: by the UTC creation time in the name, then by the sequence number
+    // as a number (so a seven-digit suffix follows a six-digit one).
     private List<OwnFile> ListOwnFiles(string? exclude)
     {
         List<OwnFile> files = [];
         foreach (FileInfo info in new DirectoryInfo(_directory).EnumerateFiles("audit-*.jsonl"))
         {
-            if (OwnFileName().IsMatch(info.Name) && !string.Equals(info.FullName, exclude, StringComparison.Ordinal))
+            Match match = OwnFileName().Match(info.Name);
+            if (match.Success && !string.Equals(info.FullName, exclude, StringComparison.Ordinal))
             {
-                files.Add(new OwnFile(info.Name, info.FullName, info.Length, info.LastWriteTimeUtc));
+                files.Add(new OwnFile(info.Name, info.FullName, info.Length, info.LastWriteTimeUtc, match.Groups["stamp"].Value, match.Groups["sequence"].Value));
             }
         }
 
-        files.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        files.Sort(CompareOwnFiles);
         return files;
     }
 
-    // Caller holds _gate. The sequence number keeps two files started in the same millisecond apart, including by a later writer.
+    private static int CompareOwnFiles(OwnFile a, OwnFile b)
+    {
+        int byStamp = string.CompareOrdinal(a.Stamp, b.Stamp);
+        if (byStamp != 0)
+        {
+            return byStamp;
+        }
+
+        // The sequences are digits, so compare them as numbers without parsing (any length): fewer digits after the leading zeros is
+        // smaller. The same number with different padding falls back to the text, so the order is total.
+        ReadOnlySpan<char> x = a.Sequence.AsSpan().TrimStart('0');
+        ReadOnlySpan<char> y = b.Sequence.AsSpan().TrimStart('0');
+        int byLength = x.Length.CompareTo(y.Length);
+        if (byLength != 0)
+        {
+            return byLength;
+        }
+
+        int byValue = x.SequenceCompareTo(y);
+        return byValue != 0 ? byValue : string.CompareOrdinal(a.Sequence, b.Sequence);
+    }
+
+    // Caller holds _gate. The sequence number keeps files started in the same millisecond apart, and ordered, including those of a
+    // later writer: within one timestamp it starts above the highest suffix that exists, so retention deleting the oldest file by name
+    // never deletes a newer file first. A different timestamp starts again at zero.
     private string NextFilePath()
     {
         string stamp = _time.GetUtcNow().UtcDateTime.ToString(FileNameFormat, CultureInfo.InvariantCulture);
+        long sequence = 0;
+        if (string.Equals(stamp, _lastStamp, StringComparison.Ordinal))
+        {
+            if (_lastSequence == long.MaxValue)
+            {
+                throw new IOException("No unused audit file name was found.");
+            }
+
+            sequence = _lastSequence + 1;
+        }
+
         for (int attempt = 0; attempt < 1000; attempt++)
         {
-            string path = Path.Combine(_directory, string.Create(CultureInfo.InvariantCulture, $"audit-{stamp}-{_sequence++:D6}.jsonl"));
+            string path = Path.Combine(_directory, string.Create(CultureInfo.InvariantCulture, $"audit-{stamp}-{sequence:D6}.jsonl"));
             if (!File.Exists(path))
             {
+                _lastStamp = stamp;
+                _lastSequence = sequence;
                 return path;
             }
+
+            if (sequence == long.MaxValue)
+            {
+                break;
+            }
+
+            sequence++;
         }
 
         throw new IOException("No unused audit file name was found.");
@@ -601,8 +739,11 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         return options;
     }
 
-    [GeneratedRegex(@"^audit-[0-9]{8}T[0-9]{9}Z-[0-9]{6,}\.jsonl\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^audit-(?<stamp>[0-9]{8}T[0-9]{9}Z)-(?<sequence>[0-9]{6,})\.jsonl\z", RegexOptions.CultureInvariant)]
     private static partial Regex OwnFileName();
 
-    private readonly record struct OwnFile(string Name, string Path, long Length, DateTime LastWriteUtc);
+    private readonly record struct OwnFile(string Name, string Path, long Length, DateTime LastWriteUtc, string Stamp, string Sequence);
+
+    // A key in the recent-key window, with the event (for the content check) and the name of the file that holds its line.
+    private readonly record struct WindowEntry(Web3AuditEvent Event, string File);
 }

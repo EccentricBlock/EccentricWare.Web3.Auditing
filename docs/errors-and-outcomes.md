@@ -98,7 +98,7 @@ All option checks run before the directory is touched. `WriteAsync` does not thr
 | The context's model does not include `Web3AuditRecord` (no `AddWeb3Auditing`) | `InvalidOperationException` from the returned task. Nothing was stored, and no resolution read follows. |
 | `StageWeb3Audit` with a null argument, a model without the table, or a key already tracked on that context | `ArgumentNullException` or `InvalidOperationException` |
 
-These `InvalidOperationException`s are misconfigurations and are loud on purpose: they are not storage failures. Every other failure of the database is a receipt, never an exception: a failure before the save is FAILED, a failure of the save is settled by one read ([the rule](ef-writer.md#the-one-resolution-rule)) into COMMITTED, ACCEPTED, FAILED or UNKNOWN.
+These `InvalidOperationException`s are misconfigurations and are loud on purpose: they are not storage failures. A context that cannot build its model, or that has no database provider configured, throws `InvalidOperationException` through the returned task too (`context.Database.CurrentTransaction` and `context.Model` are read outside the `try` whose `catch` turns failures into receipts). Every failure of the database itself is a receipt: a failure before the save is FAILED, a failure of the save is settled by one read ([the rule](ef-writer.md#the-one-resolution-rule)) into COMMITTED, ACCEPTED, FAILED or UNKNOWN.
 
 ### `AuditReceipt`
 
@@ -122,7 +122,7 @@ This table is the single source for the coherence matrix, and `DocumentationTest
 | ACCEPTED | `Retained` | Yes | Treat as best-effort evidence only. |
 | ACCEPTED | `DuplicateRetry` | No, already held | Treat as success for an idempotent retry. Remember that eviction ends this protection. The retry rule is in [Memory writer](memory-writer.md#retrying-safely). |
 | FAILED | `Cancelled` | No | The action must not rely on this record. Retry with a live token if the route needs one. |
-| FAILED | `Conflict` | No | A different event owns this scope and event ID. Fix the caller. Retry with the original event object, or mint a new event ID for a genuinely new event. Never retry unchanged. |
+| FAILED | `Conflict` | No | A different event owns this scope and event ID. Fix the caller. If you rebuilt the event for a retry, send the original object instead. If it is a genuinely new event, give it a new event ID. Do not resend the conflicting event unchanged. |
 | FAILED | `EventTooLarge` | No | Reduce the event or raise the limit. Do not retry unchanged. |
 
 The memory writer never returns the next two reasons: it has no admission limit and no storage to lose. A writer with a bounded queue or real storage can, and the [JSONL writer](#receipt-outcomes-from-the-jsonl-writer) does.
@@ -152,15 +152,15 @@ The [EF Core writer](ef-writer.md) returns every pair the memory writer does, pl
 
 | Status | Reason | When it occurs | What the caller should do |
 | --- | --- | --- | --- |
-| COMMITTED | `Retained` or `DuplicateRetry` | The save succeeded (or a failed save was settled by finding an identical record) and durability is established: SQLite with `synchronous` FULL or EXTRA on a file, or another provider with `AssertDurableCommit`. | This is the only receipt that opens a durable gate, through `IsCommittedFor`. |
-| ACCEPTED | `Retained` or `DuplicateRetry` | The row is stored but durability could not be established (SQLite `OFF` or `NORMAL`, an in-memory database, or another provider without the assertion). | Treat as non-durable evidence. A route that requires durable evidence withholds. Fix the database settings or assert them. |
+| COMMITTED | `Retained` or `DuplicateRetry` | The save succeeded (or a failed save was settled by finding an identical record) and the durability checks pass: SQLite with `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal` and a file database, or another provider with `AssertDurableCommit`. The writer cannot check the file system or the disk's write cache. | This is the only receipt that opens a durable gate, through `IsCommittedFor`. |
+| ACCEPTED | `Retained` or `DuplicateRetry` | The row is stored but durability could not be verified (SQLite `synchronous` of `OFF` or `NORMAL`, a journal mode of MEMORY or OFF, an in-memory database, or another provider without the assertion). | Treat as non-durable evidence. A route that requires durable evidence withholds. Fix the database settings or assert them. |
 | FAILED | `Saturated` | More writes than `MaxConcurrentWrites` plus `MaxWaitingWrites` are inside. The call returned at once and created no context. | Retry later with backoff, or withhold. Do not retry in a tight loop. |
 | FAILED | `StorageUnavailable` | The factory, the connection or the durability check failed **before the save began**. Nothing was sent. | The same event can be written again once the cause is fixed. Withhold if the route requires audit and raise a health signal. |
-| FAILED | `Conflict` | A save failed and the stored record under the key is different (or a case-insensitive column made two distinct keys collide). | A different event owns this key. Fix the caller. Never retry unchanged. See [collation](ef-writer.md#the-schema). |
+| FAILED | `Conflict` | A save failed and the stored record under the key is different (or a case-insensitive column made two distinct keys collide). | A different event owns this key. Fix the caller. If you rebuilt the event for a retry, send the original object instead; if it is a genuinely new event, give it a new event ID. Do not resend the conflicting event unchanged. See [collation](ef-writer.md#the-schema). |
 | FAILED | `Cancelled` | The token was cancelled before the save began, or while waiting for a slot. | Nothing was stored. Retry with a live token if the route needs one. A cancellation after the save began is UNKNOWN or settled by the read, never this. |
-| UNKNOWN | (none) | A save failed (a timeout, a lost connection, a cancellation after dispatch) and the one resolution read found **no row** or failed. The row may or may not exist. | Do not assume either outcome. Write the same event again: it is stored, recognised as an identical duplicate (COMMITTED or ACCEPTED / `DuplicateRetry`) or reported as a conflict. Withhold if the route requires audit. An absent row is never FAILED, because the failed save may have committed. |
+| UNKNOWN | (none) | A save failed (a timeout, a lost connection, a cancellation after dispatch) and the one resolution read found **no row** or failed. The row may or may not exist. | Do not assume either outcome. Write the same event again: it is stored, recognised as an identical duplicate (COMMITTED or ACCEPTED / `DuplicateRetry`) or reported as a conflict. While the cause persists (a held lock, a missing table, a lost connection) the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. Withhold if the route requires audit. An absent row is never FAILED, because the failed save may have committed. |
 
-On SQLite a call can block its thread for up to `CommandTimeout` (and `ResolutionTimeout` again after a failed save): see [SQLite](ef-writer.md#sqlite).
+On SQLite a call can block its thread for up to `CommandTimeout` for each durability PRAGMA and for the save (and `ResolutionTimeout` again after a failed save): see [SQLite](ef-writer.md#sqlite).
 
 Always check the binding as well as the status. In this sample `authoritativeWriterId` is the identity of the writer instance you hold (`MemoryAuditWriter.WriterId`, or a durable writer's configured identity), never a value read from the receipt. It checks the binding, then reads the status and reason together:
 
@@ -175,20 +175,20 @@ public static string Describe(AuditReceipt receipt, string authoritativeWriterId
 
     if (receipt.IsCommittedFor(authoritativeWriterId, entry))
     {
-        return "durably committed";
+        return "committed, and the writer had checked the settings that make a commit durable";
     }
 
     return (receipt.Status, receipt.Reason) switch
     {
-        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile or best-effort writer (not durable)",
-        (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile or best-effort writer",
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
         (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
         (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
         (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
-        _ => "this append stored nothing, or the writer gave no reason",
+        _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it",
     };
 }
 ```

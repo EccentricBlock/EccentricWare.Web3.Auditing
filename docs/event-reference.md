@@ -82,11 +82,12 @@ Every identifier (scope, producer, event ID, operation ID, attempt ID, parent an
 - No control characters, whitespace, format characters (zero-width, bidirectional overrides), symbols, emoji or unpaired surrogates.
 - **No combining marks (Mn, Mc).** Scripts that need them, such as Devanagari and Thai, cannot be written. Hebrew, Cyrillic, Greek, CJK, Hangul syllables and Latin with precomposed accents can.
 - Letters and digits from different scripts are not compared for lookalikes. A Cyrillic `а` and a Latin `a` give two distinct scopes.
+- **Known limit: some letters render blank.** The allowlist accepts every character that `Rune.IsLetterOrDigit` accepts, and four letters of category Lo are visually blank in most fonts: `U+3164` (Hangul filler), `U+FFA0` (halfwidth Hangul filler), `U+115F` (Hangul choseong filler) and `U+1160` (Hangul jungseong filler). An identifier that is only these letters, or that contains them, is accepted, and a scope, producer or reference can then show as empty or shortened in a log or a screen. Other blank-looking characters (the Braille blank `U+2800`, `U+17B4`, `U+180E`) are rejected. The rule is not changed: a guard that rejects these four letters, or every default-ignorable code point, would be a small change in the validation code and awaits the maintainer's decision. A test pins the current behaviour (`TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`), so a change to the rule also forces this page to change.
 - It passes the credential-marker and long-hex checks in [Privacy and data handling](privacy-and-data-handling.md).
 
 Identifiers are compared ordinally. Choose them from a controlled vocabulary: they are meant to be host-minted. Because letters of many scripts are accepted, a person's name could be carried in an identifier. Do not put personal data in identifiers.
 
-Normalisation needs the runtime's globalisation support. Under invariant globalization mode (`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`) the runtime reports every string as normalised, so the library fails closed: every non-ASCII identifier is rejected. ASCII identifiers always work.
+Normalisation needs the runtime's globalisation support. Under the .NET "invariant globalization" mode (`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`) the runtime reports every string as normalised, so the library fails closed: every non-ASCII identifier is rejected. ASCII identifiers always work.
 
 ## Codes
 

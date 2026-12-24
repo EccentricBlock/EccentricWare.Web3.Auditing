@@ -219,6 +219,64 @@ internal sealed class TestContextFactory(Action<DbContextOptionsBuilder<AuditTes
 }
 
 /// <summary>
+/// A SQLite connection whose raw commands (the ones created with <c>connection.CreateCommand()</c>, which no EF Core interceptor
+/// sees) throw when their text is in <see cref="FailOn"/>. It lets a test fail exactly one of the writer's durability PRAGMAs
+/// while the others succeed, which a real database cannot do. EF Core's own commands are unaffected: none of them is a PRAGMA.
+/// </summary>
+internal sealed class PragmaFailingConnection(string connectionString, params string[] failOn) : SqliteConnection(connectionString)
+{
+    /// <summary>The exact command texts that throw instead of running.</summary>
+    public string[] FailOn { get; } = failOn;
+
+    protected override DbCommand CreateDbCommand()
+    {
+        SqliteCommand inner = (SqliteCommand)base.CreateDbCommand();
+        return new FailingCommand(this, inner);
+    }
+
+    // A command that is created by the connection, so it carries the connection's transaction and timeout like the real one.
+    private sealed class FailingCommand : SqliteCommand
+    {
+        private readonly PragmaFailingConnection _owner;
+
+        public FailingCommand(PragmaFailingConnection owner, SqliteCommand template)
+        {
+            _owner = owner;
+            Connection = owner;
+            CommandTimeout = template.CommandTimeout;
+            Transaction = template.Transaction;
+            template.Dispose();
+        }
+
+        private void ThrowIfListed()
+        {
+            if (Array.Exists(_owner.FailOn, text => string.Equals(text, CommandText, StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("injected: " + CommandText + " failed");
+            }
+        }
+
+        public override object? ExecuteScalar()
+        {
+            ThrowIfListed();
+            return base.ExecuteScalar();
+        }
+
+        protected override DbDataReader ExecuteDbDataReader(System.Data.CommandBehavior behavior)
+        {
+            ThrowIfListed();
+            return base.ExecuteDbDataReader(behavior);
+        }
+
+        protected override Task<DbDataReader> ExecuteDbDataReaderAsync(System.Data.CommandBehavior behavior, CancellationToken cancellationToken)
+        {
+            ThrowIfListed();
+            return base.ExecuteDbDataReaderAsync(behavior, cancellationToken);
+        }
+    }
+}
+
+/// <summary>
 /// An EF Core provider that is not SQLite, as far as the writer can tell: the real SQLite provider with another name. The writer
 /// decides by provider name only, so this tests the "another provider" branch against a real database, with no package beyond the
 /// approved pins.

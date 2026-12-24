@@ -41,7 +41,7 @@ Caveats of default interface members, verified by experiment ([roadmap R-1](agen
 - **Idempotency by (scope, event ID).** The same event again is not a second record. Decide that two events have the same content by comparing them with `Web3AuditEvent.Equals`, or by comparing the stored canonical record with the event's record. `ContentFingerprint` is only an index key or a quick reject: FNV-1a is not collision-resistant, so a matching fingerprint is never the proof of identical content.
 - **Content conflict.** Different content for a stored key is FAILED with `Conflict`, never an overwrite.
 - **Verify prior content before COMMITTED on an identical retry.** Read the stored record back and compare it with the event (`Equals`, or the canonical record) before answering COMMITTED / `DuplicateRetry`. A retry after an ambiguous failure may find a different record or nothing. The EF Core writer does this with one read on a fresh context, ordinally comparing the stored `record` text with the event's canonical record, and answers `Failed` / `Conflict` for a different record and UNKNOWN for an absent one ([the rule](ef-writer.md#the-one-resolution-rule)).
-- **COMMITTED only when you can establish durability.** A writer that reports `Durable` still answers ACCEPTED for a write whose durability it could not verify (the EF Core writer reads SQLite's `synchronous` on its own connection, and for another provider needs the host to assert it).
+- **COMMITTED only when you can check the settings that make a commit durable.** A writer that reports `Durable` still answers ACCEPTED for a write whose durability it could not verify (the EF Core writer reads SQLite's `synchronous` and journal mode on its own connection, and for another provider needs the host to assert it).
 - **UNKNOWN on ambiguity.** A timeout or a lost acknowledgement after you may have dispatched the write is UNKNOWN. Do **not** report `Cancelled` after dispatch: cancellation is a known failure only when nothing was dispatched. Resolve UNKNOWN by looking up the scoped event identity on an authoritative connection.
 - **Cancellation.** If the token is already cancelled and nothing was dispatched, return FAILED / `Cancelled`. After dispatch the token is not a hard I/O deadline.
 - **`WriterId` stability and uniqueness.** The identity must be stable across restarts of the same logical writer and unique across writers: two writers with one ID bind each other's receipts, and a host compares the ID with its configured one. Validate it like an identifier (the receipt constructor does).
@@ -98,7 +98,7 @@ public sealed class SketchWriter(string writerId) : IAuditWriter
 
 ## What to test
 
-The repository's tests show the shapes to reuse (see `test/EccentricWare.Web3.Auditing.Tests`, folders `Writer/`, `Flows/` and `TestSupport/`). A checklist:
+The repository's tests show the shapes to reuse (see [the test project](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/test/EccentricWare.Web3.Auditing.Tests), folders `Writer/`, `Flows/` and `TestSupport/`). A checklist:
 
 - A new event is stored and answered `Retained`. The same instance and an equal rebuilt event answer `DuplicateRetry` and add no record.
 - A different event with the same scope and event ID is `Conflict` and the stored one is untouched. Distinct scopes with one event ID do not collide.

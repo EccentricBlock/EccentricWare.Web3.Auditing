@@ -9,24 +9,24 @@ The package is the shared audit contract that the Chaindall host and the Securit
 - **One validated event.** `Web3AuditEvent` is immutable and covers verification, decision and linked outcome events. It holds identifiers, enums, short codes and one timestamp, nothing free-form, and refuses anything else at construction.
 - **A receipt bound to the exact event.** `AuditReceipt` says COMMITTED, ACCEPTED, FAILED or UNKNOWN. Cancellation, conflicts, oversize events and full or unusable storage come back as receipts, not exceptions.
 - **One small writer contract.** `IAuditWriter` has one method, `WriteAsync`, and two members that describe a writer, `WriterId` and `Durability`, so a host can refuse an unsuitable writer when it starts.
-- **JSONL file writer, the default.** One canonical record per line, in a directory the writer owns, with rotation, a storage quota and expiry.
+- **JSONL file writer, the default.** One canonical record per line, in a directory the writer owns, with rotation, a storage quota and expiry. "Default" means the recommended starting point: the package registers no writer and selects none for you.
 - **EF Core writer, optional.** Stores one row per event and is the only writer that can return COMMITTED.
 - **Bounded memory writer.** Volatile, with counted eviction, for tests and routes that accept losing evidence.
-- **Honest durability.** A writer claims the weakest level it can keep, and only a writer that has established durable storage returns COMMITTED.
+- **Honest durability.** A writer claims the weakest level it can keep, and only a writer that has checked the settings that make a commit durable returns COMMITTED. For the EF Core writer on SQLite that is a check on every write: `synchronous` is FULL or EXTRA on its own connection, the journal mode is `delete`, `truncate`, `persist` or `wal`, and the database is a file. It cannot check the file system or the disk cache.
 
 ## The writers at a glance
 
 | Writer | `Durability` | May return COMMITTED | Use it when |
 | --- | --- | --- | --- |
 | `JsonlAuditWriter` | `BestEffortPersistent` | No: ACCEPTED once the line is flushed to the operating system (not `fsync`ed) | You want evidence that outlives the process without a database. Start here. |
-| `EfAuditWriter<TContext>` | `Durable` | Yes, only when it has established durability (tested: a SQLite file with `synchronous` FULL or EXTRA); otherwise ACCEPTED | A route must not act without durable evidence. |
+| `EfAuditWriter<TContext>` | `Durable` | Yes, only when its durability checks pass (SQLite: `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal`, a file database; it cannot check the file system or the disk cache); otherwise ACCEPTED | A route must not act without durable evidence. |
 | `MemoryAuditWriter` | `Volatile` | No | Tests, local inspection, or a route that accepts losing evidence. |
 
 The durability levels and the host gate are explained in [Requiring durable evidence](docs/durable-evidence.md#choosing-and-checking-the-authoritative-writer), which owns that table.
 
 ## What the package does not do yet
 
-There is no query or read API (the JSONL page shows how to read its files), no migrations (the host owns its context and its schema), no PostgreSQL support (only SQLite is tested), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why.
+There is no query or read API (the JSONL page shows how to read its files), no migrations (the host owns its context and its schema), no PostgreSQL support (only SQLite is tested), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
 
 ## Install
 

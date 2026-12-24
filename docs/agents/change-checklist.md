@@ -38,7 +38,7 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 - [ ] The canonical size and fingerprint pass in `AuditEncodedSize` (one pass for both) and `Web3AuditEvent.ComputeCanonical`. **Manual** for a field nobody sets; once `MaximalEvents` sets it, `LargestValidDecision_FitsTheDefaultPerEventLimit` and the fingerprint tests compare it with the independent encoder.
 - [ ] The byte encoder `AuditCanonicalEncoder`, which mirrors that pass member by member (a member, its omission rule, its name table or its order). **Enforced by** `AuditCanonicalEncoderTests` (bytes equal the reference text, length equals the cached size, FNV-1a equals the fingerprint, over fixed cases, `MaximalEvents`, every enum value and the random events), once the field is set in those cases.
 - [ ] The independent `ReferenceEncoder`. **Manual** (it must be updated by hand; the tests then compare it with the library).
-- [ ] The pinned figures in `EncodedSizeTests` (smallest event 128, the worked decision 225, the multibyte examples, the largest valid event) and the fingerprint known-answer vector. **Enforced by** `TheMultibyteSizeTable_MatchesTheCode` and `TheDocumentedKnownAnswerFingerprintAndSizes_MatchTheCode` for the documented figures.
+- [ ] The pinned figures in `EncodedSizeTests` (smallest event 128, the worked decision 225, the multibyte examples, the largest valid event) and the fingerprint known-answer vector. **Enforced by** `TheMultibyteSizeTable_AsciiRows_MatchTheCode`, `TheMultibyteSizeTable_NonAsciiRows_MatchTheCode` and `TheDocumentedKnownAnswerFingerprintAndSizes_MatchTheCode` for the documented figures.
 - [ ] `RandomEvents` (the 2,000-event generator) and `BenchEvents` (benchmark events). **Manual.**
 - [ ] The enum coverage in `EnumEncodingCoverageTests` if the field is an enum written by name. **Enforced by** `TheSpecs_CoverEveryValueOfEveryNamedEnum` for the existing enums. A new enum needs its own loop: **manual**.
 - [ ] Receipts, if the field should participate in binding (it already does through the fingerprint). **Manual.**
@@ -49,7 +49,7 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 
 ## If you change a limit, allowlist rule or kind rule
 
-- [ ] Update the limits tables in [event-reference](../event-reference.md) and [memory-writer](../memory-writer.md) (a test compares them with the constants), the privacy page, the error table and the package README.
+- [ ] Update the limits tables in [event-reference](../event-reference.md), [memory-writer](../memory-writer.md), [jsonl-writer](../jsonl-writer.md) and [ef-writer](../ef-writer.md) (tests compare them with the constants, and `TheLimitsTables_LargestEventRow_MatchesAConstructedEvent` compares the largest-event row with a constructed event), the privacy page, the error table and the package README.
 - [ ] Re-check that validation still rejects secrets and control characters at the new surface, and run the false-positive corpus.
 
 ## If you change receipt or writer semantics
@@ -61,9 +61,9 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 ## If you change the JSONL writer
 
 - [ ] File format, names, the lock file, rotation, retention, dedup window, counters, or what a receipt means: the six `jsonl-*` invariants in [architecture and invariants](architecture-and-invariants.md) and the tests that hold each.
-- [ ] [The JSONL page](../jsonl-writer.md): its limits table, settings table, receipt table and statistics table are checked against the code (`TheLimitsTables_...`, `TheJsonlSettingsTable_...`, `TheJsonlReceiptTable_...`, `TheJsonlStatisticsTable_...`); prose is not. Update [errors and outcomes](../errors-and-outcomes.md), [troubleshooting](../troubleshooting.md), [privacy](../privacy-and-data-handling.md), [concepts](../concepts.md) and the package README where they restate it.
+- [ ] [The JSONL page](../jsonl-writer.md): its limits table, settings table, receipt table and statistics table are checked against the code (`TheLimitsTables_...`, `TheJsonlSettingsTable_...`, `TheJsonlReceiptTable_...`, `TheJsonlStatisticsTable_...`), and so is the sizing example (`TheJsonlSizingExample_IsRecomputedFromItsInputs`); the rest of the prose is not. Update [errors and outcomes](../errors-and-outcomes.md), [troubleshooting](../troubleshooting.md), [privacy](../privacy-and-data-handling.md), [concepts](../concepts.md) and the package README where they restate it.
 - [ ] A change to the canonical record is a change to every file the writer has produced ([the model page](../encoded-size-model.md), schema version, [compatibility](../compatibility-and-versioning.md)).
-- [ ] Failure behaviour changes get a test through `FaultInjector` (before any byte, part way, after the line, flush, close, open, delete). Keep the internal seam minimal.
+- [ ] Failure behaviour changes get a test through `FaultInjector` (before any byte, part way, after the line, flush, close, open, delete). Keep the internal seam minimal. A new thread, task, timer or parallel call anywhere in the JSONL or memory writer fails `TheJsonlAndMemoryWriters_NeverStartATaskThreadTimerOrParallelWork_InAnyMethodLambdaOrStateMachine`: do not add one without a measured requirement and the maintainer's decision.
 - [ ] Rerun the file tests on the platforms you can, and say which you could not (Windows behaviour is documented, not tested).
 - [ ] No performance claim without a measurement ([testing and measurement](testing-and-measurement.md#measurement)). The append and the rotation scenario were measured ([performance](../performance.md#the-jsonl-and-ef-core-writers)); rerun `JsonlWriterBenchmarks` and `jsonl-rotation` after a change to the write path, rotation or retention, and update the page.
 - [ ] Update [concepts](../concepts.md) (the single source for receipt trust), [memory-writer](../memory-writer.md) (the single source for the retry rule), [durable-evidence](../durable-evidence.md), [implementing-a-writer](../implementing-a-writer.md) and [troubleshooting](../troubleshooting.md).
@@ -71,10 +71,10 @@ Every coupled place, in one change. "Enforced" names the test that fails if you 
 
 ## If you change the EF Core writer
 
-- [ ] The seven `ef-*` invariants and `runtime-dependencies-are-the-two-approved-ef-packages` in [architecture and invariants](architecture-and-invariants.md), and the tests that hold each. A change to when COMMITTED is returned, to the resolution rule or to the order of the checks is a contract change.
+- [ ] The seven `ef-*` invariants and `runtime-dependencies-are-the-two-approved-ef-packages` in [architecture and invariants](architecture-and-invariants.md), and the tests that hold each. A change to when COMMITTED is returned (the `synchronous` levels, the journal modes, a file database), to the resolution rule or to the order of the checks is a contract change: tightening or loosening it needs the maintainer's explicit acceptance, and `TheSynchronousLevelsThePagesName_AreExactlyTheOnesThatGiveCommitted_AndTheOthersGiveAccepted` and `TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe` fail until the pages say the same.
 - [ ] [The EF page](../ef-writer.md): its schema table, limits table, settings table and receipt table are checked against the code (`TheEfSchemaTable_...`, `TheLimitsTables_...`, `TheEfSettingsTable_...`, `TheEfReceiptTable_...`); prose is not. A column, a length, the key or the index is a change to every host's migration: say so in [compatibility](../compatibility-and-versioning.md) and bump the schema version only if the canonical record changes. Update [errors and outcomes](../errors-and-outcomes.md), [troubleshooting](../troubleshooting.md), [privacy](../privacy-and-data-handling.md), [concepts](../concepts.md), [durable evidence](../durable-evidence.md) and the package README where they restate it.
 - [ ] Failures are injected with an EF Core interceptor (`CommandScript`, `PragmaInterceptor`, `TestContextFactory.FailCreate` in `TestSupport/EfTestKit.cs`), never with a seam in the writer. Tests use real SQLite files through `SqliteFile`, which clears the connection pool and deletes the directory, `-wal` and `-shm` files included, even when the test fails. Anything that makes a call wait for a SQLite lock runs it on another thread: the provider executes async calls synchronously.
-- [ ] No EF Core type outside the EF namespace (`NoTypeOutsideTheEfNamespace_...`), no provider package in the shipping project, no `Task.Run`, `EnsureCreated` or `Migrate`, and the trim and AOT annotations unchanged unless the decision changes (`EfBoundaryTests`). After a change to EF code, re-run the manual Native AOT publish in [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot): the Roslyn analyzers do not see what ILC sees.
+- [ ] No EF Core type outside the EF namespace (`NoTypeOutsideTheEfNamespace_...`), no provider package in the shipping project, no `Task.Run`, `EnsureCreated` or `Migrate`, and the trim and AOT annotations unchanged unless the decision changes (`EfBoundaryTests`). After a change to EF code, re-run the manual Native AOT publish in [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot): the Roslyn analysers do not see what ILC sees.
 - [ ] Only SQLite is tested. Do not claim another provider without running it (roadmap R-15).
 - [ ] `WriterBackedFlowTests` is the reference for how a host gates an action on a COMMITTED receipt from this writer (a lost acknowledgement, an UNKNOWN receipt and its retry, an injected failure). Keep it passing and truthful.
 - [ ] No performance claim without a measurement. A write on a SQLite file was measured ([performance](../performance.md#the-jsonl-and-ef-core-writers)); rerun `EfWriterBenchmarks` after a change to the write path, the durability check or the resolution read, and update the page. The figure is for SQLite on one machine: no other provider is claimed.
@@ -85,11 +85,13 @@ Keep `Max*`, the writer defaults and `MinimumEventBytes` as `public const` until
 
 ## Documentation rules
 
-- One source of truth per fact; link instead of repeating. Single sources: limits in the two limits tables; the retry rule in memory-writer; receipt trust in concepts; hash references in event-reference; invariants in architecture-and-invariants.
+- One source of truth per fact; link instead of repeating. Single sources: limits in the two limits tables; the retry rule in memory-writer; receipt trust in concepts; hash references in event-reference; durability levels in durable-evidence (a test pins that table); invariants in architecture-and-invariants.
 - Every C# block is copied from `DocSamples.cs` and preceded by `<!-- sample: name -->`. Edit the sample first.
 - User pages do not refer to "v3" or to documents readers cannot see. State the rule in the page.
 
 ## Verify
+
+For a pull request run the full [verification matrix](testing-and-measurement.md#verification-matrix): it states the steps, including the ten consecutive runs, the invariant-globalization run, the documentation tests from a path containing `scratchpad`, the dependency and pack inspections and when a benchmark rerun is needed. The short form:
 
 - [ ] `dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental` has no warnings.
 - [ ] `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` passes, including `DocumentationTests` and `BuildInputTests`.
@@ -110,7 +112,7 @@ An agent prepares nothing here without the maintainer's instruction. The steps, 
 - [ ] After the first publish, set `EnablePackageValidation` and `PackageValidationBaselineVersion` to 0.1.0 for the next release.
 - [ ] Recommended before the first publish: add a `CHANGELOG` and `SECURITY.md` (roadmap R-8, R-9).
 - [ ] The maintainer's call for 0.1.0, planned for the release after it: a CI workflow without release or tag triggers (R-10), then the consumer-smoke and AOT smoke projects (R-11). Add release automation only if the maintainer asks for it.
-- [ ] Run the build, the tests, a pack to a scratch directory (nuspec version, licence expression, copyright, a dependency group of exactly `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` as minimum versions, `LICENSE` identical) and delete the output.
+- [ ] Run the [verification matrix](testing-and-measurement.md#verification-matrix), including the pack to a scratch directory (nuspec version, licence expression, copyright, a dependency group of exactly `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` as minimum versions, `LICENSE` identical), and delete the output.
 - [ ] Update the [decision log](decision-log.md) and the [roadmap](roadmap.md).
 
 ## Definition of done
