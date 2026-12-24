@@ -25,8 +25,8 @@ internal sealed record SyntheticAssessment(
         new(clientRpcId, AuditComparison.Incomplete, AuditDisposition.Unknown, [], ["PRIOR_ALLOWANCE_MISSING"]);
 }
 
-/// <summary>What the synthetic host did with one assessment. <see cref="Number"/> is the host's own event number, which a retry reuses.</summary>
-internal sealed record HostResult(bool ActionWithheld, AuditReceipt DecisionReceipt, AuditReceipt? OutcomeReceipt, Web3AuditEvent Decision, Web3AuditEvent? Outcome, int Number = 0);
+/// <summary>What the synthetic host did with one assessment. <see cref="Number"/> is the host's own event number, which a retry reuses. <see cref="Attempt"/> is 0 for the first attempt and one more for each retry.</summary>
+internal sealed record HostResult(bool ActionWithheld, AuditReceipt DecisionReceipt, AuditReceipt? OutcomeReceipt, Web3AuditEvent Decision, Web3AuditEvent? Outcome, int Number = 0, int Attempt = 0);
 
 /// <summary>
 /// A tiny stand-in for the host's decision and dispatch gate. It maps a synthetic assessment to audit events and decides
@@ -40,17 +40,21 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
     public int DispatchCalls { get; private set; }
 
     public Task<HostResult> HandleAsync(SyntheticAssessment assessment, string scope = "tenant-a") =>
-        RunAsync(assessment, scope, Interlocked.Increment(ref _eventCounter), outcomeSuffix: string.Empty);
+        RunAsync(assessment, scope, Interlocked.Increment(ref _eventCounter), outcomeSuffix: string.Empty, attempt: 0);
 
     /// <summary>
     /// Handles the same assessment again after a receipt that did not open the gate. The decision is rebuilt with the same key and
-    /// the same content, so a writer recognises it as the retry it is. The outcome events get their own IDs, because the first
-    /// attempt may already have written one under the original ID (a late withholding) and a different outcome under it is a conflict.
+    /// the same content, so a writer recognises it as the retry it is. The outcome events get their own IDs, one per attempt,
+    /// because an earlier attempt may already have written one (a late withholding) and a different outcome under the same ID is a
+    /// conflict. Pass the result of the latest attempt as <paramref name="previous"/>.
     /// </summary>
-    public Task<HostResult> RetryAsync(SyntheticAssessment assessment, HostResult previous, string scope = "tenant-a") =>
-        RunAsync(assessment, scope, previous.Number, outcomeSuffix: "-retry");
+    public Task<HostResult> RetryAsync(SyntheticAssessment assessment, HostResult previous, string scope = "tenant-a")
+    {
+        int attempt = previous.Attempt + 1;
+        return RunAsync(assessment, scope, previous.Number, outcomeSuffix: $"-retry{attempt}", attempt);
+    }
 
-    private async Task<HostResult> RunAsync(SyntheticAssessment assessment, string scope, int n, string outcomeSuffix)
+    private async Task<HostResult> RunAsync(SyntheticAssessment assessment, string scope, int n, string outcomeSuffix, int attempt)
     {
         // The host mints the audit key. The client's RPC ID is only ever a reference inside the request evidence.
         string decisionId = $"decision-{n:D4}";
@@ -78,7 +82,7 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
         if (withheld)
         {
             // Denied, unknown or incomplete: stays withheld even if audit failed. No outcome event, nothing dispatched.
-            return new HostResult(true, decisionReceipt, null, decision, null, n);
+            return new HostResult(true, decisionReceipt, null, decision, null, n, attempt);
         }
 
         bool durable = decisionReceipt.IsCommittedFor(authoritativeWriterId, decision);
@@ -98,7 +102,7 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
                 requestReference: decision.RequestReference,
                 gapCodes: ["AUDIT_NOT_COMMITTED"]);
             AuditReceipt lateReceipt = await writer.WriteAsync(late, CancellationToken.None);
-            return new HostResult(true, decisionReceipt, lateReceipt, decision, late, n);
+            return new HostResult(true, decisionReceipt, lateReceipt, decision, late, n, attempt);
         }
 
         DispatchCalls++;
@@ -115,7 +119,7 @@ internal sealed class SyntheticHost(IAuditWriter writer, string authoritativeWri
             observedOutcome: AuditObservedOutcome.Succeeded,
             requestReference: decision.RequestReference);
         AuditReceipt outcomeReceipt = await writer.WriteAsync(outcome, CancellationToken.None);
-        return new HostResult(false, decisionReceipt, outcomeReceipt, decision, outcome, n);
+        return new HostResult(false, decisionReceipt, outcomeReceipt, decision, outcome, n, attempt);
     }
 }
 

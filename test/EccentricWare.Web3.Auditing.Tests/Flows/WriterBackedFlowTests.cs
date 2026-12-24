@@ -177,6 +177,50 @@ public sealed class WriterBackedFlowTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public async Task EfWriter_AWithheldRetryFollowedByASuccessfulRetry_StoresASeparateOutcomeForEachAttempt_AndDispatchesOnce()
+    {
+        // Three attempts at the same decision. The first two end UNKNOWN (the resolution read fails each time, so the writer cannot
+        // know), and each withholds with a late NotDispatched outcome. The third resolves the decision as a duplicate retry, so the
+        // action is dispatched and a Succeeded outcome is written. Each attempt needs its own outcome ID: a Succeeded outcome under
+        // the ID of an earlier NotDispatched outcome would be a conflict.
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        int inserts = 0;
+        int selects = 0;
+        CommandScript script = new()
+        {
+            OnExecuted = (text, _) => IsFailingInsert(text) && Interlocked.Increment(ref inserts) == 1
+                ? throw new TimeoutException("the connection dropped after the commit")
+                : Task.CompletedTask,
+            OnExecuting = (text, _) => text.StartsWith("SELECT", StringComparison.Ordinal) && Interlocked.Increment(ref selects) <= 2
+                ? throw new IOException("the resolution read failed")
+                : Task.CompletedTask,
+        };
+        EfAuditWriter<AuditTestContext> writer = NewEfWriter(file.NewFactory(b => b.AddInterceptors(script)));
+        SyntheticHost host = new(writer, writer.WriterId, requireDurableEvidence: true);
+        SyntheticAssessment assessment = SyntheticAssessment.ExactRequest();
+
+        HostResult first = await host.HandleAsync(assessment);
+        HostResult secondAttempt = await host.RetryAsync(assessment, first);
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, first.DecisionReceipt.Status);
+        Assert.AreEqual(AuditReceiptStatus.Unknown, secondAttempt.DecisionReceipt.Status, "the cause persisted, so the first retry is UNKNOWN again");
+        Assert.IsTrue(secondAttempt.ActionWithheld);
+        Assert.AreEqual(0, host.DispatchCalls, "nothing was dispatched while the decision was not COMMITTED");
+
+        HostResult thirdAttempt = await host.RetryAsync(assessment, secondAttempt);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), (thirdAttempt.DecisionReceipt.Status, thirdAttempt.DecisionReceipt.Reason));
+        Assert.IsFalse(thirdAttempt.ActionWithheld);
+        Assert.AreEqual(1, host.DispatchCalls, "dispatched once across all three attempts");
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (thirdAttempt.OutcomeReceipt!.Status, thirdAttempt.OutcomeReceipt.Reason), "the Succeeded outcome is a new event, not a conflict with an earlier withheld one");
+
+        string[] outcomeIds = [first.Outcome!.EventId, secondAttempt.Outcome!.EventId, thirdAttempt.Outcome!.EventId];
+        Assert.HasCount(3, outcomeIds.Distinct(StringComparer.Ordinal).ToArray(), "every attempt has its own outcome ID");
+        Assert.AreEqual(4, file.RowCount(), "one decision and three outcomes (two NotDispatched and one Succeeded)");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task EfWriter_ADatabaseSettingThatCannotBeVerifiedAsDurable_GivesAcceptedAndTheGateWithholds()
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
