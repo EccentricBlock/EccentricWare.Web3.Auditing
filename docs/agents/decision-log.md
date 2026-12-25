@@ -539,6 +539,14 @@ One reading of these, **awaiting confirmation**, was stated to the maintainer: w
 | Known limit: a record from a later release that added an enum value, or loosened a field rule, without changing `CurrentSchemaVersion` reads as `Corrupt`. | The adopted [version policy](../compatibility-and-versioning.md#policy) bumps the schema for a member name, order, encoding or presence rule, not for a new enum value. Changing that policy is the maintainer's decision. | Awaiting confirmation |
 | Known limit: under invariant globalisation a stored record with a non-ASCII identifier reads as `Corrupt`. | The constructor fails closed there, so such a process cannot validate records a normal process wrote. | Awaiting confirmation |
 
+### Decided during implementation (third increment): PostgreSQL fixtures and writer verification
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The light PostgreSQL tests run in the default suite. One large test (100,000 writes) runs only with `AUDITING_PG_HEAVY=1`, in the `ci.yml` job `postgres-heavy` (20 minutes). | The tiers accepted with question 11. `ci.yml` and the release gates now need a Docker daemon and two images from Docker Hub. | Awaiting confirmation |
+| PostgreSQL 18.7, pinned by tag and digest, is the only version run and claimed. Test code creates the schema with `EnsureCreated` until the migration helper exists, so these results are provisional until they are repeated on the helper's table. | What was run. | Awaiting confirmation |
+| On PostgreSQL a connection that cannot be opened (no free pooled connection, no server, no database, a token cancelled while it opens) is UNKNOWN, not FAILED, though nothing is sent. The writer is unchanged; the tests pin what it does and [the EF page](../ef-writer.md#postgresql) says it. | The writer opens the connection before the save for SQLite only. The result claims nothing false, but differs from the page's former wording. Opening it before the save for every provider, as the in-transaction durability check would do on PostgreSQL, would give FAILED. | Awaiting confirmation: whether to change the writer |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

@@ -9,15 +9,18 @@ namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
 
 /// <summary>
 /// A throwaway PostgreSQL server in a container, for tests and measurements only. <b>The Testcontainers module starts the server with
-/// <c>fsync</c>, <c>full_page_writes</c> and <c>synchronous_commit</c> off.</b> The durable form replaces those three arguments and
-/// proves the result with <c>SHOW</c>; the fast form keeps the module's defaults and must never be used for a figure or to test
-/// COMMITTED. The port is published on the loopback address only, the password is random per run and is never printed, and the
+/// <c>fsync</c>, <c>full_page_writes</c> and <c>synchronous_commit</c> off.</b> The durable form replaces those three arguments; the fast
+/// form keeps the module's defaults and must never be used for a figure or to test COMMITTED. Either form reads its settings with
+/// <c>SHOW</c> at start and fails when one differs from what it promises. The port is published on the loopback address only, the password is random per run and is never printed, and the
 /// resource reaper stays enabled. This file has no test framework dependency, so the benchmark project compiles it too.
 /// </summary>
 internal sealed class PostgresServer : IAsyncDisposable
 {
     /// <summary>The image by tag and digest. Only the major named here is verified.</summary>
     internal const string Image = "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579";
+
+    /// <summary>The version the image's tag names, which the server must report.</summary>
+    internal const string ServerVersion = "18.7";
 
     internal const int CpuLimit = 4;
     internal const long MemoryLimitBytes = 4L * 1024 * 1024 * 1024;
@@ -45,7 +48,7 @@ internal sealed class PostgresServer : IAsyncDisposable
 
     internal string ContainerId => _container.Id;
 
-    internal static async Task<PostgresServer> StartAsync(bool durable, string? cpuSet, CancellationToken cancellationToken)
+    internal static async Task<PostgresServer> StartAsync(bool durable, int? cpuLimit, string? cpuSet, CancellationToken cancellationToken)
     {
         string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         PostgreSqlBuilder builder = new PostgreSqlBuilder(Image)
@@ -61,7 +64,12 @@ internal sealed class PostgresServer : IAsyncDisposable
                     ["5432/tcp"] = [new PortBinding { HostIP = "127.0.0.1", HostPort = string.Empty }],
                 };
                 host.PublishAllPorts = false;
-                host.NanoCPUs = CpuLimit * 1_000_000_000L;
+                // Only a measurement limits CPUs: Docker refuses a limit above the host's count, and a test needs none.
+                if (cpuLimit is int cpus)
+                {
+                    host.NanoCPUs = cpus * 1_000_000_000L;
+                }
+
                 host.Memory = MemoryLimitBytes;
                 host.ShmSize = SharedMemoryBytes;
                 if (cpuSet is not null)
@@ -85,13 +93,17 @@ internal sealed class PostgresServer : IAsyncDisposable
             await container.StartAsync(cancellationToken).ConfigureAwait(false);
             await server.VerifyLoopbackAsync(cancellationToken).ConfigureAwait(false);
             await server.ReadSettingsAsync(cancellationToken).ConfigureAwait(false);
-            string expected = durable ? "on" : "off";
-            foreach (string name in new[] { "fsync", "full_page_writes", "synchronous_commit" })
+            foreach ((string name, string expected) in ExpectedSettings(durable))
             {
                 if (!string.Equals(server.Settings[name], expected, StringComparison.Ordinal))
                 {
-                    throw new InvalidOperationException($"The fixture expected {name}={expected} and the server reports {server.Settings[name]}.");
+                    throw new InvalidOperationException($"The fixture expected {name}='{expected}' and the server reports '{server.Settings[name]}'.");
                 }
+            }
+
+            if (server.Settings["server_version"].Split(' ')[0] != ServerVersion)
+            {
+                throw new InvalidOperationException($"The fixture expected PostgreSQL {ServerVersion} and the server reports '{server.Settings["server_version"]}'.");
             }
 
             return server;
@@ -101,6 +113,25 @@ internal sealed class PostgresServer : IAsyncDisposable
             await server.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The settings a fixture form promises, apart from <c>server_version</c> (compared by its number). <c>datcollate</c> stands for
+    /// <c>lc_collate</c>.
+    /// </summary>
+    internal static (string Name, string Value)[] ExpectedSettings(bool durable)
+    {
+        string durability = durable ? "on" : "off";
+        return
+        [
+            ("fsync", durability),
+            ("full_page_writes", durability),
+            ("synchronous_commit", durability),
+            ("synchronous_standby_names", string.Empty),
+            ("shared_buffers", "128MB"),
+            ("server_encoding", "UTF8"),
+            ("datcollate", "en_US.utf8"),
+        ];
     }
 
     /// <summary>A connection string for one database. Never write it to output, a log or a file.</summary>

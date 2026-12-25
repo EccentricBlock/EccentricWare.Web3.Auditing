@@ -26,7 +26,7 @@ The durability levels and the host gate are explained in [Requiring durable evid
 
 ## What the package does not do yet
 
-There is no query or read API (the JSONL page shows how to read its files), no migrations (the host owns its context and its schema), no PostgreSQL support (only SQLite is tested), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
+There is no query or read API (the JSONL page shows how to read its files), no migrations (the host owns its context and its schema), no PostgreSQL migrations or durability check (the EF Core writer is tested on SQLite and PostgreSQL 18), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
 
 ## Install
 

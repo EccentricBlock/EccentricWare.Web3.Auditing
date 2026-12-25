@@ -28,7 +28,7 @@ internal static class SpikeProgram
         PostgresServer? server = null;
         if (needsPostgres)
         {
-            server = await PostgresServer.StartAsync(durable: true, cpuSet, ct);
+            server = await PostgresServer.StartAsync(durable: true, PostgresServer.CpuLimit, cpuSet, ct);
             output.Line($"# image={PostgresServer.Image}");
             output.Line($"# container_limits cpus={PostgresServer.CpuLimit} memory_bytes={PostgresServer.MemoryLimitBytes} shm_bytes={PostgresServer.SharedMemoryBytes} cpuset={cpuSet ?? "none"}");
             foreach ((string key, string value) in server.Settings.OrderBy(s => s.Key, StringComparer.Ordinal))

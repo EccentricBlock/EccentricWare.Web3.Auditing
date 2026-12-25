@@ -415,6 +415,20 @@ public sealed partial class WorkflowTests
     private static List<string> PipelineProblems(string text, string job, string[] expected)
     {
         string[] lines = Lines(text);
+        List<string> problems = OrderedProblems(lines, job, expected);
+        Step[] vulnerable = [.. Steps(lines, JobRange(lines, job)).Where(s => s.Text.Contains("--vulnerable", StringComparison.Ordinal))];
+        if (vulnerable.Length != 1 || !vulnerable[0].Text.Split('\n').Select(l => l.Trim()).Contains("exit 1") || vulnerable[0].Text.Contains("exit 0", StringComparison.Ordinal))
+        {
+            problems.Add($"{job}: the vulnerable-package step is not exactly one step that ends in exit 1 and never exit 0");
+        }
+
+        problems.AddRange(SwallowedFailures(text));
+        return problems;
+    }
+
+    // The job holds every line of `expected` in order.
+    private static List<string> OrderedProblems(string[] lines, string job, string[] expected)
+    {
         (int start, int end) = JobRange(lines, job);
         string[] code = [.. lines[start..end].Where(IsCode).Select(l => PinComment().Replace(l.Trim(), "@<pin>"))];
         List<string> problems = [];
@@ -431,15 +445,60 @@ public sealed partial class WorkflowTests
             at = found + 1;
         }
 
-        Step[] vulnerable = [.. Steps(lines, (start, end)).Where(s => s.Text.Contains("--vulnerable", StringComparison.Ordinal))];
-        if (vulnerable.Length != 1 || !vulnerable[0].Text.Split('\n').Select(l => l.Trim()).Contains("exit 1") || vulnerable[0].Text.Contains("exit 0", StringComparison.Ordinal))
+        return problems;
+    }
+
+    // No line of the workflow lets a failure pass.
+    private static IEnumerable<string> SwallowedFailures(string text) =>
+        Lines(text).Where(IsCode)
+            .Where(l => new[] { "continue-on-error", "|| true", "||true", "set +e" }.Any(token => l.Contains(token, StringComparison.Ordinal)))
+            .Select(l => "a line that lets a failure pass: " + l.Trim());
+
+    // The second job of ci.yml, the large PostgreSQL tests: the same SDK band, restore and build, then one test run of its own that
+    // switches the tier on and selects it.
+    private static readonly string[] HeavyPipeline =
+    [
+        "timeout-minutes: 20",
+        "- uses: actions/checkout@<pin>",
+        "- name: Use a private .NET install folder",
+        "- uses: actions/setup-dotnet@<pin>",
+        "dotnet-version: 10.0.1xx",
+        "[[ \"$sdk\" == 10.0.1* ]]",
+        "[[ \"$(command -v dotnet)\" == \"$DOTNET_INSTALL_DIR/dotnet\" ]]",
+        "[[ \"$DOTNET_ROOT\" == \"$DOTNET_INSTALL_DIR\" ]]",
+        "run: dotnet restore EccentricWare.Web3.Auditing.slnx",
+        "run: dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-restore",
+        "- name: Test the large PostgreSQL tier",
+        "AUDITING_PG_HEAVY: \"1\"",
+        "dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 17m",
+        "--filter \"TestCategory=PostgresHeavy\"",
+        "--logger \"trx;LogFileName=test-results-postgres-heavy.trx\" --results-directory TestResults",
+    ];
+
+    // ci.yml has exactly its two jobs. The large tier is switched on in the second only, that job cannot be skipped by a condition
+    // (the upload keeps its always()) or wait for another, and it asks for no permission or environment of its own.
+    private static List<string> HeavyJobProblems(string text)
+    {
+        string[] lines = Lines(text);
+        string[] jobs = [.. JobNames(lines)];
+        if (!jobs.SequenceEqual(["build-test-pack", "postgres-heavy"]))
         {
-            problems.Add($"{job}: the vulnerable-package step is not exactly one step that ends in exit 1 and never exit 0");
+            return [$"the jobs of ci.yml are [{string.Join(", ", jobs)}], expected [build-test-pack, postgres-heavy]"];
         }
 
-        problems.AddRange(Lines(text).Where(IsCode)
-            .Where(l => new[] { "continue-on-error", "|| true", "||true", "set +e" }.Any(token => l.Contains(token, StringComparison.Ordinal)))
-            .Select(l => "a line that lets a failure pass: " + l.Trim()));
+        (int start, int end) = JobRange(lines, "postgres-heavy");
+        List<string> problems = OrderedProblems(lines, "postgres-heavy", HeavyPipeline);
+        problems.AddRange(SwallowedFailures(text));
+        int switches = lines.Count(l => IsCode(l) && l.Contains("AUDITING_PG_HEAVY", StringComparison.Ordinal));
+        if (switches != 1)
+        {
+            problems.Add($"AUDITING_PG_HEAVY appears {switches} times, expected once, in the postgres-heavy job");
+        }
+
+        problems.AddRange(lines[start..end]
+            .Where(IsCode)
+            .Where(l => new[] { "if:", "needs:", "permissions", "environment" }.Any(token => l.Trim().StartsWith(token, StringComparison.Ordinal)) && l.Trim() != "if: always()")
+            .Select(l => "the postgres-heavy job must not set " + l.Trim()));
         return problems;
     }
 
@@ -686,6 +745,29 @@ public sealed partial class WorkflowTests
     }
 
     [TestMethod]
+    public void Ci_RunsTheLargePostgresTestsInASecondJobOfTheirOwn()
+    {
+        Assert.IsEmpty(HeavyJobProblems(Read("ci.yml")));
+    }
+
+    // dotnet test succeeds when a filter matches nothing, so the category the job selects must exist in this assembly.
+    [TestMethod]
+    public void TheCategoryTheHeavyJobSelects_IsTheCategoryOfAtLeastOneTest()
+    {
+        string filter = Assert.ContainsSingle(Lines(Read("ci.yml")).Where(IsCode).Select(l => l.Trim()).Where(l => l.StartsWith("--filter ", StringComparison.Ordinal)));
+        string category = filter.Split('=')[1].TrimEnd('"');
+
+        IEnumerable<string> categories = typeof(WorkflowTests).Assembly.GetTypes()
+            .SelectMany(t => t.GetMethods())
+            .Where(m => m.GetCustomAttributes(typeof(TestMethodAttribute), inherit: false).Length > 0)
+            .SelectMany(m => m.GetCustomAttributes(typeof(TestCategoryAttribute), inherit: false).Cast<TestCategoryAttribute>())
+            .SelectMany(a => a.TestCategories);
+
+        Assert.AreEqual(PostgresFixture.HeavyCategory, category);
+        Assert.Contains(category, categories);
+    }
+
+    [TestMethod]
     public void TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret()
     {
         Assert.IsEmpty(GatesJobProblems(Read("release.yml")));
@@ -779,6 +861,16 @@ public sealed partial class WorkflowTests
     [DataRow("CiPackageCheckEndsInOrTrue")]
     [DataRow("CiSdkBandLoosened")]
     [DataRow("CiSdkBandAssertionRemoved")]
+    [DataRow("HeavyJobRemoved")]
+    [DataRow("AThirdCiJob")]
+    [DataRow("HeavyTierSwitchedOff")]
+    [DataRow("HeavyTierSwitchedOnInTheMainJob")]
+    [DataRow("HeavyFilterRemoved")]
+    [DataRow("HeavyTimeoutRemoved")]
+    [DataRow("HeavyTestContinuesOnError")]
+    [DataRow("HeavyJobSkippedByACondition")]
+    [DataRow("HeavyJobGainsPermissions")]
+    [DataRow("HeavyJobBuildRemoved")]
     public void TheRule_FailsWhenItsMutationIsApplied(string mutation)
     {
         (string original, string mutated, Func<string, List<string>> rule) = Mutation(mutation);
@@ -868,6 +960,16 @@ public sealed partial class WorkflowTests
             "CiPackageCheckEndsInOrTrue" => (ci, ci.Replace("bash scripts/check-package.sh \"$RUNNER_TEMP/packages\" \"$version\"", "bash scripts/check-package.sh \"$RUNNER_TEMP/packages\" \"$version\" || true", StringComparison.Ordinal), CiPipelineProblems),
             "CiSdkBandLoosened" => (ci, ci.Replace("dotnet-version: 10.0.1xx", "dotnet-version: 10.0.x", StringComparison.Ordinal), CiPipelineProblems),
             "CiSdkBandAssertionRemoved" => (ci, ci.Replace("          [[ \"$sdk\" == 10.0.1* ]]\n", string.Empty, StringComparison.Ordinal), CiPipelineProblems),
+            "HeavyJobRemoved" => (ci, ci[..ci.IndexOf("  postgres-heavy:\n", StringComparison.Ordinal)], HeavyJobProblems),
+            "AThirdCiJob" => (ci, ci + "\n  extra:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: dotnet --version\n", HeavyJobProblems),
+            "HeavyTierSwitchedOff" => (ci, ci.Replace("AUDITING_PG_HEAVY: \"1\"", "AUDITING_PG_HEAVY: \"0\"", StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyTierSwitchedOnInTheMainJob" => (ci, ci.Replace("  DOTNET_NOLOGO: \"true\"\n", "  DOTNET_NOLOGO: \"true\"\n  AUDITING_PG_HEAVY: \"1\"\n", StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyFilterRemoved" => (ci, ci.Replace("          --filter \"TestCategory=PostgresHeavy\"\n", string.Empty, StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyTimeoutRemoved" => (ci, ci.Replace("    timeout-minutes: 20\n", string.Empty, StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyTestContinuesOnError" => (ci, ci.Replace("      - name: Test the large PostgreSQL tier\n", "      - name: Test the large PostgreSQL tier\n        continue-on-error: true\n", StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyJobSkippedByACondition" => (ci, ci.Replace("    name: Large PostgreSQL tests\n", "    name: Large PostgreSQL tests\n    if: github.event_name == 'never'\n", StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyJobGainsPermissions" => (ci, ci.Replace("    name: Large PostgreSQL tests\n", "    name: Large PostgreSQL tests\n    permissions:\n      packages: read\n", StringComparison.Ordinal), HeavyJobProblems),
+            "HeavyJobBuildRemoved" => (ci, RemoveStep(ci, "postgres-heavy", "- name: Build"), HeavyJobProblems),
             "MainGuardHeadCheckRemoved" => (release, release.Replace("if [[ \"$(git rev-parse HEAD)\" != \"$GITHUB_SHA\" ]]; then", "if false; then", StringComparison.Ordinal), MainGuardProblems),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, "no such mutation"),
         };

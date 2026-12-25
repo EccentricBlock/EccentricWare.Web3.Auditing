@@ -6,7 +6,7 @@
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
 - `IAuditWriter`: `ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
 - `JsonlAuditWriter`, its options and its statistics: the default writer, a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
-- `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. Only SQLite is tested.
+- `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. SQLite and [PostgreSQL 18](ef-writer.md#postgresql) are tested.
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - The canonical encoded-size model and the content fingerprint.
 
@@ -17,7 +17,7 @@ These are deliberately not in this package. Each row says whether it is planned 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
 | EF Core writer statistics | The writer counts nothing for a host yet. | [Roadmap R-18](agents/roadmap.md#other-items). |
-| PostgreSQL (and any provider other than SQLite) | Not tested: no support is claimed. A provider other than SQLite returns ACCEPTED unless the host asserts durable commit. | [Roadmap R-15](agents/roadmap.md#other-items), including sustained concurrency. |
+| A durability check for PostgreSQL, PostgreSQL migrations, and providers other than SQLite and PostgreSQL | The writer's receipts are tested on [PostgreSQL 18](ef-writer.md#postgresql), where it reads no server setting and returns ACCEPTED unless the host asserts durable commit. No other provider is tested. | [Roadmap R-15](agents/roadmap.md#other-items). |
 | A scoped time index, browsing or purging by time | The table has the key and one reconstruction index only. | [Roadmap R-17](agents/roadmap.md#other-items). |
 | A read or query API over the table | The host reads its own table and scopes every read. | Not planned. |
 | A read, tail or archive API over the JSONL files | The host reads its own files; the data file is opened so that readers may read it on Unix. | [Roadmap R-24](agents/roadmap.md#other-items). |

@@ -106,3 +106,54 @@ jobs:
           path: TestResults/
           if-no-files-found: warn
           retention-days: 14
+
+  # The large PostgreSQL tests, apart from the job above so that they delay no other gate. The light PostgreSQL tests are part of
+  # the whole suite that job and release.yml run. Budget: the large tests took about a minute on a busy 16-CPU machine; the hosted
+  # runner is smaller and its speed is not guaranteed, so the job has 20 minutes. Its containers come from Docker Hub, unauthenticated.
+  postgres-heavy:
+    name: Large PostgreSQL tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use a private .NET install folder
+        run: echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.1xx
+
+      - name: Check SDK band
+        run: |
+          dotnet --list-sdks
+          sdk="$(dotnet --version)"
+          echo "SDK $sdk from $(command -v dotnet), DOTNET_ROOT=$DOTNET_ROOT"
+          [[ "$sdk" == 10.0.1* ]]
+          [[ "$(command -v dotnet)" == "$DOTNET_INSTALL_DIR/dotnet" ]]
+          [[ "$DOTNET_ROOT" == "$DOTNET_INSTALL_DIR" ]]
+
+      - name: Restore
+        run: dotnet restore EccentricWare.Web3.Auditing.slnx
+
+      - name: Build
+        run: dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-restore
+
+      - name: Test the large PostgreSQL tier
+        env:
+          AUDITING_PG_HEAVY: "1"
+        run: >
+          dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 17m
+          --filter "TestCategory=PostgresHeavy"
+          --logger "trx;LogFileName=test-results-postgres-heavy.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-postgres-heavy
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 14
