@@ -510,9 +510,29 @@ Provenance: the maintainer's reply on 25 December 2026 to question 10 above. Thi
 
 The implementing agent's choices within it, **awaiting confirmation**: `AuditReceipt` stays a sealed class (the reply did not ask for a struct); the EF Core writer's internal async methods return `ValueTask` too, with the default builder and no pooling; callers are told to await once and to use `AsTask()` to keep or combine the value.
 
+### Decided by the maintainer: answers to the proposal's questions
+
+The maintainer answered the [questions](#questions-for-the-maintainer) on 25 December 2026. Each row quotes the reply and says what it changes. These rows supersede the status of the matching proposal rows above, which stay as written.
+
+| Question | The maintainer's words | Effect |
+| --- | --- | --- |
+| 1, pull request | "make multiple commits but 1 PR that is kept open and human gated" | One draft pull request, [number 3](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/pull/3), landing in several commits. Only the maintainer merges it. |
+| 2, design package | "approve" | `Microsoft.EntityFrameworkCore.Design` 10.0.15 is a test-only pin. |
+| 3, `schema` parameter | "add" | The migration helper takes a `schema` parameter in this increment; it is not deferred. |
+| 4, `AssertDurableCommit` | "yes" | Ignored on PostgreSQL once the writer has its own check. |
+| 5, budgets | "yes" | The [proposed budgets](#proposed-budgets) and the workload model are approved. |
+| 6, result shape | "reccomendation" | Pages keep identifiers as UTF-8 in one pooled buffer. |
+| 7, queries | "compiled where possible and i approve the new budget", then the choice "Buffer pages, compile rest" | Pooled pages are filled by raw commands, which compiled queries cannot do. Compiled queries are used where the result is strings anyway: the validated point lookup and the writer's resolution read. The approved budgets stand. |
+| 8, COMMITTED on PostgreSQL | "yes check inside the transaction, i accept the 1.8ms for now" | The three settings are read inside the transaction that saves. |
+| 9, mirror writer | "yes" | It reports `Volatile`. |
+| 10, `ValueTask` | "perfer ValueTask where possible" | See the section above. The new asynchronous read methods follow it. |
+| 11, the rest | "yes" | The remaining proposals are accepted. |
+
+One reading of these, **awaiting confirmation**, was stated to the maintainer: with one pull request, the PostgreSQL COMMITTED rule is a commit of its own on the same branch instead of a separate branch and pull request. Merging the pull request accepts the rule; reverting that commit beforehand leaves PostgreSQL as it is today.
+
 ## Open decisions for the human
 
-Items 1 to 16 block no work: everything they describe is built and tested. Item 17 does. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).
+No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).
 
 1. **The version.** Decided on 25 December 2026: stay on 0.1.0. Earlier reasoning, kept short: nothing had shipped, so 0.1.0 carries the whole second increment (the writer members, the two writers, two runtime dependencies and the additive public API); the documents' "a minor increment" statement applies only if 0.1.0 is released first or from the release after it. No version input was touched. See the Version line of [R-1](roadmap.md#r-1-iauditwriter-capability-members-writer-identity-and-durability-level), [R-3](roadmap.md#r-3-jsonl-writer) and [R-2](roadmap.md#r-2-ef-core-writer) and the "Version statement" row in [audit corrections](#decided-during-implementation-second-increment-audit-corrections).
 2. **The Sqlite pin in the benchmark project.** The EF benchmark references `Microsoft.EntityFrameworkCore.Sqlite` (the approved 10.0.15 pin), which reads the maintainer's "test only" as "test-class code". Recommendation: allow it and keep the EF benchmark. If not, the EF benchmark moves out of the benchmark project. See the first row of [host flows](#decided-during-implementation-second-increment-host-flows-measurement-and-the-jsonl-first-pass).
@@ -530,7 +550,7 @@ Items 1 to 16 block no work: everything they describe is built and tested. Item 
 14. **A provider that is not relational.** What the EF Core writer does on one (for example the in-memory provider) is documented but unverified: no such provider package is referenced. Recommendation: keep it as a stated limit until [R-31](roadmap.md#other-items) runs it.
 15. **The release workflow.** The `release: published` trigger instead of a tag push, the on-`main` guard, the tag-equals-props-version rule, no `--skip-duplicate`, the `production` environment, the publish job with no checkout and no SDK install, and the replacement of the old `BuildInputTests` workflow test by `WorkflowTests`. Recommendation: confirm. Before the first release, check that the nuget.org policy names this repository, `release.yml` and `production` and that its package scope allows a package id that does not exist yet, that the `NUGET_USER` secret holds the username of the policy's creator, and that the GitHub environment `production` has its protection set (selected deployment tags, required reviewers: required, not optional, because nothing else limits which ref can publish; it was empty on 25 December 2026). Choose one tag form, preferably `v0.1.0` with the `v*` rule: a `v*` rule blocks the unprefixed `0.1.0` that the workflow also accepts. Publish nothing until a dry run of `release.yml` (a manual run) has passed on GitHub; that is possible only after the merge to `main`, and it never runs the publish job, so the first publish is that job's first run. See the [CI and release workflows section](#decided-during-implementation-second-increment-ci-and-release-workflows) and [Releasing](change-checklist.md#releasing-through-releaseyml).
 16. **CI scope and platforms.** CI runs on Linux x64 only and passed its first run on GitHub (run 51766212123 on the pull request, 25 December 2026; `release.yml` has not run); Windows, macOS and arm64 are not covered, because the tests are unverified there ([R-21](roadmap.md#other-items)). Recommendation: accept the gap for 0.1.0 and add the jobs after R-21 ([R-35](roadmap.md#other-items)). Also confirm the pinned actions and the SDK band pin.
-17. **Reads, migrations, PostgreSQL verification and logging.** A proposal with measurements and eleven questions, some of which block work: [the proposal](#reads-migrations-postgresql-verification-and-logging-third-increment-proposal).
+17. **Reads, migrations, PostgreSQL verification and logging.** The proposal's questions were answered on 25 December 2026: [answers](#decided-by-the-maintainer-answers-to-the-proposals-questions). Still the maintainer's: merging the pull request, which is also the acceptance of the PostgreSQL COMMITTED rule.
 
 ## Open follow-ups (what is left to build)
 
