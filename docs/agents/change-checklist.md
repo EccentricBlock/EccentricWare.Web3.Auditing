@@ -112,7 +112,7 @@ An agent prepares nothing here without the maintainer's instruction. The steps, 
 - [ ] Move the contents of `PublicAPI.Unshipped.txt` into `PublicAPI.Shipped.txt` (keep one `#nullable enable` header; apply `*REMOVED*` lines) and leave only the header in `PublicAPI.Unshipped.txt`.
 - [ ] After the first publish, set `EnablePackageValidation` and `PackageValidationBaselineVersion` to 0.1.0 for the next release.
 - [ ] Recommended before the first publish: add a `CHANGELOG` and `SECURITY.md` (roadmap R-8, R-9).
-- [ ] The consumer-smoke and Native AOT smoke projects (R-11) are planned and not built. `ci.yml` and `release.yml` exist on the feature branch and have not run on GitHub: the first run of `ci.yml` is the pull request, and the first run of `release.yml` is the first release. Read the first runs, do not assume them.
+- [ ] The consumer-smoke and Native AOT smoke projects (R-11) are planned and not built. `ci.yml` and `release.yml` exist on the feature branch. `ci.yml` has run once on GitHub (run 51766212123 on pull request 2, 25 December 2026: every step passed on an ubuntu-24.04 runner, including the pinned SDK band, both test runs, the vulnerable-package check and the package check). `release.yml` has not run: its first run is the first release (or a dry run after it is merged). Read the first runs, do not assume them.
 - [ ] Run the [verification matrix](testing-and-measurement.md#verification-matrix), including the pack to a scratch directory (nuspec version, licence expression, copyright, a dependency group of exactly `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` as minimum versions, `LICENSE` identical), and delete the output.
 - [ ] Update the [decision log](decision-log.md) and the [roadmap](roadmap.md).
 
@@ -146,7 +146,7 @@ Tagging, publishing and releasing are the maintainer's gate, and no agent does t
 
 **Not verified until the first runs.**
 
-- Neither workflow has run on GitHub. Each shell step was run locally, and the version step and the release-commit guard are run by `WorkflowTests` against a fake `dotnet` and a scratch git repository, but that is not a run on GitHub.
+- `release.yml` has not run on GitHub. (`ci.yml` has: run 51766212123 on pull request 2, 25 December 2026: every step passed on an ubuntu-24.04 runner, including the pinned SDK band, both test runs, the vulnerable-package check and the package check. That run also showed that the pinned actions resolve, that the 10.0.1xx band pin works on the runner image, that `unzip` and `bash` are there for `scripts/check-package.sh`, and that the whole suite passed on a shared hosted runner once. It says nothing about OIDC, the environment or nuget.org.) Each shell step of `release.yml` was run locally, and the version step and the release-commit guard are run by `WorkflowTests` against a fake `dotnet` and a scratch git repository, but that is not a run on GitHub.
 - That a `release` event runs the workflow file from the tag's commit is observed on the sibling's runs, not documented by GitHub.
 - The `production` environment's protection is empty (see above) until the maintainer sets it.
 - Whether nuget.org's policy scope accepts the package id before the package exists, and that `NUGET_USER` is the policy creator's username (the wording comes from the `NuGet/login` action's own error text), are untested against nuget.org.

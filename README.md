@@ -139,7 +139,7 @@ Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use r
 
 ## Status and compatibility
 
-Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. It is versioned but unpublished. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64 and not yet run on GitHub. Tagging, publishing and releasing are the maintainer's decision. Until a release the public API can still change: [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the planned changes.
+Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. It is versioned but unpublished. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. The CI workflow has passed once on GitHub; the release workflow has not run. Tagging, publishing and releasing are the maintainer's decision. Until a release the public API can still change: [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the planned changes.
 
 ## Contributing
 
