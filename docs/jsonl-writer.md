@@ -1,0 +1,358 @@
+# JSONL writer
+
+`JsonlAuditWriter` appends each audit event to a file as one line of JSON, in a directory that it owns. It is the writer to adopt first: it needs no database, it keeps the evidence after the process exits, and it is small on purpose (one lock, one buffer, one open file, no queue, no timer and no background work).
+
+It reports `BestEffortPersistent` through `IAuditWriter.Durability` and its `WriterId` through `IAuditWriter.WriterId` (also public properties on the class). **It never returns COMMITTED.** A line that was written and flushed to the operating system is ACCEPTED. That is evidence that survives the process, not evidence that survives a power loss, so a route that requires durable evidence needs a writer that reports `Durable` ([Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer)). Terms are in the [glossary](glossary-and-context.md).
+
+## Quick start
+
+<!-- sample: jsonl-quick-start -->
+```csharp
+public static async Task<AuditReceipt> RecordToAFileAsync(string directory, Web3AuditEvent decision)
+{
+    // One writer owns the directory for as long as it lives. A host creates it once, shares it and disposes it when it stops:
+    // a second writer on the same directory fails with an IOException.
+    using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = directory });
+
+    AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+
+    // ACCEPTED with Retained means the line is in the file and handed to the operating system. It is never COMMITTED, so a
+    // route that requires durable evidence cannot use this writer.
+    return receipt;
+}
+```
+
+The event is built as in [Getting started](getting-started.md#write-one-event). The same warning about analysers applies to this sample under the repository root.
+
+## Options and limits
+
+`JsonlAuditWriterOptions` has eight settings. The writer reads, validates and copies them once when it is created. This table is the single source for the writer limits, and a test compares every row with the constant in code. The defaults are trial values, not measured requirements.
+
+| Limit | Value | Constant |
+| --- | ---: | --- |
+| Default per-event limit, in canonical encoded bytes, not counting the newline (4 KiB) | 4,096 | `JsonlAuditWriterOptions.DefaultMaxEventBytes` |
+| Default file size, in bytes including newlines (16 MiB) | 16,777,216 | `JsonlAuditWriterOptions.DefaultMaxFileBytes` |
+| Default storage quota for all audit files in the directory (256 MiB) | 268,435,456 | `JsonlAuditWriterOptions.DefaultMaxTotalBytes` |
+| Default age, in days, after which a closed file expires at a rotation | 30 | `JsonlAuditWriterOptions.DefaultMaxFileAgeDays` |
+| Default number of writes that may wait behind the one being written | 32 | `JsonlAuditWriterOptions.DefaultMaxWaitingWrites` |
+| Default number of recent event keys remembered for deduplication | 256 | `JsonlAuditWriterOptions.DefaultRecentKeyWindow` |
+| Smallest accepted per-event limit: the size of the smallest valid event | 128 | `MemoryAuditWriterOptions.MinimumEventBytes` |
+
+A test also compares this table with the options type: every setting is listed, with its type and its default.
+
+| Setting | Type | Default | Rule |
+| --- | --- | --- | --- |
+| `DirectoryPath` | `string` | required | Not empty or white space. Created if it does not exist. A relative path is resolved against the current directory once, when the writer is created. |
+| `WriterId` | `string?` | `null` | An identifier. `null` generates `jsonl:` plus a new GUID per writer. Two writers should never share an identity: see [Concepts](concepts.md#receipts-are-only-as-trustworthy-as-their-source). |
+| `MaxEventBytes` | `int` | `DefaultMaxEventBytes` | Not below the smallest valid event, and less than `MaxFileBytes`. The largest canonical record one event may have. |
+| `MaxFileBytes` | `long` | `DefaultMaxFileBytes` | More than `MaxEventBytes` (at least `MaxEventBytes` plus one), so every admitted line fits in an empty file. The checks use 64-bit arithmetic and are written so that no value overflows, including a `MaxFileBytes` and a `MaxTotalBytes` of `long.MaxValue` (a test holds it). |
+| `MaxTotalBytes` | `long` | `DefaultMaxTotalBytes` | At least `MaxFileBytes`. The quota for every audit file in the directory. |
+| `MaxFileAge` | `TimeSpan` | `DefaultMaxFileAgeDays` days | Positive. `TimeSpan.MaxValue` never expires a file by age. |
+| `MaxWaitingWrites` | `int` | `DefaultMaxWaitingWrites` | Not negative. Zero means no write waits. |
+| `RecentKeyWindow` | `int` | `DefaultRecentKeyWindow` | Positive. How many of the most recently written event keys are remembered. |
+
+An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentException` for the directory and the identity) from the constructor, before the directory is touched. A directory that cannot be created, a lock that is already held or a directory that cannot be listed throws `IOException` or `UnauthorizedAccessException`. See [Errors and outcomes](errors-and-outcomes.md#jsonlauditwriter).
+
+## The file format
+
+- Each line is the **canonical record** of one event ([the encoded-size model](encoded-size-model.md)) followed by one `\n`. UTF-8, no byte order mark, compact, nothing escaped. The bytes are the ones the model describes, so the length of a line without its newline is `GetCanonicalEncodedSize()` and its FNV-1a hash is `ContentFingerprint`. A test compares every line with an independent encoder and parses it with `System.Text.Json`.
+- The per-event limit applies to the record. The newline is one more byte, counted in `MaxFileBytes`, `AppendedBytes` and the file sizes.
+- Files are named `audit-<UTC creation time, yyyyMMddTHHmmssfffZ>-<sequence>.jsonl`, where the sequence is a decimal number of **at least six digits** (zero-padded to six, so `000000`, and `1000000` once it needs seven). Files started in the same millisecond differ only by the sequence. It starts at `000000` for a new timestamp, and at one above the highest sequence that exists for that timestamp when the writer started or created a file in it, so a restart in the same millisecond never reuses a sequence that retention freed. The writer recognises only names of this shape (the digits are ASCII): it never counts, inspects or deletes any other file in the directory. "Oldest" is by the timestamp, then by the sequence **as a number**, so `1000000` is newer than `999999`; a reader that sorts the names as text gets that wrong, and can only meet it when many files share one millisecond (a clock that does not move).
+- A file is created on the first write that needs one, never in the constructor. Each writer instance starts its own new file, even when the newest file in the directory is complete, so the writer never appends to a file that an earlier run wrote. After a failed write abandoned its file, or a file could not be opened, the next write needs a file again and creates one.
+- **The writer never modifies, truncates or repairs bytes it has written.** A file is only ever appended to by the writer that created it, and is deleted whole by retention.
+- The directory also holds `.audit.lock`, the lock file ([Ownership](#ownership)). It is not counted in the quota.
+
+## What a write does
+
+`WriteAsync(entry, cancellationToken)`, in order:
+
+1. A null `entry` throws `ArgumentNullException`. A disposed writer throws `ObjectDisposedException`. Both are thrown before a task is returned.
+2. **Admission.** One compare-and-swap on a counter of writes in progress. If the writer plus `MaxWaitingWrites` waiting writes are already inside, the call returns `Failed` / `Saturated` at once. It has built nothing, taken no lock and touched no file.
+3. A token that is already cancelled returns `Failed` / `Cancelled`.
+4. The event's canonical size is read. It is computed once, with the fingerprint, and cached on the event.
+5. Under one lock (the call blocks here while an earlier write finishes):
+   1. A token cancelled while the call waited returns `Failed` / `Cancelled`. Nothing has been written yet.
+   2. If the key is in the recent-key window: identical content returns `Accepted` / `DuplicateRetry`, different content `Failed` / `Conflict`. Nothing is written. The window holds only keys whose line is still in a file: retention forgets a key when it deletes the file that holds its line ([Deduplication](#deduplication-and-its-limits)).
+   3. A record over `MaxEventBytes` returns `Failed` / `EventTooLarge`. The key is looked up first, as in the memory writer, so an oversized event whose key was written is a `Conflict`.
+   4. If no file is open (the first write, or the first after a failed write abandoned the file or a file could not be opened), or the line would push the file past `MaxFileBytes`, the writer rotates ([Rotation, quota and expiry](#rotation-quota-and-expiry)). If it cannot open the new file, the answer is `Failed` / `StorageUnavailable`: no byte was written.
+   5. The line is built into the one buffer, written and flushed to the operating system. Success is `Accepted` / `Retained`, and the key enters the window. **Any failure from here on is `Unknown`** ([When something fails](#when-something-fails)).
+6. The returned task is already completed. There is no `Task.Run`, no queue and no timer.
+
+A token cancelled after the line was written cannot unwrite it, and the receipt is `Accepted`.
+
+The line buffer is allocated once, when the writer is created. It is sized for the largest record an event can have (4 KiB at most) plus the newline, or for `MaxEventBytes` plus one if that is smaller, so a huge `MaxEventBytes` costs nothing and every event the limit admits fits. Building a line allocates nothing. What a whole write costs on one machine, and how the writer behaves under rotation, is in [performance](performance.md#the-jsonl-and-ef-core-writers). Those figures are not a promise and no `fsync` is part of them.
+
+## Receipts
+
+The receipt is built from the event ([Concepts](concepts.md#receipts)). This table is the single source for when this writer returns each pair, and a test checks that every pair is coherent and that none is COMMITTED.
+
+| Status | Reason | Stored by this append? | When |
+| --- | --- | --- | --- |
+| ACCEPTED | `Retained` | Yes | The line was written and flushed to the operating system. This includes a retry of an event whose only copy retention has deleted: it is a new write. |
+| ACCEPTED | `DuplicateRetry` | No, already written | An identical event is in the recent-key window, and the file that holds its line has not been deleted. |
+| FAILED | `Cancelled` | No | The token was cancelled before the write started. |
+| FAILED | `Conflict` | No | A different event with the same scope and event ID is in the recent-key window, and the file that holds its line has not been deleted. |
+| FAILED | `EventTooLarge` | No | The record is over `MaxEventBytes` and its key is not in the recent-key window. |
+| FAILED | `Saturated` | No | The admission limit was reached. Retry later with backoff. |
+| FAILED | `StorageUnavailable` | No | The next file could not be opened. Nothing was written. |
+| UNKNOWN | `None` | Maybe | The write failed during or after the write call. |
+
+What each outcome means for the caller is in [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-jsonl-writer). The retry rule is the memory writer's ([Retrying safely](memory-writer.md#retrying-safely)): keep the event and send the same object again.
+
+**What ACCEPTED means here.** The bytes are in the operating system's file cache. The writer calls `Flush()` on its `FileStream`, which hands the bytes to the operating system and does not call `fsync` (`Flush(true)` would). A process crash after ACCEPTED does not lose the line. A power loss or an operating-system crash can. That is the difference between `BestEffortPersistent` and `Durable`, and it is why this writer never returns COMMITTED.
+
+## When something fails
+
+- **`Failed` / `StorageUnavailable`** only when nothing was written: the writer could not open the next file (a missing or read-only directory, a full disk at creation). The writer is not degraded by it (unless closing the previous file also failed, which does set the flag), nothing entered the window, and the same event can be written again. The same receipt is returned when no further file name can be allocated (all 1,000 names for one timestamp are taken, or the sequence cannot be incremented until the clock moves).
+- **`Unknown`** for any failure during or after the write call (the write, the flush). The line may be complete, partial or absent, so the writer cannot say `Failed`. It then: counts it, sets `IsDegraded`, **abandons the file** (closes it and never writes to it again) and starts a new file at the next write. A partial line therefore stays at the end of a closed file and is never followed by a good line. The key does not enter the window, so a retry writes the event again, and the files can hold it twice.
+- A close that fails sets `IsDegraded`. A deletion that fails, and a retention pass that cannot list the directory, set it and are counted in `DeletionFailures`. None of them fails the append. A deletion fails for an `IOException` or an `UnauthorizedAccessException`; both are handled the same way, and a test injects each. Any other exception from a deletion is not expected and is not caught.
+
+To resolve an UNKNOWN receipt, read the files and look for the scope and event ID ([Reading the files](#reading-the-files)).
+
+### A write that keeps failing
+
+A full disk, a lost volume or a failing device can make every write fail. Each failed write abandons its file, so the next write opens another. What the writer does about the files this leaves:
+
+- **A file that holds no byte is removed.** After the abandon, the writer reads the file's length from the file system (after the close has flushed whatever the stream held). If it is zero, the writer deletes the file, best effort: a zero-length file is evidence of nothing, and no torn tail can hide in it. The number of files a persistent failure leaves behind therefore does not grow with the number of attempts (a test makes 300 attempts and leaves none).
+- **A file that holds any byte is kept, whatever the writer believes it wrote.** It may be the only copy of the event, or end in a partial line that [the next start reports](#incomplete-tail). The check is on the bytes on disk, not on the writer's own count. If the length cannot be read, the file is kept.
+- **The receipts do not change.** Every failed attempt is `Unknown` (never `Failed`, because the write began) and sets `IsDegraded`. `UnknownWrites` counts each. `FilesCreated` counts every file the writer started, including those it removed empty, so it keeps growing with the attempts: a `FilesCreated` that rises while `AppendedEvents` does not is the sign of a persistent failure.
+- **The directory is not listed again for these files.** A rotation that follows an abandoned empty file skips the retention pass (expiry and quota), because the directory holds what the last complete pass left. A failed attempt therefore costs one file creation, one failed write, one close, one length read and one deletion, and no directory listing. The next rotation after a file that held a byte runs the pass as usual, so expiry that was due is applied then.
+- **If the empty file cannot be deleted either**, it stays, and `DeletionFailures` counts it. Each further failed attempt then leaves one more empty file, because a rotation does not delete empty files. This double failure (a disk where files can be created but not deleted) is not bounded. `shortcut: an empty file that cannot be deleted stays and is counted in DeletionFailures, upgrade to a retention rule for zero-length files if a host meets that double failure`. Empty files cost no quota and hold no evidence; remove them by hand.
+- **There is no back-off.** The writer never retries a write and keeps no timer, so a host that keeps calling a failing writer pays that cost on every call. See [When storage fails](#when-storage-fails) for what to watch and when to withhold work.
+
+### Degraded
+
+`IsDegraded` in the statistics means the writer found or caused damage to its files: an incomplete tail at start, a failed write, a failed close, or a failed deletion. It is **sticky for the life of the writer**: a later success does not make a damaged file whole, so the flag does not clear. Create a new writer after you have dealt with the cause. A write that was refused (`Saturated`, `StorageUnavailable`, `Cancelled`) does not set it. Raise a health signal on it. The writer keeps working while degraded.
+
+## Rotation, quota and expiry
+
+There is no timer. All three happen when the writer rotates: before the first write, before a write that would push the current file past `MaxFileBytes` (a file may reach exactly `MaxFileBytes`), and before the first write after a failed write abandoned the file or a file could not be opened (no file is open then).
+
+1. The current file is closed and a new one is opened. If the open fails, the write is `StorageUnavailable`.
+2. **Expiry.** Each closed file whose last write time is older than `MaxFileAge` (compared with the writer's clock) is deleted and counted in `ExpiredFiles` and `ExpiredBytes`. A file exactly `MaxFileAge` old is kept. The age is the last write, not the creation time, so a file that was still being filled is not expired by when it was started.
+3. **Quota.** The oldest closed files (by name: the timestamp, then the sequence as a number) are deleted until the closed files plus `MaxFileBytes`, the room for the new file to fill, fit within `MaxTotalBytes`. Each is counted in `QuotaDeletedFiles` and `QuotaDeletedBytes`. If a deletion fails the pass stops, so a newer file is never deleted while an older one remains.
+4. **The current file is never deleted**, whatever its age, and `MaxTotalBytes` is at least one file, so a writer can always keep writing.
+5. **The window forgets what was deleted.** The key of every event whose line was in a file that was deleted (by age or by quota) leaves the recent-key window at once, so a later retry of that event is written again ([Deduplication](#deduplication-and-its-limits)). A file that could not be deleted keeps its keys.
+
+The quota is a bound on what the writer leaves on disk **only provided its deletions succeed**: a failed deletion stops the pass and the files stay, and files that an earlier run (or another program) left in the directory exceed the quota until the first rotation's pass has deleted them. The pass is skipped at a rotation that follows an abandoned file that held no byte ([A write that keeps failing](#a-write-that-keeps-failing)), because nothing was added since the last pass.
+
+Consequences, stated plainly:
+
+- **Retention deletes evidence.** Both rules delete audit files that have not been read, copied or archived. Both are counted and never silent, but a host that needs to keep the evidence must copy files out before they expire, and must size the quota for its volume. A quota deletion removes evidence before its age is reached: watch `QuotaDeletedFiles`.
+- Because expiry runs only at a rotation, an idle writer keeps old files until its next rotation, and a very large `MaxFileBytes` means rare rotations.
+- The writer's figure for the bytes on disk (`TotalBytesOnDisk`) is read from the directory at each rotation and kept up to date by appends in between. Files that other programs add to or remove from the directory between rotations are not seen until the next one.
+- The writer relies on the system clock and on file modification times. A clock that moves backwards, or files whose times were set by another program, change what expires.
+
+## Incomplete tail
+
+When the writer starts, it inspects the **newest** file (by name) in the directory. If the file is not empty and its last byte is not a newline, a write failed part way earlier: the writer counts it in `IncompleteTailsFound`, sets `IsDegraded` and **leaves the file exactly as it is**. It does not append to it (it starts a new file at the first write anyway), truncate it or repair it, so the damage stays available to whoever investigates. If the newest file cannot be read, the writer reports `IsDegraded` without counting a tail, because it cannot say the tail is complete.
+
+Only the newest file is inspected, and **only the newest**: if the newest file is empty (a crash between creating it and writing to it, or an empty file that could not be deleted), the check ends there and a torn tail in the file before it is not reported, because the writer does not look further back. An older file with a partial last line (left by a failed write in an earlier run) is not counted again. Every reader skips an incomplete last line ([Reading the files](#reading-the-files)), so a reader, not this counter, is what makes a torn tail harmless.
+
+## Ownership
+
+One writer owns a directory. The constructor opens `.audit.lock` in it with no sharing (`FileShare.None`) and holds it until `Dispose`, so a second writer on the same directory fails with an `IOException` at construction. What was observed on Linux (.NET 10, a local file system):
+
+- In one process, a second writer on the same directory failed with `IOException` ("being used by another process"), and succeeded once the first had been disposed. A test holds this.
+- Across processes, a second process failed in the same way while the first held the lock, and succeeded after the first exited. The lock is a `flock` advisory lock: the `flock` command run against `.audit.lock` was refused while a writer held it, and a writer was refused while the `flock` command held it. This was observed by hand and is not part of the automated suite.
+- The lock is **advisory**. It stops other writers that take the lock. It does not stop another program from writing to the files, and `DOTNET_SYSTEM_IO_DISABLEFILELOCKING=1` turns the .NET file locking off: with it set, a second process constructed a writer on a directory that was already owned. A file system that does not support `flock`, or does not honour it between hosts (reasoning about network file systems such as NFS and SMB: not tested here), gives no ownership either, and the second writer **silently shares the directory**.
+- **Two writers on one directory delete each other's files.** Each writer treats every file of its own name shape except the one it has open as a closed file for retention. The other writer's live file is such a file to it. On Unix a deletion of an open file succeeds, so retention can delete a file that another writer is writing to, and that writer goes on writing into a file with no name (a test makes this happen with a file held open by a second handle, and is skipped on Windows). On Windows an open data file (`FileShare.Read`) cannot be deleted, so the deletion fails and is counted in `DeletionFailures` (not tested). Either way the evidence of both writers is at risk, so never run two writers on one directory by turning the locking off or sharing a volume that does not enforce it.
+- On Windows the same open is a mandatory sharing mode. That was not tested. The data file is opened with `FileShare.Read`, so a reader must allow sharing for writes (`FileShare.ReadWrite`), as the [reader sample](#reading-the-files) does.
+
+Share one writer between the threads of a process. Do not point two processes at one directory: give each its own, or put a single writer behind a service.
+
+`Dispose` waits for a write in progress, closes the current file and releases the lock. Calling it again does nothing. After it, `WriteAsync` throws `ObjectDisposedException` and `GetStatistics` still works. It never modifies a file.
+
+## Permissions
+
+| What | Unix | Windows |
+| --- | --- | --- |
+| A data file and the lock file the writer creates | Mode `0600` (owner read and write), applied when the file is created | No change: the file inherits the directory's access control list |
+| The directory the writer creates | Mode `0700` | No change: it inherits the parent's access control list |
+| A missing parent of that directory | Created with the system default mode (only the final directory is restricted) | The same |
+| A directory or lock file that already exists | Left as it is | Left as it is |
+
+The writer does not check the permissions of an existing directory: a directory that is world-readable stays world-readable, and the files in it are still `0600`. `shortcut: existing directory permissions are not checked, upgrade when a host needs enforcement`. The Unix modes are tested (and skipped on Windows). The Windows behaviour is documented from the platform's rules and was **not** tested. The files are not encrypted.
+
+## Deduplication and its limits
+
+The writer remembers the keys (scope plus event ID) and events of the last `RecentKeyWindow` lines it wrote. Within that window it behaves like the memory writer ([Retrying safely](memory-writer.md#retrying-safely)): the same event again is `DuplicateRetry` and writes nothing, and different content for the key is `Conflict`. Identity is content equality including `ObservedAt`, never the fingerprint alone.
+
+The window is the writer's only memory, so deduplication is bounded:
+
+- **After `RecentKeyWindow` newer keys, a retry is written again**, and a conflicting rewrite of an old key is written as a new line, not detected. A duplicate does not refresh the window: the window is the last `RecentKeyWindow` keys written, oldest out first.
+- **When retention deletes the file that holds a key's line, the key leaves the window.** A retry of an event whose only copy was deleted by age or by quota is therefore a **new write**: `Accepted` / `Retained`, and the line is on disk once more. It is never `DuplicateRetry`, because that would tell the caller the event is still held when it is on no disk, and a different event with that key is not rejected as a `Conflict` against a line that is gone. A key whose file could not be deleted stays, because its line is still there. The window can then hold fewer than `RecentKeyWindow` keys (a place a deleted key freed is not refilled by an older one). A file that someone else deletes, or one deleted under the writer, is not noticed ([Known limits](#known-limits)).
+- **After a restart the window is empty.** The writer does not read old files to rebuild it.
+- A key enters the window only after its line was written, so an `Unknown` or `StorageUnavailable` write is not remembered. A retry of an `Unknown` write can leave the event in the files twice.
+- The window holds the event objects, not bytes, up to `RecentKeyWindow` of them, each with the name of the file that holds its line.
+
+**The files can therefore contain duplicates.** A reader must collapse them by scope and event ID. Do not use this writer to prove that an event was recorded exactly once.
+
+## Cancellation and saturation
+
+The write is synchronous, so a caller waits (blocks its thread) while an earlier write finishes. The wait is bounded: `MaxWaitingWrites` places, and then `Saturated`. The bound is the point: a lock with unlimited waiters would retain every blocked request. Cancellation is honoured before the write starts, before the lock and again once it is taken, but a caller already waiting for the lock cannot be woken by it. `GetStatistics` and `Dispose` take the same lock, so they also wait for a write in progress: see [Known limits](#known-limits).
+
+A call that returns `Saturated` should not be retried in a tight loop. Retry later with backoff, or withhold the action if the route requires audit and raise a health signal.
+
+## Sizing
+
+The writer has four numbers to choose, and the defaults are trial values, not measured requirements ([Options and limits](#options-and-limits)). This section is arithmetic, not measurement: the inputs are assumptions you replace with your own, and the figures below are an **example**.
+
+- **Line size.** A line is the event's canonical encoded size plus one byte for the newline. Read `GetCanonicalEncodedSize()` on your own events. The decision event used in this package's tests is 407 bytes, and a decision with longer references and some finding codes is larger; the example uses 560 bytes (an assumed figure, so 561 with the newline). The largest valid event is 3,332 bytes.
+- **`MaxTotalBytes` (the quota).** After a retention pass, the closed files hold at most `MaxTotalBytes - MaxFileBytes`, and more than `MaxTotalBytes - 2 x MaxFileBytes` once the quota has begun deleting (the pass deletes only while the closed files plus `MaxFileBytes` exceed the quota, and no file is larger than `MaxFileBytes`). So retention in days is about `(MaxTotalBytes - MaxFileBytes) / (events per day x line size)`, and to be sure of keeping at least `D` days: `MaxTotalBytes >= D x events per day x line size + 2 x MaxFileBytes`. A test holds the lower bound.
+- **`MaxFileBytes`.** Evidence is deleted a whole file at a time, so a smaller file gives finer retention. Each rotation lists the directory, so many tiny files cost more. Choose it so that the quota holds several files (tens to a few hundred), and a file holds thousands of lines.
+- **`MaxFileAge`.** Set it to the retention you need. If the age expires files before the quota does, retention is by policy (`ExpiredFiles`); if `QuotaDeletedFiles` rises, the quota is deleting evidence before its age and is too small for the volume.
+- **`MaxWaitingWrites`.** It bounds how many threads one stalled write can block. A healthy write holds the lock for microseconds ([performance](performance.md#the-jsonl-and-ef-core-writers) measured about 3 microseconds for a whole append, lock and write included, on one busy machine, in runs between 2.9 and 3.6 microseconds), so at ordinary rates the lock is almost never contended and the number is not set by the rate. Set it by the threads you can afford to block while the disk stalls: `MaxWaitingWrites / events per second` is how long a stall takes to fill the places, after which callers get `Saturated` at once.
+- **`RecentKeyWindow`.** It should cover the events written between an original and its latest retry: `peak events per second x longest retry delay in seconds`. The window holds the event objects, so its memory grows with the number ([the memory model](encoded-size-model.md#encoded-size-is-not-managed-memory) describes what a retained event costs). A key also leaves the window when its file is deleted, so the window cannot outlive the retention.
+
+The example, from these assumed inputs:
+
+| Quantity | Formula | Example |
+| --- | --- | ---: |
+| Events per day (assumed) | input | 1,000,000 |
+| Line size in bytes (assumed record of 560 bytes plus the newline) | input | 561 |
+| Bytes per day | events per day x line size | 561,000,000 |
+| `MaxFileBytes` (64 MiB, chosen) | input | 67,108,864 |
+| Lines in a full file | `MaxFileBytes` / line size, rounded down | 119,623 |
+| Retention wanted, in days (assumed) | input | 14 |
+| Least `MaxTotalBytes` for that | days x bytes per day + 2 x `MaxFileBytes` | 7,988,217,728 |
+| `MaxTotalBytes` (8 GiB, chosen) | input | 8,589,934,592 |
+| Files the quota holds | `MaxTotalBytes` / `MaxFileBytes` | 128 |
+| Days kept at least | (`MaxTotalBytes` - 2 x `MaxFileBytes`) / bytes per day, rounded down | 15 |
+| Peak events per second (assumed) | input | 50 |
+| Longest retry delay in seconds (assumed) | input | 60 |
+| `RecentKeyWindow` at least | peak events per second x delay | 3,000 |
+| Waiting places (the default) | `MaxWaitingWrites` | 32 |
+| Seconds to fill them in a stall at the peak rate | `MaxWaitingWrites` / peak events per second, rounded to two decimals | 0.64 |
+
+A test recomputes every figure in this table from its inputs. Count what happens with your own numbers before you rely on them, and watch `QuotaDeletedFiles` and `TotalBytesOnDisk` once the writer runs.
+
+## Containers and platforms
+
+> These notes on containers, read-only root file systems and full disks come from reading the code and from injected failures. A real full disk, a read-only remount and a container were not run.
+
+- **A memory-backed directory loses the evidence.** A `tmpfs` mount (a container's `emptyDir` with a memory medium, `/dev/shm`, a RAM disk) keeps the files in memory. They are gone when the container, the pod or the host restarts, and they count against the memory limit. The writer cannot tell. Point `DirectoryPath` at a volume that survives the restart if the evidence must.
+- **A read-only root file system needs a writable mounted directory.** The writer creates its directory, its lock file and its data files. Mount a writable volume and give its path as `DirectoryPath`. A directory that cannot be created, or a lock file that cannot be opened, throws `IOException` or `UnauthorizedAccessException` from the constructor ([Options and limits](#options-and-limits)).
+- **Give each instance its own directory.** Replicas of a service, the old and new instances of a rolling update that overlap, and a ReadWriteMany volume or a network share all put two writers on one directory when the path is the same. The lock refuses the second writer only where it is enforced; where it is not (`DOTNET_SYSTEM_IO_DISABLEFILELOCKING` set, or a file system that does not honour `flock` between hosts, such as NFS or SMB in some configurations: reasoning, not tested here), the second writer silently shares the directory and **each writer's retention can delete the other's live file** ([Ownership](#ownership)). Put the instance name in the path, and give each writer its own `WriterId`.
+- **Another program reads files with the mode the writer gives them.** On Unix a data file is `0600`, so a log shipper or a sidecar that runs as a different user cannot read it ([Permissions](#permissions)). Run the reader as the same user, or copy the files with a process that can. A reader opens them with sharing for writes ([Reading the files](#reading-the-files)).
+- **Dispose the writer on shutdown** so the current file is closed and the lock is released. A killed process loses no flushed line, but it leaves the lock to the operating system, which releases it when the process ends.
+
+## When storage fails
+
+| What happens | Receipt | What moves | The files |
+| --- | --- | --- | --- |
+| A new file cannot be created: the directory is gone or not writable, the volume is read-only or has no room to create a file | FAILED / `StorageUnavailable`: nothing was written | `StorageUnavailableWrites`. Not degraded, unless closing the previous file also failed. | None is left. |
+| A write or a flush fails: the disk fills while a file is open, the device errors, or the volume turns read-only after the file was opened | UNKNOWN | `UnknownWrites`, `FilesCreated` (one more file per attempt), and `IsDegraded` | The file is abandoned. It is removed if it holds no byte, and kept if it holds any ([A write that keeps failing](#a-write-that-keeps-failing)). |
+| A deletion fails during retention | The append still succeeds | `DeletionFailures` and `IsDegraded` | The files stay, so the directory can exceed its quota. |
+
+What to watch, read from `GetStatistics()` on a thread you can afford to lose ([Known limits](#known-limits)):
+
+- **The rates of `UnknownWrites` and `StorageUnavailableWrites`.** `IsDegraded` is sticky, so it says that damage happened, not that the writer is failing now. A counter that moves says it is failing now.
+- **`FilesCreated` rising while `AppendedEvents` does not.** Every failed attempt starts a file.
+- **`QuotaDeletedFiles`, `DeletionFailures` and `TotalBytesOnDisk` against `MaxTotalBytes`.** A full volume often shows here first.
+
+What to do:
+
+- **Treat repeated `Unknown` or `StorageUnavailable` receipts as storage down.** A route that must have the evidence withholds the action ([Requiring durable evidence](durable-evidence.md)), and the host retries later with its own back-off: the writer never retries and has none, and every failed attempt costs a file creation and a deletion.
+- **The writer needs no replacement to recover.** The next write opens a new file, so once the cause is fixed (space freed, the volume writable again) writes succeed again, and the abandoned file stays as it was. A test holds this.
+- **Replace the writer to clear `IsDegraded`, and after the volume was replaced or remounted.** Dispose it, look at the newest files, then create a new writer on the directory: it reports a torn tail in the newest file ([Incomplete tail](#incomplete-tail)). A writer whose directory was removed or remounted under it keeps writing into the old file until it rotates ([Known limits](#known-limits)).
+
+## Known limits
+
+These are limits of the design, not defects, and each is stated so that a host can plan around it. None has a code change planned without the maintainer's decision.
+
+- **"Oldest first" is by the writer's own file name, that is by the clock when the file was created.** If the system clock steps backwards (an NTP correction, a restored virtual machine, a boot without a real-time clock), the quota can delete a newer file before an older one, and the newest file by name, the one the start-up tail check inspects, may not be the last one written. Retention also relies on file modification times for age. Keep the clock monotonic where the evidence matters. `shortcut: ordering and age rely on the system clock, upgrade to a persisted sequence number if a host cannot guarantee a forward-moving clock`.
+- **`GetStatistics` and `Dispose` wait behind a write in progress.** A write that hangs on a stuck disk or a network file system holds the lock, so a health probe that calls `GetStatistics` stalls with it, and so does shutdown. Read the counters on a thread you can afford to lose, or from a copy you refresh on a schedule, and do not call them from a request path. `shortcut: statistics are read under the write lock, upgrade to a lock-free snapshot if a host needs a probe that cannot block`.
+- **Deleting the open file, or its directory, is not noticed until the next rotation.** On Unix (observed on Linux) a write after that returns `Accepted` into a file that no longer has a name, and no reader can find it. On Windows the data file is opened with `FileShare.Read`, so an open file cannot be deleted while the writer holds it and this does not arise that way (the Windows behaviour was not tested, and the test that records the Linux behaviour is skipped there). The writer does not check the file on each write (a stat per write was not added: a cost decision for the maintainer). A test records the Linux behaviour. The recent-key window does not notice either: a key whose file was deleted by someone else still answers a retry. `shortcut: the open file is not re-checked per write, upgrade to a periodic or per-write check if a host's directory can be cleaned under the writer`.
+- **A `MaxTotalBytes` equal to `MaxFileBytes` deletes the file just closed at every rotation**, because the quota reserves room for the new file to fill and leaves none for a closed one. Only the current file survives. That is the smallest quota the writer accepts and it keeps one file of evidence: size the quota for several files.
+
+## Reading the files
+
+A reader of these files follows two rules, because the writer is allowed to leave an incomplete line and to write an event twice:
+
+1. **Skip an incomplete last line.** A file whose last byte is not a newline ends in a partial line: ignore the bytes after the last newline. Only a line ended by a newline is a record.
+2. **Collapse duplicates by scope and event ID.** Keep the first. Two lines with the same key and different content should not occur within the window; if they do (after a restart or outside the window), that is a conflict for the host to look at.
+
+Read the files in name order, which is creation order: the timestamp, then the sequence as a number (a plain text sort agrees unless many files share one millisecond, where a sequence passes 999999). Open them with sharing, because the writer may still hold the current one.
+
+<!-- sample: jsonl-read -->
+```csharp
+public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+{
+    // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
+    using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    using MemoryStream copy = new();
+    stream.CopyTo(copy);
+    ReadOnlyMemory<byte> bytes = copy.ToArray();
+
+    HashSet<(string, string)> seen = [];
+    List<(string Scope, string EventId)> keys = [];
+    int start = 0;
+    while (true)
+    {
+        int length = bytes.Span[start..].IndexOf((byte)'\n');
+        if (length < 0)
+        {
+            // Whatever follows the last newline is an incomplete line, left by a write that failed part way. Skip it.
+            break;
+        }
+
+        using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
+        string scope = line.RootElement.GetProperty("scope").GetString()!;
+        string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+        start += length + 1;
+
+        // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+        // Collapse by scope and event ID, and keep the first.
+        if (seen.Add((scope, eventId)))
+        {
+            keys.Add((scope, eventId));
+        }
+    }
+
+    return keys;
+}
+```
+
+The sample needs `using System.Text.Json;`. This package has no read API: a host reads the files itself.
+
+## Counters
+
+`GetStatistics()` returns one `JsonlAuditWriterStatistics`, read under the writer's lock. Counters start at zero when the writer is created and only grow. Byte counts include each line's newline. Two counters (`SaturatedWrites` and `CancelledWrites`) are incremented without the lock, because those writes are refused before they need it, so a snapshot taken during writes can lag by the writes in progress. At rest, every write ends in exactly one counted outcome:
+
+```text
+writes == AppendedEvents + DuplicateRetries + RejectedConflicts + RejectedOversized
+        + SaturatedWrites + CancelledWrites + StorageUnavailableWrites + UnknownWrites
+```
+
+A test lists every public property of the statistics type against this table.
+
+| Property | Meaning |
+| --- | --- |
+| `AppendedEvents`, `AppendedBytes` | Lines written and flushed to the operating system: the number of `Retained` receipts, and their bytes with newlines. |
+| `DuplicateRetries` | Identical retries recognised in the window and answered without writing. |
+| `RejectedConflicts` | Different content for a key in the window. |
+| `RejectedOversized` | Events over `MaxEventBytes`. |
+| `SaturatedWrites` | Writes refused at the admission limit. |
+| `CancelledWrites` | Writes abandoned because the token was cancelled before the write started. |
+| `StorageUnavailableWrites` | Writes refused because the next file could not be opened. |
+| `UnknownWrites` | Writes that failed during or after the write call. |
+| `FilesCreated` | Files this writer started, including a file it removed empty after a failed write. |
+| `ExpiredFiles`, `ExpiredBytes` | Closed files deleted for age. Evidence lost by policy. |
+| `QuotaDeletedFiles`, `QuotaDeletedBytes` | Closed files deleted, oldest first, to stay within the quota. Evidence lost before its age was reached. |
+| `DeletionFailures` | Deletions that failed (including an empty abandoned file that could not be removed), and retention passes that could not list the directory. The files stay. |
+| `IncompleteTailsFound` | 0 or 1: the newest file ended without a newline when the writer started. |
+| `CurrentFileBytes` | Bytes in the file being written, or 0 when none is open (before the first write, and after a failure abandoned it). |
+| `TotalBytesOnDisk` | Bytes of every audit file as of the last rotation, plus what has been appended since. After an `Unknown` write the figure omits the bytes that write may have left, until the next rotation. |
+| `IsDegraded` | Sticky damage flag ([Degraded](#degraded)). |
+
+## What it does not do
+
+- It does not return COMMITTED and it does not call `fsync`. It is not durable evidence.
+- It does not queue, batch, retry or run a background thread. A failed write is reported, never retried.
+- It does not repair, truncate or rewrite a file, and it does not read old files to rebuild the window. It deletes a file only whole: by age, by quota, or an abandoned file that holds no byte.
+- It does not rate-limit, redact, encrypt or sign. Validation happens when the event is built ([Privacy and data handling](privacy-and-data-handling.md#the-jsonl-file)). There is no tamper evidence: anyone with write access to the directory can change a file.
+- It provides no read or query API and no tailing.
+- It does not enforce one writer per directory against a program that ignores the lock.
+
+Next: [Errors and outcomes](errors-and-outcomes.md), [Requiring durable evidence](durable-evidence.md), [Troubleshooting](troubleshooting.md#jsonl-writer).

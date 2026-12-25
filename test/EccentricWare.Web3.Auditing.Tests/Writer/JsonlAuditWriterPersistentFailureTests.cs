@@ -1,0 +1,256 @@
+namespace EccentricWare.Web3.Auditing.Tests.Writer;
+
+/// <summary>
+/// A write that keeps failing. Each failed write abandons its file; an abandoned file that holds no byte is evidence of nothing, so
+/// the writer removes it, and the number of files left behind is bounded. A file that holds any byte (a whole line, a partial line)
+/// is never removed. The receipts stay truthful: UNKNOWN stays UNKNOWN.
+/// </summary>
+[TestClass]
+public sealed class JsonlAuditWriterPersistentFailureTests
+{
+    private static readonly int Line = TestEvents.Numbered(0).GetCanonicalEncodedSize() + 1;
+
+    private static JsonlHarness Create(FaultInjector faults) =>
+        JsonlHarness.Create(dir => new JsonlAuditWriterOptions { DirectoryPath = dir, MaxFileBytes = 1_000_000, MaxTotalBytes = 100_000_000 }, faults);
+
+    private static string[] AuditFiles(JsonlHarness harness) => Directory.GetFiles(harness.Path, "audit-*.jsonl");
+
+    [TestMethod]
+    public async Task APersistentWriteFailure_DoesNotCreateOneEmptyFilePerAttempt()
+    {
+        using FaultInjector faults = new();
+        for (int i = 1; i <= 300; i++)
+        {
+            faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
+        }
+
+        using JsonlHarness harness = JsonlHarness.Create(faults: faults);
+        for (int i = 0; i < 300; i++)
+        {
+            AuditReceipt r = await harness.Writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None);
+            Assert.AreEqual(AuditReceiptStatus.Unknown, r.Status, "the receipt stays UNKNOWN: the writer cannot say FAILED once a write began");
+            Assert.AreEqual(AuditReceiptReason.None, r.Reason);
+        }
+
+        int files = AuditFiles(harness).Length;
+        Assert.IsLessThan(10, files, $"{files} files were left behind by 300 failed attempts");
+        Assert.AreEqual(0, files, "no byte was written, so no file is evidence");
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual(300, s.UnknownWrites);
+        Assert.AreEqual(300, s.FilesCreated, "FilesCreated counts the files the writer started, including the ones it removed empty");
+        Assert.AreEqual(0, s.DeletionFailures);
+        Assert.AreEqual(0, s.AppendedEvents);
+        Assert.IsTrue(s.IsDegraded);
+    }
+
+    [TestMethod]
+    public async Task APersistentFailure_NeverRemovesAFileThatHoldsALine_AndTheWriterRecoversWhenItEnds()
+    {
+        using FaultInjector faults = new();
+        for (int i = 2; i <= 6; i++)
+        {
+            faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
+        }
+
+        using JsonlHarness harness = Create(faults);
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None)).Reason);
+
+        for (int i = 2; i <= 6; i++)
+        {
+            Assert.AreEqual(AuditReceiptStatus.Unknown, (await harness.Writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None)).Status);
+        }
+
+        IReadOnlyList<AuditFileView> files = harness.Files();
+        Assert.HasCount(1, files, "the file that holds event 1 stays; the five empty ones are gone");
+        Assert.IsTrue(JsonlHarness.ExpectedLine(TestEvents.Numbered(1)).AsSpan().SequenceEqual(files[0].Bytes));
+
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(TestEvents.Numbered(7), CancellationToken.None)).Reason);
+        Assert.HasCount(2, harness.Files());
+        CollectionAssert.AreEqual(
+            new[] { JsonlHarness.ExpectedLine(TestEvents.Numbered(1)), JsonlHarness.ExpectedLine(TestEvents.Numbered(7)) },
+            harness.Files().Select(f => f.Bytes).ToArray());
+        Assert.AreEqual(6, harness.Writer.GetStatistics().FilesCreated, "event 1's file, four files that were abandoned empty and removed, and the file of event 7");
+    }
+
+    [TestMethod]
+    public async Task APartialLineInAFreshFile_IsKept_SoTheTornTailIsNotHidden_AndIsReportedAtTheNextStart()
+    {
+        using FaultInjector faults = new();
+        faults.FaultWrite(1, StreamFault.PartialWriteThenThrow);
+        faults.FaultWrite(2, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = Create(faults);
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, (await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None)).Status);
+        Assert.AreEqual(AuditReceiptStatus.Unknown, (await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None)).Status);
+
+        byte[] expectedPartial = JsonlHarness.ExpectedLine(TestEvents.Numbered(1))[..(Line / 2)];
+        AuditFileView only = harness.Files().Single();
+        Assert.IsTrue(expectedPartial.AsSpan().SequenceEqual(only.Bytes), "the half line is still there, and it was the first file; the second attempt's empty file is gone");
+        Assert.IsFalse(only.EndsComplete);
+
+        JsonlAuditWriter second = harness.Restart();
+        Assert.AreEqual(1, second.GetStatistics().IncompleteTailsFound, "the torn tail is still reported at the next start");
+        Assert.IsTrue(second.GetStatistics().IsDegraded);
+    }
+
+    [TestMethod]
+    public Task AFileThatReceivedTheWholeLineBeforeTheWriteFailed_IsKept() => AssertFileWithTheLineIsKeptAsync(StreamFault.FullWriteThenThrow);
+
+    [TestMethod]
+    public Task AFileWhoseLineReachedItWhenTheFailedFlushWasFollowedByTheClose_IsKept() => AssertFileWithTheLineIsKeptAsync(StreamFault.ThrowOnFlush);
+
+    private static async Task AssertFileWithTheLineIsKeptAsync(StreamFault fault)
+    {
+        using FaultInjector faults = new();
+        faults.FaultWrite(1, fault);
+        using JsonlHarness harness = Create(faults);
+
+        AuditReceipt receipt = await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, receipt.Status);
+        Assert.IsTrue(JsonlHarness.ExpectedLine(TestEvents.Numbered(1)).AsSpan().SequenceEqual(harness.Files().Single().Bytes), "the line may be the only copy of the event, so the file stays");
+    }
+
+    [TestMethod]
+    public async Task AnEmptyAbandonedFileThatCannotBeRemoved_StaysAndIsCountedAsADeletionFailure_AndTheReceiptIsStillUnknown()
+    {
+        using FaultInjector faults = new();
+        faults.FailDelete = _ => true;
+        for (int i = 1; i <= 3; i++)
+        {
+            faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
+        }
+
+        using JsonlHarness harness = Create(faults);
+        for (int i = 1; i <= 3; i++)
+        {
+            Assert.AreEqual(AuditReceiptStatus.Unknown, (await harness.Writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None)).Status);
+        }
+
+        // shortcut: if the empty file cannot be deleted too, each failed attempt leaves one empty file, counted in DeletionFailures; upgrade if a host needs a hard bound for that double failure
+        Assert.HasCount(3, AuditFiles(harness), "an empty file that cannot be deleted stays: it holds no evidence, and each one is counted");
+        Assert.AreEqual(3, harness.Writer.GetStatistics().DeletionFailures);
+        Assert.AreEqual(3, harness.Writer.GetStatistics().UnknownWrites);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AnAbandonedFileWhoseLengthCannotBeRead_IsNotDeleted_BecauseItCannotBeSaidToBeEmpty()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows will not delete a file the writer holds open, so the length read cannot be made to fail this way there.");
+        }
+
+        // The length read fails with a FileNotFoundException when the file has vanished between the failed write and the close. A
+        // directory permission change would also do it, but it does not stop a root user, so the test removes the file instead: a
+        // failure of that read must leave the file alone, and the writer must not attempt a deletion on a length it did not read.
+        using FaultInjector faults = new();
+        using ManualResetEventSlim gate = new(false);
+        faults.WriteGate = gate;
+        faults.FaultWrite(1, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = Create(faults);
+
+        Task<AuditReceipt> write = Task.Run(() => harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+        try
+        {
+            Assert.IsTrue(await faults.WriteEntered.WaitAsync(TimeSpan.FromSeconds(20)), "the write never reached the file");
+            File.Delete(Assert.ContainsSingle(AuditFiles(harness)));
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        AuditReceipt receipt = await write;
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, receipt.Status);
+        Assert.IsEmpty(faults.DeleteAttempts, "the length could not be read, so no deletion was attempted");
+        Assert.AreEqual(0, harness.Writer.GetStatistics().DeletionFailures);
+        Assert.IsTrue(harness.Writer.GetStatistics().IsDegraded);
+    }
+
+    [TestMethod]
+    public async Task ADeletionThatFailedInAPass_IsRetriedAtTheNextRotation_EvenAfterAnEmptyAbandonedFile()
+    {
+        // The flag "the closed files are as the last pass left them" must stay false after a pass that failed part way: removing an
+        // empty abandoned file afterwards changes nothing about the closed files, so it cannot make the failed pass count as complete.
+        using FaultInjector faults = new();
+        faults.FaultWrite(3, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = JsonlHarness.Create(dir => new JsonlAuditWriterOptions { DirectoryPath = dir, MaxEventBytes = Line - 1, MaxFileBytes = Line, MaxTotalBytes = Line }, faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string first = harness.Files()[0].Path;
+        faults.FailDelete = path => path == first;
+
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None); // the quota pass tries to delete the first file and fails
+        AuditReceipt failed = await harness.Writer.WriteAsync(TestEvents.Numbered(3), CancellationToken.None); // tries again, then its write fails and the empty file is removed
+        Assert.AreEqual(AuditReceiptStatus.Unknown, failed.Status);
+        Assert.AreEqual(2, faults.DeleteAttempts.Count(p => p == first), "precondition: two passes, both failed");
+
+        await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None);
+
+        Assert.AreEqual(3, faults.DeleteAttempts.Count(p => p == first), "the pass is not treated as complete, so the next rotation tries the deletion again");
+    }
+
+    [TestMethod]
+    public async Task TheCurrentFileBytes_AreZeroAfterAFailureAbandonsAFileThatAlreadyHeldALine()
+    {
+        using FaultInjector faults = new();
+        faults.FaultWrite(2, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        Assert.AreEqual(Line, harness.Writer.GetStatistics().CurrentFileBytes, "precondition: the file holds a line");
+
+        AuditReceipt receipt = await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, receipt.Status);
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual(0, s.CurrentFileBytes, "the file was abandoned, so no file is open");
+        Assert.AreEqual(Line, s.TotalBytesOnDisk, "and the abandoned file's line is still counted on disk");
+        Assert.HasCount(1, harness.Files());
+    }
+
+    [TestMethod]
+    public async Task ARotationAfterAnAbandonedEmptyFile_DoesNotListTheDirectoryAgain_ButOneAfterAFileWithDataDoes()
+    {
+        using FaultInjector faults = new();
+        for (int i = 1; i <= 2; i++)
+        {
+            faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
+        }
+
+        using JsonlHarness harness = Create(faults);
+        string planted = harness.Directory.Combine("audit-20200101T000000000Z-000000.jsonl");
+
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None); // the first rotation lists the directory
+        Assert.AreEqual(0, harness.Writer.GetStatistics().TotalBytesOnDisk);
+        File.WriteAllBytes(planted, new byte[5]); // another program adds a file the writer would count if it listed again
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None); // the file before it was empty and removed
+
+        Assert.AreEqual(0, harness.Writer.GetStatistics().TotalBytesOnDisk, "the directory is as the last listing left it, so it was not listed again");
+        Assert.AreEqual(0, harness.Writer.GetStatistics().DeletionFailures);
+        Assert.IsTrue(File.Exists(planted), "and nothing the writer did touched it");
+
+        // A rotation after a file that held data does list the directory.
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(TestEvents.Numbered(3), CancellationToken.None)).Reason);
+        Assert.AreEqual(Line, harness.Writer.GetStatistics().TotalBytesOnDisk, "the third write's file was opened without a listing, and holds one line");
+        faults.FaultWrite(4, StreamFault.ThrowBeforeWrite);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None); // abandons the file that holds event 3
+        await harness.Writer.WriteAsync(TestEvents.Numbered(5), CancellationToken.None); // rotates after a file with data: lists
+        Assert.AreEqual((2 * Line) + 5, harness.Writer.GetStatistics().TotalBytesOnDisk, "now the planted file is counted too");
+    }
+
+    [TestMethod]
+    public async Task ARotationAfterAFileThatOnlyHeldAPartialLine_ListsTheDirectory_SoTheKeptBytesAreCounted()
+    {
+        using FaultInjector faults = new();
+        faults.FaultWrite(1, StreamFault.PartialWriteThenThrow);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None); // the file holds half a line, and no append ever succeeded in it
+
+        AuditReceipt next = await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptReason.Retained, next.Reason);
+        Assert.AreEqual(Line / 2 + Line, harness.Writer.GetStatistics().TotalBytesOnDisk, "the rotation listed the directory and counted the partial file it keeps");
+    }
+}

@@ -1,0 +1,104 @@
+Native AOT and trimming check: scenario (e), a consumer of the EF writer, Native AOT, warnings as errors
+Date: 24 December 2026, about 14:49 to 14:55 UTC, by hand, run once. Evidence for docs/compatibility-and-versioning.md ("Trimming and Native AOT"). Not an automated test.
+Machine and tools: Ubuntu 26.04.1 LTS, Linux 7.0.0-56-generic x64; Intel Core Ultra 9 185H as a VMware guest, 16 virtual CPUs; .NET SDK 10.0.116; runtime 10.0.16; ILCompiler (Microsoft.DotNet.ILCompiler) 10.0.16, `-r linux-x64`. The machine was shared and busy (see writers-rerun-environment.txt for the load); that does not affect what a publish reports.
+Project: a scratch copy of the shipping project (the working tree with the uncommitted writer fixes, not a packed package) referenced by ProjectReference from a scratch consumer, under the repository's Directory.Build.props (warnings as errors, analysis level latest-recommended) and central package pins (EF Core 10.0.15, Sqlite provider 10.0.15 for the EF consumer only). Restore used a NuGet.config with ONE source, the local package cache, so nothing came from the network and nothing outside the approved pins and their transitive packages was needed (restore succeeded).
+<scratch> stands for the scratch directory and <package cache> for the local NuGet package cache; local paths and user names are otherwise removed. Warning and error text is copied unchanged apart from that.
+Limits: one platform (linux-x64), one SDK, one run of each scenario, one consumer program per scenario. What the consumer calls is listed below; other call shapes were not tried.
+
+Consumer project:
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ef</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\EccentricWare.Web3.Auditing\EccentricWare.Web3.Auditing.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+</Project>
+
+Consumer program (it calls the writer constructor, AddWeb3Auditing, StageWeb3Audit and EF Core's own EnsureCreated and DbContext constructor):
+using EccentricWare.Web3.Auditing;
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+string path = Path.Combine(args.Length > 0 ? args[0] : Path.GetTempPath(), "aot-ef-" + Guid.NewGuid().ToString("N") + ".db");
+Console.WriteLine("start");
+Web3AuditEvent entry = new(
+    Web3AuditEventKind.Decision, "tenant-a", "security.engine", "evt-00000001", "op-00000001", 0, "attempt-1",
+    new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero),
+    disposition: AuditDisposition.Deny, comparison: AuditComparison.Mismatch, actionWithheld: true,
+    expectationLink: AuditExpectationLink.Linked, requestReference: "req:1", expectationReference: "order:77",
+    policyReference: "policy:pilot-1", factsReference: "facts:rev-12", engineReference: "engine:0.1", packReference: "pack:erc20",
+    findingCodes: ["AMOUNT_MISMATCH"], gapCodes: ["PRIOR_ALLOWANCE_MISSING"], evidenceReferences: ["evidence:capture-17"]);
+
+try
+{
+    HostFactory factory = new("Data Source=" + path);
+    using (HostContext context = factory.CreateDbContext())
+    {
+        context.Database.EnsureCreated();
+    }
+
+    EfAuditWriter<HostContext> writer = new(factory, new EfAuditWriterOptions());
+    AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+    Console.WriteLine($"ef: {receipt.Status} / {receipt.Reason}");
+    using (HostContext staging = factory.CreateDbContext())
+    {
+        staging.StageWeb3Audit(entry); // the third entry point; stages only, never saved
+    }
+}
+catch (Exception exception)
+{
+    Console.WriteLine($"{exception.GetType().Name}: {exception.Message}");
+    return 2;
+}
+finally
+{
+    File.Delete(path);
+}
+
+return 0;
+
+sealed class HostContext(DbContextOptions<HostContext> options) : DbContext(options)
+{
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.AddWeb3Auditing();
+    }
+}
+
+sealed class HostFactory(string connectionString) : IDbContextFactory<HostContext>
+{
+    public HostContext CreateDbContext() => new(new DbContextOptionsBuilder<HostContext>().UseSqlite(connectionString).Options);
+}
+
+Command:
+dotnet publish ef/ef.csproj -c Release -r linux-x64 -p:PublishAot=true -o out/ef-strict
+
+Result:
+- Exit code 1. Nothing was published (the build stopped at the Roslyn trim and AOT analysers; no ILC output appears in the log).
+- 9 distinct errors, all at the consumer's own call sites in Program.cs. Locations (line,column), code, member called:
+<scratch>/ef/Program.cs(20,9): error IL3050: Using member 'Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.EnsureCreated()' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. Migrations operations require building the design-time model which is not supported with NativeAOT Use a migration bundle or an alternate way of executing migration operations.
+<scratch>/ef/Program.cs(23,41): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.EfAuditWriter(IDbContextFactory<TContext>, EfAuditWriterOptions)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core is not trim safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(23,41): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.EfAuditWriter(IDbContextFactory<TContext>, EfAuditWriterOptions)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core is not Native AOT safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(28,9): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions.StageWeb3Audit(DbContext, Web3AuditEvent)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core is not trim safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(28,9): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions.StageWeb3Audit(DbContext, Web3AuditEvent)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core is not Native AOT safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(43,67): error IL2026: Using member 'Microsoft.EntityFrameworkCore.DbContext.DbContext(DbContextOptions)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core isn't fully compatible with trimming, and running the application may generate unexpected runtime failures. Some specific coding pattern are usually required to make trimming work properly, see https://aka.ms/efcore-docs-trimming for more details.
+<scratch>/ef/Program.cs(43,67): error IL3050: Using member 'Microsoft.EntityFrameworkCore.DbContext.DbContext(DbContextOptions)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core isn't fully compatible with NativeAOT, and running the application may generate unexpected runtime failures.
+<scratch>/ef/Program.cs(48,9): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions.AddWeb3Auditing(ModelBuilder)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core is not trim safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(48,9): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions.AddWeb3Auditing(ModelBuilder)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core is not Native AOT safe. A Native AOT host needs a compiled model.
+- The three package entry points report both IL2026 and IL3050: the EfAuditWriter<TContext> constructor (line 23), StageWeb3Audit (line 28) and AddWeb3Auditing (line 48). EF Core's own DbContext constructor (line 43) reports both, and EF Core's DatabaseFacade.EnsureCreated() (line 20) reported IL3050 only (no IL2026 for it in this output).
+
+Full error lines (project-path suffix removed):
+<scratch>/ef/Program.cs(20,9): error IL3050: Using member 'Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.EnsureCreated()' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. Migrations operations require building the design-time model which is not supported with NativeAOT Use a migration bundle or an alternate way of executing migration operations.
+<scratch>/ef/Program.cs(23,41): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.EfAuditWriter(IDbContextFactory<TContext>, EfAuditWriterOptions)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core is not trim safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(23,41): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.EfAuditWriter(IDbContextFactory<TContext>, EfAuditWriterOptions)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core is not Native AOT safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(28,9): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions.StageWeb3Audit(DbContext, Web3AuditEvent)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core is not trim safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(28,9): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions.StageWeb3Audit(DbContext, Web3AuditEvent)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core is not Native AOT safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(43,67): error IL2026: Using member 'Microsoft.EntityFrameworkCore.DbContext.DbContext(DbContextOptions)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core isn't fully compatible with trimming, and running the application may generate unexpected runtime failures. Some specific coding pattern are usually required to make trimming work properly, see https://aka.ms/efcore-docs-trimming for more details.
+<scratch>/ef/Program.cs(43,67): error IL3050: Using member 'Microsoft.EntityFrameworkCore.DbContext.DbContext(DbContextOptions)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core isn't fully compatible with NativeAOT, and running the application may generate unexpected runtime failures.
+<scratch>/ef/Program.cs(48,9): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions.AddWeb3Auditing(ModelBuilder)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core is not trim safe. A Native AOT host needs a compiled model.
+<scratch>/ef/Program.cs(48,9): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions.AddWeb3Auditing(ModelBuilder)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core is not Native AOT safe. A Native AOT host needs a compiled model.

@@ -4,8 +4,8 @@ namespace EccentricWare.Web3.Auditing.Tests;
 
 /// <summary>
 /// Cheap automated checks of invariants that are otherwise held only by review: the single version input, no tag-derived or baseline input,
-/// no project reference outside this repository, nothing under the git-ignored local folders as a build input, and no workflow
-/// that publishes. They read the working tree and need the repository layout.
+/// no project reference outside this repository and nothing under the git-ignored local folders as a build input. The workflows
+/// are checked in <c>WorkflowTests</c>. They read the working tree and need the repository layout.
 /// </summary>
 [TestClass]
 public sealed class BuildInputTests
@@ -71,7 +71,14 @@ public sealed class BuildInputTests
         string props = Path.Combine(Root, "Directory.Packages.props");
         string[] pins = [.. XDocument.Load(props).Descendants().Where(e => e.Name.LocalName == "PackageVersion").Select(e => $"{e.Attribute("Include")!.Value} {e.Attribute("Version")!.Value}")];
 
-        CollectionAssert.AreEquivalent(new[] { "Microsoft.CodeAnalysis.PublicApiAnalyzers 5.6.0", "MSTest 4.0.1", "BenchmarkDotNet 0.15.8" }, pins);
+        // Runtime (shipping): the two EF Core packages the maintainer approved. Tests and benchmarks only: the Sqlite provider. Nothing else.
+        CollectionAssert.AreEquivalent(
+            new[]
+            {
+                "Microsoft.CodeAnalysis.PublicApiAnalyzers 5.6.0", "MSTest 4.0.1", "BenchmarkDotNet 0.15.8",
+                "Microsoft.EntityFrameworkCore 10.0.15", "Microsoft.EntityFrameworkCore.Relational 10.0.15", "Microsoft.EntityFrameworkCore.Sqlite 10.0.15",
+            },
+            pins);
     }
 
     [TestMethod]
@@ -132,32 +139,92 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
-    public void TheShippingProject_HasNoRuntimePackageDependencyOtherThanThePrivateAnalyser()
+    public void TheShippingProject_HasExactlyTheTwoApprovedRuntimeDependencies_AndThePrivateAnalyser()
     {
         XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
         List<XElement> references = [.. doc.Descendants().Where(e => e.Name.LocalName == "PackageReference")];
 
-        Assert.HasCount(1, references);
-        Assert.AreEqual("Microsoft.CodeAnalysis.PublicApiAnalyzers", references[0].Attribute("Include")!.Value);
-        Assert.AreEqual("all", references[0].Attribute("PrivateAssets")!.Value);
+        CollectionAssert.AreEquivalent(
+            new[] { "Microsoft.CodeAnalysis.PublicApiAnalyzers", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational" },
+            references.Select(r => r.Attribute("Include")!.Value).ToArray());
+        foreach (XElement reference in references)
+        {
+            string name = reference.Attribute("Include")!.Value;
+            Assert.IsNull(reference.Attribute("Version"), $"{name}: the version is a central pin");
+            if (name == "Microsoft.CodeAnalysis.PublicApiAnalyzers")
+            {
+                Assert.AreEqual("all", reference.Attribute("PrivateAssets")!.Value);
+            }
+            else
+            {
+                // A runtime dependency flows to the nuspec only when nothing hides it from consumers.
+                Assert.IsNull(reference.Attribute("PrivateAssets"), $"{name} must flow to consumers");
+                Assert.IsNull(reference.Attribute("ExcludeAssets"), $"{name} must flow to consumers");
+                Assert.IsNull(reference.Attribute("IncludeAssets"), $"{name} must flow to consumers");
+            }
+        }
     }
 
     [TestMethod]
-    public void AnyWorkflow_DoesNotTriggerOnTagsOrPublish()
+    public void ThePackageDescription_LeadsWithTheJsonlWriter_ThenEfCore_ThenMemory_AndNamesTheEfPackages()
     {
-        string workflows = Path.Combine(Root, ".github", "workflows");
-        if (!Directory.Exists(workflows))
+        XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
+        string description = Assert.ContainsSingle(doc.Descendants().Where(e => e.Name.LocalName == "Description").Select(e => e.Value));
+
+        Assert.DoesNotContain("No runtime package dependencies", description);
+        Assert.Contains("Microsoft.EntityFrameworkCore", description);
+        Assert.Contains("Microsoft.EntityFrameworkCore.Relational", description);
+
+        // The maintainer decided that JSONL is the default writer, so the description names it first, the EF Core writer second and the
+        // memory writer last.
+        int jsonl = description.IndexOf("JSONL file writer", StringComparison.Ordinal);
+        int ef = description.IndexOf("EF Core writer", StringComparison.Ordinal);
+        int memory = description.IndexOf("in-memory writer", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, jsonl, "the description names the JSONL writer");
+        Assert.IsGreaterThan(jsonl, ef, "the EF Core writer comes after the JSONL writer");
+        Assert.IsGreaterThan(ef, memory, "the memory writer comes last");
+        Assert.Contains("the default", description[jsonl..ef]);
+    }
+
+    [TestMethod]
+    public void TheResolvedPackageGraph_GivesTheNuspecExactlyTheTwoEfPackages_AsMinimumVersionsWithNoUpperBound()
+    {
+        // The nuspec dependency group is the project's direct package references minus those hidden from consumers (PrivateAssets=all,
+        // which covers the analyser and the implicit ILLink task). NuGet records exactly that in the restore's assets file, so this
+        // reads it instead of running a pack. A scratch `dotnet pack` was inspected by hand and showed the same two entries, each with
+        // version="10.0.15" (a minimum, no upper bound) and exclude="Build,Analyzers".
+        string assets = Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "obj", "project.assets.json");
+        Assert.IsTrue(File.Exists(assets), "the restore's assets file is missing; build the solution first");
+        using System.Text.Json.JsonDocument json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(assets));
+        System.Text.Json.JsonElement.ObjectEnumerator direct = json.RootElement.GetProperty("project").GetProperty("frameworks").GetProperty("net10.0").GetProperty("dependencies").EnumerateObject();
+
+        List<(string Id, string Range)> flowing = [];
+        foreach (System.Text.Json.JsonProperty dependency in direct)
         {
-            return; // none exist yet, which is the intended state for this increment
+            bool hidden = dependency.Value.TryGetProperty("suppressParent", out System.Text.Json.JsonElement suppress) && suppress.GetString() == "All";
+            if (!hidden)
+            {
+                flowing.Add((dependency.Name, dependency.Value.GetProperty("version").GetString()!));
+            }
         }
 
-        foreach (string file in Directory.EnumerateFiles(workflows))
-        {
-            string text = File.ReadAllText(file);
-            Assert.DoesNotContain("tags:", text, $"{Relative(file)} triggers on tags");
-            Assert.DoesNotContain("nuget push", text, StringComparison.OrdinalIgnoreCase, $"{Relative(file)} publishes");
-            Assert.DoesNotContain("release", text, StringComparison.OrdinalIgnoreCase, $"{Relative(file)} mentions a release");
-        }
+        CollectionAssert.AreEquivalent(
+            new[] { ("Microsoft.EntityFrameworkCore", "[10.0.15, )"), ("Microsoft.EntityFrameworkCore.Relational", "[10.0.15, )") },
+            flowing.OrderBy(f => f.Id, StringComparer.Ordinal).ToArray(),
+            "a minimum version, written [x, ), has no upper bound");
+    }
+
+    [TestMethod]
+    public void TheResolvedPackageGraph_ContainsNoProviderAndNoDesignTimePackage_ForTheShippingProject()
+    {
+        string assets = Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "obj", "project.assets.json");
+        Assert.IsTrue(File.Exists(assets), "the restore's assets file is missing; build the solution first");
+        using System.Text.Json.JsonDocument json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(assets));
+        string[] libraries = [.. json.RootElement.GetProperty("libraries").EnumerateObject().Select(p => p.Name)];
+
+        Assert.IsNotEmpty(libraries.Where(l => l.StartsWith("Microsoft.EntityFrameworkCore/", StringComparison.Ordinal)).ToArray());
+        string[] forbidden = ["Sqlite", "SQLitePCLRaw", "Npgsql", "SqlClient", "InMemory", "EntityFrameworkCore.Design", "EntityFrameworkCore.Tools"];
+        Assert.IsEmpty(libraries.Where(l => forbidden.Any(f => l.Contains(f, StringComparison.OrdinalIgnoreCase))).ToArray(), "the shipping project resolves a provider or a design-time package");
     }
 
     private static string FindRoot()

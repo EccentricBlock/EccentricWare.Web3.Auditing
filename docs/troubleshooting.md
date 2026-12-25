@@ -22,7 +22,7 @@ The long-hex check rejects 40 or more hex digits. Use a truncated digest, base32
 
 The event's canonical encoded size exceeds the writer's `MaxEventBytes`. A default writer admits every valid event, so this means you configured a smaller limit. See [Memory writer](memory-writer.md#options-and-limits) and the [encoded-size model](encoded-size-model.md).
 
-## Why does 17 finding codes, or a duplicated code, throw?
+## Why do 17 finding codes, or a duplicated code, throw?
 
 The type never truncates or deduplicates: that would hide a finding, so it rejects the whole event. Cap and de-duplicate codes before you construct the event. See [Event reference](event-reference.md#the-event-never-omits-it-rejects).
 
@@ -36,7 +36,95 @@ Use `receipt.IsCommittedFor(configuredWriterId, entry)`. It is false when the st
 
 ## Why did `AuditReceipt` construction throw?
 
-The status and reason are incoherent (for example COMMITTED with `Cancelled`), the writer ID is not a valid identifier, or the event is null. See [Errors and outcomes](errors-and-outcomes.md#auditreceipt).
+The status and reason are incoherent (for example COMMITTED with `Cancelled`, or ACCEPTED with `Saturated`), the writer ID is not a valid identifier, or the event is null. See [Errors and outcomes](errors-and-outcomes.md#auditreceipt).
+
+## Why does my writer report `Unspecified` and a null `WriterId`?
+
+You read them through an `IAuditWriter` reference and the writer does not implement the members, so the defaults apply. A writer written for the one-method interface reports `Unspecified` and `null` until it is updated. If it does declare a `WriterId` or `Durability`, the type must be exactly `string?` and `AuditWriterDurability`: a same-named member of another type silently leaves the default in force. See [Implementing a writer](implementing-a-writer.md#describing-the-writer).
+
+## Why does my host reject a writer for a durable route?
+
+The route accepts only a writer that reports `Durable`, with the identity you configured. Every other level, including that of an older writer, fails the check ([the levels](durable-evidence.md#choosing-and-checking-the-authoritative-writer)). `EfAuditWriter<TContext>` reports `Durable`; the JSONL and memory writers never will. See [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer).
+
+## What do FAILED / `Saturated` and FAILED / `StorageUnavailable` mean?
+
+Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either; the JSONL writer and the EF Core writer do ([JSONL](#jsonl-writer), [EF Core](#ef-core-writer)). See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
+
+## JSONL writer
+
+The [JSONL writer page](jsonl-writer.md) owns the behaviour. Short answers:
+
+### Why is my JSONL writer degraded?
+
+`IsDegraded` means the writer found or caused damage to its files: the newest file ended without a newline when it started (`IncompleteTailsFound`), a write failed during or after the write call (`UnknownWrites`), a file would not close, or a deletion failed (`DeletionFailures`). Read the counters to see which. It never clears for the life of the writer, because the damage stays in the files. Deal with the cause, then create a new writer. The writer keeps writing while degraded. See [Degraded](jsonl-writer.md#degraded).
+
+### Why FAILED / `Saturated` from the JSONL writer?
+
+More writes were in progress than the one writing plus `MaxWaitingWrites` waiting ones, so this call returned at once and stored nothing. A write is synchronous and the writer holds one lock, so a slow disk or a burst of callers fills the places. Retry later with backoff. See [Cancellation and saturation](jsonl-writer.md#cancellation-and-saturation).
+
+### Why UNKNOWN from the JSONL writer?
+
+A failure during or after the write call (a full disk, a lost file handle). The line may be complete, partial or absent. Look for the scope and event ID in the files, or write the same event again and let a reader collapse duplicates. See [When something fails](jsonl-writer.md#when-something-fails).
+
+### I found a line that is cut off at the end of a file
+
+An incomplete last line is left by a write that failed part way. The writer never repairs it and never writes after it, and a reader skips it: bytes after the last newline are not a record. See [Incomplete tail](jsonl-writer.md#incomplete-tail) and [Reading the files](jsonl-writer.md#reading-the-files).
+
+### Why does the file hold the same event twice?
+
+Deduplication covers only the last `RecentKeyWindow` keys and ends at a restart, and a retry of an `Unknown` write is written again. A reader collapses duplicates by scope and event ID. See [Deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits).
+
+### Why does my health check hang, or shutdown stall, with the JSONL writer?
+
+`GetStatistics` and `Dispose` take the writer's lock, which a write in progress holds, so a write stuck on a slow disk or a network file system blocks them too. Read the counters on a thread you can afford to lose or from a cached copy. See [Known limits](jsonl-writer.md#known-limits).
+
+### Why did retention delete a newer file before an older one, or the wrong file look newest?
+
+Retention orders files by their name, which carries the clock at creation. A clock that stepped backwards (a time correction, a restored virtual machine) breaks the order. See [Known limits](jsonl-writer.md#known-limits).
+
+### My writer says ACCEPTED but I cannot find the file
+
+Something deleted the open file or its directory. The writer does not notice until its next rotation, and until then, on Unix, it writes into the unlinked file (on Windows the open file cannot be deleted). See [Known limits](jsonl-writer.md#known-limits).
+
+### Why did constructing a second JSONL writer throw `IOException`?
+
+One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose the first writer, or use a directory of its own. See [Ownership](jsonl-writer.md#ownership).
+
+### Where did my old files go?
+
+Retention deleted them at a rotation: files older than `MaxFileAge`, or the oldest closed files to stay within `MaxTotalBytes`. Both are counted (`ExpiredFiles`, `QuotaDeletedFiles`). Copy files out before they expire if you need to keep them. See [Rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry).
+
+## EF Core writer
+
+The [EF Core writer page](ef-writer.md) owns the behaviour. Short answers:
+
+### Why ACCEPTED and not COMMITTED from the EF Core writer?
+
+It could not verify durability for that write. On SQLite: `PRAGMA synchronous` is not FULL or EXTRA on the connection the write used (a connection string, a connection interceptor or the host set `NORMAL` or `OFF`), the journal mode is MEMORY or OFF, or the database is in memory. On another provider: `AssertDurableCommit` is not set. `AssertDurableCommit` has no effect on SQLite. See [When durability is established](ef-writer.md#when-durability-is-established).
+
+### Why does `WriteAsync` throw `InvalidOperationException`?
+
+It is a misconfiguration, and the writer stored nothing. Three causes: an ambient `TransactionScope` is active (write outside it or inside a `TransactionScopeOption.Suppress` scope), the factory returned a context that already has a transaction (return a clean context on its own connection), or the context's model does not call `modelBuilder.AddWeb3Auditing()`. A context that cannot build its model at all, for example one with no database provider configured, throws the same exception through the returned task. See [Transactions](ef-writer.md#transactions).
+
+### Why FAILED / `StorageUnavailable` every time?
+
+Something fails before the save: the factory throws, the connection cannot be opened (a wrong path, a missing directory, a permission) or the durability check fails (including a lock timeout in a rollback-journal database, where a PRAGMA waits up to `CommandTimeout` and then gives up). The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
+
+### Why UNKNOWN from the EF Core writer?
+
+A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. Write the same event again: while the cause persists the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. In a WAL database a SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause (in a rollback-journal database the durability check times out first and the receipt is FAILED / `StorageUnavailable`, see above): find the long transaction, or raise `CommandTimeout`.
+
+### Why does `WriteAsync` block my thread on SQLite?
+
+The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout` for each durability PRAGMA and for the save, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (not tested: [roadmap R-15](agents/roadmap.md#other-items)).
+
+### Why FAILED / `Conflict` for two events that differ only by case?
+
+The database column compares case-insensitively, so the two keys collided and the stored record differs. The writer fails closed. Use a case-sensitive, ordinal collation for `scope` and `event_id` ([the schema](ef-writer.md#the-schema)).
+
+### Why does JSONL-only code pull in EF Core?
+
+One package, one assembly: the EF code is in the same package, so its two packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
 
 ## Why is `a == b` false for two equal events?
 

@@ -9,9 +9,17 @@ public enum AuditReceiptStatus
     /// <summary>This append stored nothing. An earlier copy of the same event can still be retained: a pre-cancelled retry of an already-retained event returns this status while the original stays.</summary>
     Failed = 1,
 
-    /// <summary>The event is retained by a volatile or best-effort destination. This is not durable evidence.</summary>
+    /// <summary>The event is stored, but not verified durable: a volatile or best-effort destination holds it, or a <see cref="AuditWriterDurability.Durable"/> writer stored it and could not verify durability. This is not durable evidence.</summary>
     Accepted = 2,
 
-    /// <summary>The exact event is durably committed by an authoritative writer. <see cref="MemoryAuditWriter"/> never returns this.</summary>
+    /// <summary>The exact event is committed by an authoritative writer that had checked the settings that make a commit durable.</summary>
+    /// <remarks>
+    /// This is a claim bounded by what the writer can check, not proof that the bytes are on the disk: the EF Core writer, for example,
+    /// reads SQLite's <c>synchronous</c> and journal mode and whether the database is a file, and cannot check the file system or the
+    /// disk's write cache. Only a writer whose <see cref="IAuditWriter.Durability"/> is <see cref="AuditWriterDurability.Durable"/>
+    /// returns this status, and only for an append whose durability settings it has checked; otherwise it answers <see cref="Accepted"/>. <see cref="MemoryAuditWriter"/>
+    /// (<see cref="AuditWriterDurability.Volatile"/>) and <see cref="JsonlAuditWriter"/> (<see cref="AuditWriterDurability.BestEffortPersistent"/>)
+    /// never return it. A host still gates an action on <see cref="AuditReceipt.IsCommittedFor"/>, not on this status alone.
+    /// </remarks>
     Committed = 3,
 }

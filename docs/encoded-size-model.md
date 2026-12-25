@@ -1,6 +1,6 @@
 # Encoded-size model and content fingerprint
 
-The memory writer enforces its byte limits on one number per event: the **canonical encoded size**. Each event also has a **content fingerprint** computed from the same bytes. This page defines both exactly, so a later JSONL writer or a durable writer in another package can reproduce them.
+The writers enforce their per-event byte limits on one number per event, and the memory writer its total byte limit too: the **canonical encoded size**. Each event also has a **content fingerprint** computed from the same bytes. This page defines both exactly, so the JSONL writer, a durable writer in another package or a reader of the files can reproduce them.
 
 ## Canonical record
 
@@ -96,7 +96,7 @@ A decision with every optional field at its limit (twelve 64-byte identifiers of
 
 ## Content fingerprint
 
-`ContentFingerprint` is a `ulong`: the **FNV-1a 64-bit** hash of exactly the canonical record bytes, the bytes whose count is the canonical encoded size. FNV-1a is specified in the IETF draft [The FNV Non-Cryptographic Hash Algorithm](https://datatracker.ietf.org/doc/draft-eastlake-fnv/) and on the [authors' page](http://www.isthe.com/chongo/tech/comp/fnv/).
+`ContentFingerprint` is a `ulong`: the **FNV-1a 64-bit** hash of exactly the canonical record bytes, the bytes whose count is the canonical encoded size. FNV-1a is specified in the IETF draft [The FNV Non-Cryptographic Hash Algorithm](https://datatracker.ietf.org/doc/draft-eastlake-fnv/) and on the [authors' page](https://www.isthe.com/chongo/tech/comp/fnv/).
 
 ```text
 hash = 0xcbf29ce484222325                 (offset basis)
@@ -121,7 +121,7 @@ No built-in `System.Text.Json` encoder reproduces the model for non-ASCII values
 - `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` keeps characters in the basic multilingual plane raw but escapes a supplementary-plane character such as U+1D49C as two `\uXXXX` escapes (12 bytes against the model's 4).
 - A test confirms both behaviours.
 
-A future JSONL writer must therefore write the canonical form by hand or with a custom encoder, and must be tested against the model and this fingerprint, not assumed equal.
+A writer that stores the record must therefore write the canonical form by hand or with a custom encoder, and be tested against the model and this fingerprint, not assumed equal. The JSONL writer does this with the internal `AuditCanonicalEncoder`, and its tests compare every line with an independent encoder and parse it with `System.Text.Json`.
 
 ## Encoded size is not managed memory
 
@@ -135,4 +135,4 @@ The model measures an encoding, an accounting figure that the writer can compute
 
 ## Changing the model
 
-The model and the fingerprint are part of the contract. If a field, a name, the order or an encoding changes, sizes, fingerprints and any file written by a matching writer change. Change `AuditEncodedSize`, the independent encoder in the tests, this page and the schema version together. See the [change checklist](agents/change-checklist.md).
+The model and the fingerprint are part of the contract. If a field, a name, the order or an encoding changes, sizes, fingerprints and any file written by a matching writer change. Change `AuditEncodedSize`, `AuditCanonicalEncoder` (the internal encoder the writers use to produce the bytes), the independent encoder in the tests, this page and the schema version together. See the [change checklist](agents/change-checklist.md).

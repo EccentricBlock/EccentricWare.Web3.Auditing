@@ -13,7 +13,7 @@
     <PackageId>EccentricWare.Web3.Auditing</PackageId>
     <Authors>EccentricBlock</Authors>
     <Company>EccentricWare</Company>
-    <Description>Immutable, validated audit events, compact receipts and a bounded in-memory writer for EVM verification and decision evidence. No runtime package dependencies.</Description>
+    <Description>Immutable, validated audit events, compact receipts and writers for EVM verification and decision evidence: a JSONL file writer (the default), an EF Core writer that can return committed receipts, and a bounded in-memory writer. Depends on Microsoft.EntityFrameworkCore and Microsoft.EntityFrameworkCore.Relational.</Description>
     <PackageTags>ethereum;evm;web3;audit;evidence</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!--
@@ -39,6 +39,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The test project reaches the internal canonical encoder. No other assembly sees internals. -->
+    <InternalsVisibleTo Include="EccentricWare.Web3.Auditing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The only runtime dependencies. Versions are central, minimum versions, no upper bound. The Sqlite provider is not referenced. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
   </ItemGroup>
 

@@ -20,4 +20,10 @@ public enum AuditReceiptReason
 
     /// <summary>The canonical encoded size exceeds the writer's per-event limit. The event was rejected and nothing was evicted.</summary>
     EventTooLarge = 5,
+
+    /// <summary>The writer is at its admission limit (too many appends already running or waiting), so this append was refused before anything was built or touched. Nothing was stored. The caller may retry later with backoff.</summary>
+    Saturated = 6,
+
+    /// <summary>The storage could not be used and nothing was stored: a file or connection failed before any byte or command was dispatched. Nothing was stored by this append, so the status is <see cref="AuditReceiptStatus.Failed"/>. A failure after a write may have reached the storage is <see cref="AuditReceiptStatus.Unknown"/> instead.</summary>
+    StorageUnavailable = 7,
 }

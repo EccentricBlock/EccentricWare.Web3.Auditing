@@ -1,0 +1,25 @@
+Console output of the jsonl-rotation scenario, re-measurement 5 of 6 (24 December 2026, after the writer fixes). This supersedes jsonl-rotation-scenario-run1.txt and jsonl-rotation-scenario-run2.txt.
+The "balance" line in Pass 1 is the writer's own counters added up against each other: it is not independent evidence. Pass 2, which lists the directory after every write and sums the file sizes, is the independent check. (This run printed the line as "balance: ..."; the scenario source has since been reworded to say "balance of the writer's own counters (not independent evidence ...)". Nothing else in the scenario changed.)
+Load average at the start and end of this run (1, 5, 15 minutes; running/total tasks; last pid): before 14.27 12.86 17.39 12/2754 3147110; after 13.99 12.84 17.33 16/2761 3164833. Started 2026-12-24T14:32:26Z, ended 2026-12-24T14:32:37Z, exit code 0.
+The machine is shared with other users and was NOT quiet: see writers-rerun-environment.txt.
+
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 5148.9 ns
+  allocated per append: 252.8 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 4, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance: appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True

@@ -24,12 +24,12 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
-| COMMITTED | The exact event is durably committed by an authoritative writer. | A durable writer only. `MemoryAuditWriter` never returns it. |
-| ACCEPTED | A volatile or best-effort destination holds the event. Not durable evidence. | `MemoryAuditWriter`, on retention and on an identical retry. |
-| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `MemoryAuditWriter`, on cancellation, conflict and oversize. |
-| UNKNOWN | The result is ambiguous: a timeout or a lost acknowledgement. This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | A durable writer. `MemoryAuditWriter` never returns it. |
+| COMMITTED | The exact event is committed to a store by an authoritative writer that had checked the settings that make a commit durable. It is a claim bounded by what the writer can check, not proof that the bytes are on the disk. | A durable writer only: `EfAuditWriter<TContext>`, and only when its durability checks pass. `MemoryAuditWriter` and `JsonlAuditWriter` never return it. |
+| ACCEPTED | The event is stored, but not verified durable: a volatile or best-effort destination holds it, or a durable writer stored it and could not verify durability. Not durable evidence. | `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. `EfAuditWriter<TContext>`, when the row is stored but durability could not be verified. `MemoryAuditWriter`, on retention and on an identical retry. |
+| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `JsonlAuditWriter` and `EfAuditWriter<TContext>`, on cancellation, conflict and oversize, on a full admission limit and on storage that could not be used before anything was sent. `MemoryAuditWriter`, on cancellation, conflict and oversize only. |
+| UNKNOWN | The result is ambiguous: the event may or may not be stored. For a database it is a failed save that one read could not settle (a timeout, a lost acknowledgement); for a file it is a write that failed during or after the call (the line may be complete, partial or absent). This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and `EfAuditWriter<TContext>`, when a save failed and one read could not find the row. `MemoryAuditWriter` never returns it. |
 
-The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `None`) says why. [Errors and outcomes](errors-and-outcomes.md) says what to do with each pair.
+The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable`, `None`) says why. FAILED means this append stored nothing and UNKNOWN means it may have. [Errors and outcomes](errors-and-outcomes.md) says which pairs are valid and what to do with each.
 
 ### Binding
 
@@ -47,20 +47,65 @@ This section is the single source for receipt trust.
 - The fingerprint catches mix-ups. It is neither tamper evidence nor proof of identical content: FNV-1a is not a cryptographic hash, so equal content is decided by `Equals` or by comparing canonical records.
 - So a host takes receipts only from the writer **instance it holds** and configured as authoritative, compares `WriterId` with that writer's configured identity (never with a value read from a receipt to choose whom to believe), and uses `IsCommittedFor`.
 
+## Writer capabilities
+
+A writer can describe itself through `IAuditWriter.WriterId` (the identity on its receipts, or `null`) and `IAuditWriter.Durability` (what it says it can promise). The four levels, and which may return COMMITTED, are defined once in [Requiring durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer). Only a writer that reports `Durable` returns COMMITTED (the invariant `only-durable-writers-commit`). The members let a host reject an unsuitable writer when it starts. They are claims, not proof, so the gate on an action stays `IsCommittedFor`.
+
+## What the JSONL writer can and cannot claim
+
+It can claim that it wrote the line and flushed it to the operating system (ACCEPTED), that it stored nothing (FAILED, including `Saturated` and `StorageUnavailable`), or that it cannot tell (UNKNOWN, after a failure during or after the write). It cannot claim durability: it does not call `fsync`, it does not check the disk and a deduplication window of recent keys is its only memory, so it reports `BestEffortPersistent` and never returns COMMITTED. Its evidence survives the process exiting, and an operating-system crash or power loss can still lose it. It suits routes that accept best-effort evidence and it never satisfies a route that requires durable evidence. Details: [JSONL writer](jsonl-writer.md).
+
+## What the EF Core writer can and cannot claim
+
+It can claim COMMITTED when a save succeeded **and** it has checked, on every write, the settings that make that commit durable. For SQLite that is: `PRAGMA synchronous` is 2 (FULL) or 3 (EXTRA) on the connection it saved with, the journal mode is DELETE, TRUNCATE, PERSIST or WAL (MEMORY and OFF give ACCEPTED), and the main database is a file. For any other provider it is only the host's assertion (`AssertDurableCommit`). It claims ACCEPTED when the row is stored but durability is not verified, FAILED when this append stored nothing, and UNKNOWN when a save failed and one read of the stored row could not settle it. It reports `Durable` as a capability, not as a promise about one write, so a host still gates every action on `IsCommittedFor`. It cannot check the file system, a network file system or the disk's write cache, so COMMITTED means the checked settings were right, not that the bytes reached the platter. It cannot claim durability it did not verify: an in-memory SQLite database, a `synchronous` setting of OFF or NORMAL, a journal mode of MEMORY or OFF and any unasserted provider give ACCEPTED. Only SQLite is tested. Details: [EF Core writer](ef-writer.md).
+
 ## What the memory writer can and cannot claim
 
-It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
+It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it reports `Volatile` and returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. Its failures are `Cancelled`, `Conflict` and `EventTooLarge` only. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
 
 ## Routes and what to expect
 
 | Route | Writer | If the write does not succeed |
 | --- | --- | --- |
 | Local inspection | None, or memory | No effect on the request. |
-| Explicit best effort | Memory is acceptable | Continue within the route's policy. Expose the losses and degraded health. Do not retry in a loop on the request thread. |
-| Required pre-action | A durable writer that can return COMMITTED | Withhold the action and alert independently. A memory writer is not enough. |
+| Explicit best effort | JSONL (evidence kept in files) or memory | Continue within the route's policy. Expose the losses and degraded health. Do not retry in a loop on the request thread. |
+| Required pre-action | A writer that reports `Durable` and returns COMMITTED (the EF Core writer, on a verified-durable database) | Withhold the action and alert independently. A memory writer is not enough. |
 | Denied or incomplete | Any | Keep the action withheld even if audit fails. Surface the evidence gap through a separate health signal. |
 
-Durable writers (EF Core, JSONL) are later work: see [Deferred features](deferred-and-compatibility.md) and [Implementing a writer](implementing-a-writer.md).
+The EF Core writer is the one writer in this package that reports `Durable` and can return COMMITTED, and only for a write whose durability checks pass ([EF Core writer](ef-writer.md#receipts)). The file writer (JSONL, `BestEffortPersistent`) is for best-effort routes: see the [JSONL writer](jsonl-writer.md), [Requiring durable evidence](durable-evidence.md) and [Implementing a writer](implementing-a-writer.md).
+
+## Switching writers
+
+The three writers keep the same receipt contract, but they do not behave the same way. Check this section before you move a host from one writer to another, or run two side by side. `WriterSwitchingTests` runs each statement below against the real writers.
+
+**The order in which each writer looks at a write.** The first check that applies decides the receipt.
+
+| Writer | Order |
+| --- | --- |
+| `MemoryAuditWriter` | Cancelled token, then the key (identical event, or a different one under the same key), then the size, then retention. It has no admission limit. |
+| `JsonlAuditWriter` | Admission limit, then cancelled token, then the key in the recent-key window, then the size, then the file. |
+| `EfAuditWriter<TContext>` | An ambient `TransactionScope` (an exception, before a task is returned), then cancelled token, then the size, then admission, then the database (the key is decided by the save and one read). |
+
+**What that changes for the same call.**
+
+| The call | `MemoryAuditWriter` | `JsonlAuditWriter` | `EfAuditWriter<TContext>` |
+| --- | --- | --- | --- |
+| An oversized event whose key was already written with different content | FAILED / `Conflict` | FAILED / `Conflict` | FAILED / `EventTooLarge` |
+| A pre-cancelled token while the writer is saturated | FAILED / `Cancelled` (it is never saturated) | FAILED / `Saturated` | FAILED / `Cancelled` |
+| A pre-cancelled retry of a stored event | FAILED / `Cancelled` | FAILED / `Cancelled` | FAILED / `Cancelled` |
+| The same event twice | ACCEPTED / `DuplicateRetry`, until it is evicted | ACCEPTED / `DuplicateRetry`, only inside the recent-key window | COMMITTED or ACCEPTED / `DuplicateRetry`, found by one read of the table |
+| A stored event | ACCEPTED | ACCEPTED | COMMITTED, or ACCEPTED when durability is not verified |
+| An ambient `TransactionScope` | Not looked at | Not looked at | `InvalidOperationException` |
+
+An oversized event with a key nobody wrote is FAILED / `EventTooLarge` in all three.
+
+**What is not carried over.**
+
+- **Deduplication state.** Each writer recognises only what it stored itself. An event that JSONL or memory holds is new to the EF writer, and the reverse. Sending one event to two writers is two independent stores, with two receipts.
+- **Stored evidence.** There is no import path from JSONL files into the EF table: the package has no member that reads the files back into events or rows. Reading and collapsing the files is the host's work ([Reading the files](jsonl-writer.md#reading-the-files)), and so is any import. The old files stay as they are until retention deletes them.
+- **Identity and receipts.** Each writer stamps its own `WriterId` (`jsonl:`, `ef:` or `memory:` plus a GUID unless you set one). A receipt binds only to the identity it was issued under, so a host that switches writer must also switch the identity it configured as authoritative. With distinct identities, a receipt from the old writer does not pass `IsCommittedFor` for the new one (two writers given the same identity would bind each other's receipts, which is why each needs its own).
+- **Statuses.** The JSONL and memory writers answer ACCEPTED for a stored event. The EF writer answers COMMITTED when its checks pass, so host code that treated ACCEPTED as "stored" needs a decision for each of COMMITTED and ACCEPTED.
+- **A host that mirrors one writer into another** needs one of them to be the authoritative writer for `IsCommittedFor`, and gates on its receipt only: see [Combining the JSONL and EF Core writers](durable-evidence.md#combining-the-jsonl-and-ef-core-writers).
 
 ## Scope, attempts and retries
 
@@ -69,3 +114,24 @@ The same event ID in two scopes is two different events. Two attempts of one ope
 ## Evidence references and gaps
 
 `EvidenceReferences` names independently retained evidence (a captured request, a facts snapshot). If the evidence is not retained, record it first or say so with a gap code. `GapCodes` records missing or unavailable evidence and `FindingCodes` records what was found. Neither the event nor a writer checks that a parent or an evidence reference exists. For the check-state convention see [Event reference](event-reference.md#check-states).
+
+## What is not guaranteed
+
+One list, one line each. The page named in each bullet owns the detail.
+
+- **COMMITTED is a checked claim, not proof of durability.** The EF writer cannot check the file system, a network file system or the disk's write cache ([EF Core writer: known limits](ef-writer.md#known-limits)).
+- **The JSONL writer does not call `fsync`.** ACCEPTED survives the process exiting, not a power loss ([JSONL writer: receipts](jsonl-writer.md#receipts)).
+- **The memory writer loses data by design**, and eviction ends its deduplication ([Memory writer](memory-writer.md#eviction-ends-local-deduplication)).
+- **Exactly-once is not promised across a restart or past a window.** The JSONL files can hold an event twice ([JSONL writer: deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits)).
+- **Nothing is carried between writers**: no shared deduplication, no import of JSONL files ([Switching writers](#switching-writers)).
+- **Only SQLite is tested and PostgreSQL is not claimed** ([EF Core writer: other providers](ef-writer.md#other-providers)). Windows is untested ([JSONL writer: ownership](jsonl-writer.md#ownership)). EF Core versions other than 10.0.15 are unverified ([compatibility](compatibility-and-versioning.md#compatibility-with-the-other-packages)), and the EF types are not trim or Native AOT safe ([trimming and Native AOT](compatibility-and-versioning.md#trimming-and-native-aot)).
+- **The JSONL directory lock is advisory**, so it does not stop a program that ignores it ([JSONL writer: ownership](jsonl-writer.md#ownership)).
+- **There is no tamper evidence.** Anyone who can write to the directory or the table can change evidence, and the fingerprint is not a signature ([privacy and data handling](privacy-and-data-handling.md#the-jsonl-file), [receipts and trust](#receipts-are-only-as-trustworthy-as-their-source)).
+- **A receipt is a claim bound to a writer identity.** Any code in the process can create one ([receipts and trust](#receipts-are-only-as-trustworthy-as-their-source)).
+- **There is no read or query API.** A host reads its own files or table ([deferred features](deferred-and-compatibility.md)).
+- **Retention deletes evidence.** The JSONL writer deletes files by age and quota, which is not secure erasure ([JSONL writer: rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry)). The EF writer deletes nothing.
+- **The content checks are a typo guard, not a security control.** They miss encoded secrets, and they accept some letters that render blank ([privacy and data handling](privacy-and-data-handling.md#the-sensitive-input-backstop), [event reference: identifiers](event-reference.md#identifiers)).
+- **A parent or an evidence reference is not checked to exist** ([event reference](event-reference.md#fields)).
+- **The package does not decide which routes need durable evidence, or make a decision single-use** ([requiring durable evidence](durable-evidence.md#what-this-package-does-not-do-for-you)).
+- **Retention order follows the file-name clock, and several processes writing one SQLite file through the EF writer are untested** ([JSONL writer: known limits](jsonl-writer.md#known-limits), [EF Core writer: known limits](ef-writer.md#known-limits)).
+- **The measured costs come from one shared machine** and are not a guarantee ([performance](performance.md#limits-of-these-measurements)).

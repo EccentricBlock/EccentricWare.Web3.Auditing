@@ -39,11 +39,30 @@ What the backstop does **not** catch: base58, base64, JWT-shaped or other encode
 
 Rejection messages name the parameter and the rule. They never echo the rejected value, so a secret that reaches a constructor does not reach an exception message or a log.
 
+## The JSONL file
+
+The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, which is exactly the allowlisted data above and nothing else: identity, enums, codes, references and one timestamp. It adds no field, no host name and no process information. A file therefore holds whatever the host put into its events, and the host is responsible for it.
+
+- **Access.** On Unix a file the writer creates has mode `0600` and a directory it creates `0700`. An existing directory is left as it is, so a world-readable directory stays so. On Windows the files inherit the directory's access control list and nothing is changed. Restrict the directory yourself where it matters.
+- **Not encrypted, not signed.** Anyone who can read the directory can read the evidence and anyone who can write to it can change a file. There is no tamper evidence.
+- **Retention is by expiry and quota.** Closed files older than `MaxFileAge`, and the oldest closed files beyond `MaxTotalBytes`, are deleted at a rotation. Deletion is counted and not silent. It is not secure erasure: the writer only deletes the files.
+- **Duplicates.** The same event can appear twice in the files. A reader collapses them by scope and event ID.
+- **Do not put personal data in identifiers**, for the same reason as above: the files keep them until they expire.
+
+## The EF Core table
+
+The [EF Core writer](ef-writer.md) and `StageWeb3Audit` store the same allowlisted data in the table `web3_audit_events`, one row per event: the identity columns, the kind, disposition and outcome names, the time in epoch milliseconds, the withheld flag, the fingerprint, the schema version and one `record` column that holds the canonical record, which repeats the references and codes. Nothing is added: no host name, no process information, no exception text. A row therefore holds whatever the host put into its event, and the host is responsible for it.
+
+- **Access, encryption and retention belong to the database and the host.** This package grants nothing, encrypts nothing, deletes nothing and signs nothing. Anyone who can update the table can change evidence. Restrict who can read, update and delete the table; consider an append-only role for the writer.
+- **Reads are the host's.** There is no read API. Scope every read through trusted host authorisation and use bounded projections (the `record` column can be up to a few kilobytes).
+- **The record column repeats the other columns**, so a redaction or deletion has to cover both.
+- **Do not put personal data in identifiers**, for the same reason as above: the rows keep them until the host deletes them.
+
 ## Retention and your responsibilities
 
-- Events live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.
+- Events in the memory writer live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.
 - Choose the scope from trusted host authorisation. The package does not authenticate anyone.
 - Restrict who can read a writer's snapshot: `GetRetainedEvents()` returns everything it holds.
 - Keep references opaque. A reference such as `req:0001` should resolve in a system that has its own access control and retention rules.
 - **Do not put personal data in identifiers.** Letters of many scripts are accepted, so a person's name fits.
-- A later file or database writer must apply its own storage quota, file permissions and expiry. Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).
+- The JSONL writer applies a storage quota, expiry and Unix file modes ([above](#the-jsonl-file)). The EF Core writer applies none: retention, access and deletion rights belong to the database and the host ([above](#the-ef-core-table)). Append-only corrections, restricted update and delete rights and separate retention authority are not provided here. See [Deferred features](deferred-and-compatibility.md).

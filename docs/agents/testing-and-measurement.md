@@ -11,7 +11,7 @@ dotnet test EccentricWare.Web3.Auditing.slnx -c Release
 dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Web3AuditEventRaceTests"
 ```
 
-Warnings are errors. Check the build error count before trusting a test count. The suite takes a few seconds. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]`, and spin their reader threads through `TestSupport/BackgroundReaders.cs`, which always stops and awaits the readers however the body ends (a failing producer cannot leave them burning CPU; `BackgroundReadersTests` proves it); the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly (20 consecutive full-suite runs have been made and all passed; repeat them after changing a concurrency path).
+Warnings are errors. Check the build error count before trusting a test count. Concurrency tests use real threads, a barrier with a timeout and a `[Timeout]` (the JSONL writer's tests start each concurrent call on a thread of its own, hold a write open through `FaultInjector.WriteGate` and always release it and await the threads in a `finally`), and spin their reader threads through `TestSupport/BackgroundReaders.cs`, which always stops and awaits the readers however the body ends (a failing producer cannot leave them burning CPU; `BackgroundReadersTests` proves it); the assembly is `DoNotParallelize`. To check for flakes run the full suite repeatedly. What was run: in the first increment 20 consecutive full-suite runs passed. In the second increment the author of the JSONL writer ran the full suite four times in a row in the normal mode (after a Release `--no-incremental` build) and once under `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, after the review fixes, and did not run the longer series that the brief asks for. The [verification matrix](#verification-matrix) below states the series to run before a pull request and after changing a concurrency path.
 
 A filter takes `FullyQualifiedName~Fragment` (contains), for example a class name, a method name or a namespace such as `Documentation`. Combine with `|`.
 
@@ -19,12 +19,14 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 
 | Folder | What it covers |
 | --- | --- |
-| `Events/` | Valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
-| `Writer/` | Receipts, binding and `IsCommittedFor`; duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
-| `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. |
-| `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them) and `DocumentationTests` (what the page for docs lists). |
-| `TestSupport/` | `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
-| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references; one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, no reference outside the repository, no publishing workflow. |
+| `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
+| `Ef/` | The EF Core writer on real SQLite files (`EfModelTests`: the table, key, index, columns and staging; `EfAuditWriterReceiptTests`: COMMITTED only with verified durability, retries, conflicts, size, the order of the checks, ambient and context transactions, failures before the save; `EfAuditWriterResolutionTests`: the one resolution read and its branches, the timeouts, a lock held by another connection; `EfAuditWriterConcurrencyTests`: admission, saturation, cancellation while waiting, several writers on one file; `EfAuditWriterBatteryTests`: the shared outcome battery with durability verified and unverified; `EfAuditWriterJournalModeTests`: the journal-mode condition of COMMITTED; `EfAuditWriterFaultTests`: a context that fails to dispose, a missing audit table, a context with no provider; `EfAuditWriterOptionsTests`; `EfBoundaryTests`: no EF type outside the EF namespace, no provider in the shipping assembly, no `Task.Run` or `EnsureCreated`, the trim and AOT annotations). |
+| `Writer/` | The JSONL writer (`JsonlAuditWriter*Tests`: format against the independent encoder, options, receipts and the dedup window, the window after retention deletes a file (`JsonlAuditWriterRetentionWindowTests`), file-name order and overflow (`JsonlAuditWriterFileOrderAndOverflowTests`), persistent write failures (`JsonlAuditWriterPersistentFailureTests`), rotation, quota and expiry with a manual clock, incomplete tail, ownership and Unix permissions, injected write failures, admission, cancellation and concurrent producers), and `WriterThreadingBoundaryTests`, an IL scan that the JSONL and memory writers start no task, thread, timer or parallel work in any method, lambda or state machine. Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
+| `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. `NoKeyFlowTests` runs it over the memory writer and test doubles. `WriterBackedFlowTests` runs the same host over the EF Core writer on a real SQLite file with verified durability (a matching approval is COMMITTED and dispatched exactly once; a denied and an unknown decision are withheld and audited; an injected save failure and an unavailable store withhold; an UNKNOWN receipt withholds and `SyntheticHost.RetryAsync` then resolves as COMMITTED / `DuplicateRetry` and dispatches once; unverified durability gives ACCEPTED and withholds; a mirror's receipt is refused) and over the JSONL writer (a gate that requires COMMITTED never dispatches on ACCEPTED, the writer is rejected by `RequireDurableWriter`, and a route that deliberately accepts best-effort evidence dispatches once with ACCEPTED receipts). Failures are injected with the EF test kit's interceptors. No keys, no network, no secrets. |
+| `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them), `DocumentationTests` (what the page for docs lists, in `DocumentationTests.cs`, `DocumentationClaimTests.cs`, `EfDocumentationTests.cs` and `JsonlDocumentationTests.cs`), `EfMigrationSample.cs` with `EfMigrationSampleTests` (the migration sample on the EF page, applied to a new SQLite database) and `WriterSwitchingTests` (the order of checks and the combination rules of the writers). |
+| `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `EfTestKit.cs` (a host's `AuditTestContext`, `TestContextFactory`, the interceptors that inject failures, `SqliteFile`, `RenamedProvider`), `ReferenceScanner` (a metadata and IL scan used to prove no EF Core reference outside the EF namespace), `BuildInputPaths`, `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `TempDirectory` (a unique directory under the temporary directory, deleted on dispose and by an assembly cleanup), `JsonlHarness` (a writer, its directory, a manual clock and an optional fault seam, with disposal in order), `FaultInjector` (fails or blocks a chosen write, an open, a close or a delete), `UnixModes`, `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
+| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references (the base class library and the two approved EF Core packages); one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, the package description (JSONL named first, then EF Core, then memory) and the nuspec dependency group (read from the restore's assets file), no reference outside the repository. |
+| `WorkflowTests.cs`, `WorkflowTests.Scripts.cs`, `CheckPackageScriptTests.cs` | The two workflows under `.github/workflows` (`ci.yml`, `release.yml`) read as text, with no YAML library: every action pinned to a commit with a version comment, the workflow permissions `contents: read` and `id-token: write` exactly once, on the publish job of `release.yml`, no line of the gates job that mentions `permissions`, `environment` or `id-token`, the publish job's `needs`, its exact condition `github.event_name == 'release' && needs.gates.outputs.version != ''`, `production` environment and the serialised concurrency group `nuget-publish`, exactly the six listed steps with every code line of each (the pushes' `--source`, `--no-symbols` and `--api-key`, the login and download inputs, the record checks) and the two allowed actions (download-artifact and `NuGet/login`), no checkout, restore, build, pack, download tool or package code in it, the gates job and `ci.yml` each as an ordered pipeline (the SDK band, restore, build, both test runs, the vulnerable-package check with its `exit 1`, pack, the package check, the upload) with no `continue-on-error`, `|| true` or `set +e` anywhere, no expression inside any `run:` script, the exact record-hash comparison and file check before the login before every push, `NUGET_API_KEY` only in the env and script of the two push steps, the record of both packages, the job outputs and the upload paths, `NUGET_USER` as the only secret, `ubuntu-24.04` as the only runner, no persisted checkout credentials, the triggers, the version read from the props file with no override, and the release-event-only guard (the checked-out commit is the release commit, and it is on `main`). Each text rule is a function over the text, and `TheRule_FailsWhenItsMutationIsApplied` applies 73 mutations to the real text and expects each to be refused. `WorkflowTests.Scripts.cs` runs two real `run:` blocks of `release.yml` with `bash -eo pipefail`: the "Resolve version" step against a fake `dotnet` (a tag equal to the props version, with or without a leading `v`, passes; other tags, shell-looking tag text and a props version with build metadata fail; a manual run passes with an empty `release-version`) and the release-commit guard in a scratch git repository (tip of `main` and an older `main` commit pass; a commit not on `main`, a moved tag and a missing `origin/main` fail); they skip without bash and git on a developer machine and fail there when `GITHUB_ACTIONS=true` (`TestProcess.Require`, tested by `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere`). `CheckPackageScriptTests` runs `scripts/check-package.sh` (the package assertions both workflows make) on small packages built in the test, one sound and one broken per rule (including the README, the licence expression, a `packageTypes` element and the nuspec id and version of both packages); it skips without bash and unzip in the same way. |
 
 ## Writing a test that can fail
 
@@ -38,7 +40,7 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 
 ## Mutation checks
 
-Spot-check that the tests catch real breakage after a material change: copy the source file aside, apply one edit, run the tests, restore the file. Do not quote failure counts; they change. The edits that were checked, each failing at least one test:
+Spot-check that the tests catch real breakage after a material change: copy the source file aside, apply one edit, run the tests, restore the file. Do not quote failure counts; they change. The counts of edits for the whole branch are in [Mutation totals for the branch](#mutation-totals-for-the-branch). The edits of the first increment and of the capability members that were checked, each failing at least one test (43 edits, counting every edit a bullet names; one more survives by design, below):
 
 - remove the copy-first step of `AuditFieldRules.List`;
 - drop the fingerprint comparison from `IsBoundTo`, or `Status == Committed` from `IsCommittedFor`;
@@ -46,35 +48,435 @@ Spot-check that the tests catch real breakage after a material change: copy the 
 - stop a single separator keeping a hex run alive; apply the credential markers to codes; skip the NFC check;
 - change a count or byte comparison in the writer (`>=` for `>`), treat every key match as a duplicate, return COMMITTED, ignore a cancelled token, skip removing an evicted event from the index, stop counting evicted bytes or duplicates;
 - change the size model's punctuation, or count characters instead of bytes; stop the fingerprint folding in the `withheld` member;
-- replace the writer lock with a throwaway lock.
+- replace the writer lock with a throwaway lock;
+- the canonical encoder: drop the `withheld` member, drop the `parentEventId` and `disposition` members, swap `policyRef` and `factsRef`, omit the list comma, write a number with `while` instead of `do while` (item 0 writes nothing), remove the destination length check, allocate per value, and mistype an enum name in the shared name table;
+- the capability members: make the interface defaults non-null or `Volatile`, make `MemoryAuditWriter.Durability` return `Durable`, make the memory writer return COMMITTED, change the type of its `Durability` (the build fails on `RS0017` and then on a test compile error, so no test needs to run);
+- the receipt matrix: drop `Saturated` from FAILED, allow `StorageUnavailable` with ACCEPTED, change an enum number (`Saturated`, `BestEffortPersistent`);
+- the JSONL writer, the EF Core writer, the flow tests and the documentation tests: see the sections below;
+- the registry and samples: point the memory entry at another type, accept a non-durable level in `RequireDurableWriter`, drop its identity check, gate `MayDispatch` on `IsBoundTo`, and edit the durability and matrix tables in the docs.
+
+### JSONL writer mutations
+
+Checked in a scratch copy of the repository outside the working tree, one edit at a time (the build run with warnings not as errors, so that an edit such as an unreachable branch still compiles), each killed by at least one test; the table lists 56 edits and names one test that failed for each. The filter was `Jsonl`, `WriterCapability` and `PublicSurface`.
+
+| Mutation | A test that failed |
+| --- | --- |
+| in-lock ObjectDisposedException.ThrowIf deleted | `ACallWaitingForTheLock_WhenTheWriterIsDisposed_ThrowsObjectDisposed_WritesNothing_AndReleasesItsAdmission` |
+| admission decrement moved out of the finally | `ACallWaitingForTheLock_WhenTheWriterIsDisposed_ThrowsObjectDisposed_WritesNothing_AndReleasesItsAdmission` |
+| maxWaitingWrites + 1 overflows | `MaxWaitingWrites_OfIntMaxValue_Works_ItDoesNotOverflowIntoRefusingEveryWrite` |
+| line buffer sized by the option | `MaxEventBytes_OfIntMaxValue_IsAccepted_WithoutAHugeAllocationOrAnOverflow` |
+| MaxFileBytes check in int arithmetic | `MaxEventBytes_MustBeLessThanMaxFileBytes_AtAnyMagnitude_WithoutOverflow` |
+| oversize checked before the key lookup | `AnOversizedEventWhoseKeyIsInTheWindow_IsAConflict_AsInTheMemoryWriter` |
+| file-name regex accepts Unicode digits | `FilesThatAreNotThisWritersAreNeverCountedOrDeleted` |
+| file name from the clock's local time | `AFileIsNamedByItsUtcCreationTimeAndASequenceNumber_AndStartsEmptyOfOtherFiles` |
+| oversized not counted | `AnEventOverTheLimit_IsFailedAsEventTooLarge_WithNothingWritten_AndTheBoundaryIsExact` |
+| flush removed | `ARefusedWrite_NeverTouchesTheLineBuffer_SoTheWriteInProgressIsWrittenIntact` |
+| admission never refuses | `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched` |
+| encode before admission | `ARefusedWrite_NeverTouchesTheLineBuffer_SoTheWriteInProgressIsWrittenIntact` |
+| rotation > becomes >= | `AFileFillsToExactlyMaxFileBytes_AndTheNextLineStartsANewFile` |
+| newline not counted for rotation | `ConcurrentProducers_EveryLineIsCompleteAndParseable_AndTheCountMatchesWhatWasAccepted` |
+| quota ignores room for the current file | `TheQuotaDeletesTheOldestClosedFilesFirst_KeepsTotalAtOrUnderTheQuota_AndNeverDeletesTheCurrentFile` |
+| quota deletes newest first | `TheQuotaDeletesTheOldestClosedFilesFirst_KeepsTotalAtOrUnderTheQuota_AndNeverDeletesTheCurrentFile` |
+| current file not excluded from retention | `TheNewCurrentFile_IsNeverExpired_EvenWhenTheWritersClockIsFarAheadOfTheFileSystem` |
+| age > becomes >= | `AFileExactlyMaxFileAgeOld_IsKept_OnlyOlderThanThatExpires` |
+| tail check inverted | `AnIncompleteLastLine_IsDetectedAtStart_CountedAndReportedAsDegraded` |
+| key remembered after a failed write | `AFailureAfterTheWholeLineWasWritten_IsStillUnknown_AndARetryWritesItAgainInTheNextFile` |
+| failed write reported as FAILED/StorageUnavailable | `AWriteThatThrowsBeforeAnyByte_IsUnknown_NotFailed_BecauseTheWriterCannotKnow` |
+| dispose keeps the lock | `ACallWaitingForTheLock_WhenTheWriterIsDisposed_ThrowsObjectDisposed_WritesNothing_AndReleasesItsAdmission` |
+| failed write does not set degraded | `AWriteThatThrowsBeforeAnyByte_IsUnknown_NotFailed_BecauseTheWriterCannotKnow` |
+| files not created 0600 | `ADataFileIsCreatedWithMode0600_AndTheLockFileToo` |
+| dedup treats every key match as identical | `DifferentContentForTheSameKey_IsAConflict_NothingIsWritten_AndTheOriginalStaysTheOneInTheWindow` |
+| pre-cancelled token ignored | `APreCancelledToken_ReturnsAtOnce_WhileAWriteIsHeldOpen` |
+| cancellation after taking the lock ignored | `ATokenCancelledWhileTheCallWaits_IsFailedAsCancelled_AndNothingIsWritten` |
+| oversize > becomes >= | `ConcurrentProducers_EveryLineIsCompleteAndParseable_AndTheCountMatchesWhatWasAccepted` |
+| created directory not 0700 | `ADirectoryTheWriterCreates_GetsMode0700` |
+| duplicate retries not counted | `TheSameEventAgain_IsADuplicateRetry_AndNoSecondLineIsWritten` |
+| pre-lock disposed check removed | `AfterDispose_WriteAsyncThrowsObjectDisposedException_AndDisposeIsIdempotent` |
+| total bytes not tracked on append | `ConcurrentProducers_EveryLineIsCompleteAndParseable_AndTheCountMatchesWhatWasAccepted` |
+| failed write does not abandon the file | `APartialWrite_LeavesAnIncompleteLineAtTheEndOfAClosedFile_AndTheNextWriteStartsANewFile` |
+| window holds one key too many | `TheRecentKeyWindow_EndsDeduplication_SoADuplicateLineAppearsAfterIt` |
+| quota pass continues past a failed deletion | `TheQuotaPassStopsAtTheFirstFailedDeletion_SoANewerFileIsNeverDeletedWhileAnOlderOneRemains` |
+| a successful write returns COMMITTED | `OnceTheHeldWriteFinishes_TheWaitersAreWritten_AndASaturatedEventCanBeRetried` |
+| lock file shared | `ASecondWriterOnTheSameDirectory_FailsWithAnIOException_WhileTheFirstIsAlive` |
+| lock not released when construction fails | `AWriterThatFailsToStartAfterTakingTheLock_ReleasesIt` |
+| file name collisions not skipped | `ANewWriterInTheSameMillisecond_NeverReusesAFileName` |
+| files not matching the name pattern are the writer's | `FilesThatAreNotThisWritersAreNeverCountedOrDeleted` |
+| expired files not counted | `AFileOlderThanMaxFileAge_IsExpiredAtTheNextRotation_ByItsLastWriteTime` |
+| saturated writes not counted | `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched` |
+| IsDegraded never reported | `AWriteThatThrowsBeforeAnyByte_IsUnknown_NotFailed_BecauseTheWriterCannotKnow` |
+| newline not written | `ARefusedWrite_NeverTouchesTheLineBuffer_SoTheWriteInProgressIsWrittenIntact` |
+| StorageUnavailable not counted | `AFileThatCannotBeOpened_IsFailedAsStorageUnavailable_WithNothingWrittenAndNoFileLeftBehind` |
+| failed deletion does not set degraded | `AFailedDeletion_IsCounted_SetsDegraded_AndNeverFailsTheAppend` |
+| unlistable directory in retention propagates | `TheRetentionPassCannotListTheDirectory_IsCountedAndDegraded_ButTheAppendStillSucceeds` |
+| admission never released | `APreCancelledToken_ReturnsAtOnce_WhileAWriteIsHeldOpen` |
+| writer id prefix changed | `WriterId_IsGeneratedPerInstance_OrTakenFromTheOptions_AndValidatedLikeAnIdentifier` |
+| durability reported Durable | `WriterId_IsGeneratedPerInstance_OrTakenFromTheOptions_AndValidatedLikeAnIdentifier` |
+| saturated reported as Conflict | `BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched` |
+| unreadable tail not reported as degraded | `ANewestFileThatCannotBeRead_IsReportedAsDegraded_WithoutBeingCountedAsATail` |
+| close failure not reported | `ACloseThatFailsAtRotation_IsReportedAsDegraded_ButTheAppendStillSucceeds` |
+| incomplete tail not counted | `AnIncompleteLastLine_IsDetectedAtStart_CountedAndReportedAsDegraded` |
+| empty newest file guard removed | `AnEmptyNewestFile_IsNotAnIncompleteTail` |
+| shared key comparer ignores the scope (equality and hash) | `TheSameEventIdInAnotherScope_IsAnotherEvent` |
+
+The table was produced twice: the first pass after the writer was built, and again after the review fixes (the oversize check moved inside the lock after the key lookup, the shared key comparer, the capped line buffer, the ASCII-only file-name pattern), when the mutations for those fixes were added. The second pass is what the table shows: 56 edits, each killed (the table lists the first failing test of each, and the filter also included the memory writer's tests). The first record of this pass said "57 edits, 55 killed". That does not match the table (56 rows, none surviving), and the difference cannot be reconstructed, so the table's 56 is the count used here.
+
+Edits that first survived and were killed by a test added for them: moving the "current file is never deleted" exclusion out of retention (a clock far ahead of the file system would have deleted the file just opened: `TheNewCurrentFile_IsNeverExpired_...`), and dropping the pre-lock cancellation check (the in-lock check gives the same receipt, so only a caller that does not wait for the lock tells them apart: `APreCancelledToken_ReturnsAtOnce_...`). Deleting the in-lock `ObjectDisposedException.ThrowIf` and moving the admission decrement out of its `finally` were both killed by `ACallWaitingForTheLock_WhenTheWriterIsDisposed_...`.
+
+Edits that survive, and why (three were applied and survive: the first, the second and the `UtcDateTime.LocalDateTime` one in the third bullet; the `\z` anchor and the events-against-fingerprints edits cannot be applied or checked, and are not counted):
+
+- Ageing a file by its creation time instead of its last write. On Linux .NET reports a file's creation time as the earlier of its times (checked on tmpfs and ext4: setting the last write time also moved the creation time), so no test on this platform can tell the two apart. Accepted as an equivalent edit here. On Windows the two differ and the documented rule (last write) is the one the code uses.
+- Making the shared key comparer ignore the scope in its equality method only. The hash code still includes the scope, so two events with different scopes land in different buckets and are never compared: the edit is equivalent unless two scopes collide. Changing equality and hash together is killed (last table row).
+- The file-name format uses the clock's UTC time. Reading the clock's local time instead is killed, because the test clock reports a local zone of UTC+5:30. Reading `UtcDateTime.LocalDateTime` instead would use the machine's zone and survives on a machine whose zone is UTC (this one: GMT). The `\z` anchor of the file-name pattern, against `$`, cannot be tested: the directory listing filter `audit-*.jsonl` never returns a name that ends in a newline.
+- Comparing events rather than fingerprints in the dedup window cannot be mutation-checked, because it needs two events with the same FNV-1a fingerprint.
+
+After a mutation rebuild before reading a result: restoring a file leaves a stale mutated binary if the build is skipped (`--no-build` after a restored mutation ran the mutated assembly once during the capability-member checks).
 
 One edit survives by design and is explained, not a gap: dropping the attempt (or operation, item or kind) comparison from `IsBoundTo`. The fingerprint already covers every field, so those comparisons only guard against a fingerprint collision, which a test cannot construct cheaply.
 
+### JSONL writer mutations, audit-correction pass
+
+Checked after the audit corrections, in a scratch copy outside the working tree, one edit at a time, built as the repository sets it. The filter was `Jsonl`, `WriterThreading`, `PublicSurface` and `Documentation`. The "Edits" column counts the edits a row names, so the rows sum to the count used in the totals (34). The last six rows were added by the final-review pass: each edit first survived the existing tests and was then killed by a test added in that pass, which failed on the edit and passes on the real code.
+
+| Mutation | Edits | A test that failed |
+| --- | --- | --- |
+| `CloseCurrent` no longer resets the current file's byte count | 1 | `TheCurrentFileBytes_AreZeroAfterAFailureAbandonsAFileThatAlreadyHeldALine` |
+| a duplicate adds an entry to the window's queue | 1 | `ADuplicateDoesNotRefreshTheWindow_AndTheWindowEvictsInTheOrderTheKeysWereWritten`, `AfterAKeyIsDropped_...`, `AcrossManyRotations_...` (the older test of that rule survived this edit) |
+| `TryDelete` catches only `IOException` | 1 | `AnUnauthorizedAccessExceptionFromAQuotaDeletion_...`, `AnUnauthorizedAccessExceptionFromAnAgeDeletion_...` (no test injected that exception before) |
+| the file-name pattern `{6,}` changed to `{6}` | 1 | `ASuffixOfSevenDigits_SortsAfterOneOfSixDigits_...` (it survived the first pass) |
+| `Task.Run` in the JSONL write, `Task.Run` in a lambda in it, `Task.Factory.StartNew` in it | 3 | `TheJsonlAndMemoryWriters_NeverStartATaskThreadTimerOrParallelWork_...` (`JsonlAuditWriter_HasNoTimerThreadTaskOrQueueOfPendingWrites` passed) |
+| `new Timer` in the JSONL constructor, `TimeProvider.CreateTimer` there, `new Thread(...).Start()` in `Dispose` | 3 | the same test |
+| `Task.Run` in `MemoryAuditWriter`, `ThreadPool.QueueUserWorkItem` and `Parallel.For` there | 3 | the same test |
+| the quota check back to `keptBytes + MaxFileBytes > MaxTotalBytes` | 1 | `AQuotaCheckNearLongMaxValue_DoesNotOverflow`, `AQuotaOfLongMaxValueWithAFileOfLongMaxValue_...` |
+| keys never forgotten after a deletion | 1 | `ADuplicateRetry_OfAnEventWhoseFileRetentionDeleted_...` and others |
+| keys of age-deleted files not forgotten | 1 | `ADuplicateRetry_OfAnEventWhoseFileExpiredByAge_IsWrittenAgain` |
+| a key forgotten although its deletion failed | 1 | `AKeyWhoseFileCouldNotBeDeleted_StaysInTheWindow_...` |
+| surviving keys dropped with the deleted ones | 1 | `ARetryOfAnEventStillOnDisk_IsStillADuplicateRetry_...` and others |
+| a forgotten key left in the queue | 1 | `ADuplicateRetry_OfAnEventWhoseFileRetentionDeleted_...` and others |
+| the last suffix not initialised from the existing files | 1 | `ARestartAtTheSameTimestamp_DoesNotReuseASuffixRetentionFreed_...` |
+| suffixes compared as text | 1 | `ASuffixOfSevenDigits_SortsAfterOneOfSixDigits_...` |
+| abandoning a file removes it without reading its length | 1 | `APartialLineInAFreshFile_IsKept_...` and others |
+| the retention pass never skipped | 1 | `ARotationAfterAnAbandonedEmptyFile_DoesNotListTheDirectoryAgain_...` |
+| an abandoned file with data does not clear the "pass is current" flag | 1 | `ARotationAfterAFileThatOnlyHeldAPartialLine_ListsTheDirectory_...` (it survived until that test was added) |
+| a successful append does not clear that flag | 1 | `ADuplicateRetry_OfAnEventWhoseFileRetentionDeleted_...` and others |
+| documentation: the bytes per day, the files the quota holds and the fixture size, each made wrong in the JSONL page | 3 | `TheJsonlSizingExample_IsRecomputedFromItsInputs`, `TheJsonlSizingText_QuotesTheEventSizesTheEncoderProduces` |
+| the age branch of retention treats a failed deletion as done (`deleted.Add(file.Name)` before `complete = false`) | 1 | `AKeyWhoseFileCouldNotBeDeletedByAge_StaysInTheWindow_BecauseItsLineIsStillOnDisk` |
+| `ForgetKeysIn` starts its loop at 1 instead of 0 | 1 | `AfterAMiddleKeyIsForgotten_TheWindowKeepsTheSurvivorsInOrder_SoTheOldestIsStillEvictedFirst` |
+| the file-name pattern's suffix `[0-9]{6,}` changed to `\d{6,}` | 1 | both rows of `AFileWhoseNameHasDigitsThatAreNotAscii_...` named for the suffix, and `AFileWithANonAsciiSuffixAtTheCurrentStamp_DoesNotChangeTheNumberingOfTheWritersFiles` |
+| the file-name pattern's stamp `[0-9]{8}T[0-9]{9}Z` changed to `\d{8}T\d{9}Z` | 1 | the timestamp row of `AFileWhoseNameHasDigitsThatAreNotAscii_...` (it survived until that row was added) |
+| `AbandonCurrent` tries to delete a file whose length could not be read | 1 | `AnAbandonedFileWhoseLengthCannotBeRead_IsNotDeleted_BecauseItCannotBeSaidToBeEmpty` |
+| `_retentionIsCurrent` set to true after every pass, also one that failed part way (written `complete` OR true) | 1 | `ADeletionThatFailedInAPass_IsRetriedAtTheNextRotation_EvenAfterAnEmptyAbandonedFile` (it survived the whole filtered suite before that test was added) |
+
+Not mutation-checked, and not counted: the rewritten rotation check `lineLength > MaxFileBytes - currentBytes` cannot be told from `currentBytes + lineLength > MaxFileBytes` without a file of about 8 EiB.
+
+### EF Core writer mutations
+
+Checked on 23 December 2026 in a scratch copy of the repository outside the working tree, one edit at a time, each built and run against the whole suite (warnings not as errors), each in the end killed by at least one test. Three survived the first run and exposed gaps: removing the early cancelled-token check (a redundant `WaitAsync` hid it, so the order "cancelled, then size, then admission" had no test), removing the last cancellation check before the save (the cancel in the test fired earlier), and accepting a zero `MaxConcurrentWrites` (the semaphore's own argument check threw the same exception type). Each got a test and was then killed. One edit hung the run (the semaphore never released): the tests carry `[Timeout]`, so a hang fails a test instead of the run. The groups, with a test that failed for one edit of each. The count of 77 was recorded when the pass ran; the table below lists 57 semicolon-separated clauses in 10 rows, and some clauses name more than one edit (for example "zero or infinite timeouts"), so the 77 cannot be reconstructed from the table or checked against it. Where this page needs one number it uses 57, which is what the table lists.
+
+| Mutation | A test that failed |
+| --- | --- |
+| COMMITTED whatever the durability; NORMAL counted as durable; EXTRA not; no file check; the host assertion overriding SQLite; the PRAGMAs read on a second connection; another provider never or always durable | `OnASqliteFile_TheSynchronousSettingDecidesBetweenCommittedAndAccepted`, `AnInMemorySqliteDatabase_IsNeverCommitted_...`, `ForSqlite_TheHostAssertionCannotOverrideTheVerifiedSettings`, `TheSynchronousSetting_IsReadOnTheConnectionTheWriterSavesWith`, `AProviderOtherThanSqlite_...`, `EfAuditWriterBatteryTests` |
+| No ambient-transaction check; it after the cancelled check; no context-transaction check; no missing-model check | `AnAmbientTransaction_Throws_BeforeAnythingElse_...`, `AContextThatAlreadyHasATransaction_...`, `AContextWhoseModelLacksTheAuditEntity_...` |
+| Absent row reported FAILED; any existing row a duplicate; case-insensitive record comparison; no resolution; a resolved duplicate always COMMITTED; the read without its timeout; the scope left out of the key; a wider projection | `ASaveThatFailedWithNoRowStored_...`, `ARebuiltEventWithADifferentObservedAt_...`, `AKeyThatDiffersOnlyByCase_...`, `ARowThatLandedWithALostAcknowledgement_...`, `AResolutionReadThatHangs_...`, `TheResolutionRead_ProjectsOnlyTheRecordForTheKey_...` |
+| Admission one too generous or absent; no early cancelled check; size off by one; a pre-dispatch failure UNKNOWN or `StorageUnavailable` for a cancellation; no check before the save; cancellation while waiting wrong; the slot never returned; one concurrent write only; the semaphore never released; a factory failure rethrown | `BeyondTheAdmissionLimit_...`, `ACancelledToken_IsCheckedBeforeTheSize_...`, `AnEventOverMaxEventBytes_...`, `AFactoryThatThrows_...`, `ACancellationBetweenCreatingTheContextAndTheSave_...`, `ACancellationWhileWaitingForASlot_...`, `ManyConcurrentWrites_...`, `MaxConcurrentWrites_IsHonoured_AndReached` |
+| Command timeout truncated, missing on the save or on the read; zero or infinite timeouts; a negative waiting count; no size minimum; zero concurrency; an overflowing admission count; no `ef:` prefix; an unvalidated identity; `Durability` lowered | `ASubSecondCommandTimeout_...`, `TheCommandTimeout_IsAppliedToTheSave_...`, `ATimeout_MustBePositive_AndFitATimer`, `EfAuditWriterOptionsTests`, `TheLargestLimits_...`, `TheWriter_ReportsItsIdentityAndDurable_...`, `EveryRegisteredWriter_...` |
+| Key order swapped; the fingerprint column not fixed width; the index changed; a column type set; a time index added; a length changed; the table renamed | `ThePrimaryKey_IsScopeThenEventId`, `TheColumns_AreExactlyTheDocumentedOnes_...`, `TheOnlySecondaryIndex_...`, `NoColumnUsesAProviderSpecificTypeAConversionOrAProviderAnnotation`, `TheCreateScript_OnSqlite_...` |
+| The row: upper-case or unpadded fingerprint, a short record, `none` instead of null, the outcome from the disposition, seconds for milliseconds, no item ordinal, another schema version; staging saving at once; no null guard | `TheFingerprint_IsSixteenLowerCaseHexCharacters_...`, `TheStoredRow_HasEveryColumnFilledFromTheEvent_...`, `TheRow_CarriesTheCanonicalNamesForEveryKindDispositionAndOutcome`, `Staging_TracksOneAddedRow_AndSavesNothing`, `Staging_RejectsNullArguments_...` |
+| An EF Core type in a non-EF type; `Task.Run` or `EnsureCreated` in the writer; the memory writer annotated; an annotation removed from an entry point or the type parameter; `IsAotCompatible` removed | `NoTypeOutsideTheEfNamespace_...`, `TheEfCode_NeverCreatesAMigratesOrDeletesASchema_...`, `TheEfEntryPoints_CarryBothTrimAndAotAnnotations_...`, `TheEfWritersTypeParameter_...`, `TheShippingProject_KeepsIsAotCompatibleOn_...` |
+| The Sqlite provider referenced by the shipping project; an EF package hidden from consumers; a pin changed (the restore failed with NU1605, a build kill) | `TheShippingProject_HasExactlyTheTwoApprovedRuntimeDependencies_...`, `TheResolvedPackageGraph_GivesTheNuspecExactlyTheTwoEfPackages_...` |
+| The EF page: a length, a nullability, a default, a limit, a key name changed, a receipt row removed | `TheEfSchemaTable_...`, `TheEfSettingsTable_...`, `TheLimitsTables_MatchTheConstantsInCode`, `TheEfPage_NamesTheTableTheKeyAndTheIndex_...`, `TheEfReceiptTable_...` |
+
+### EF Core writer mutations, audit-correction pass
+
+Each edit applied to a scratch copy, the named tests failed, the edit reverted. The "Edits" column counts the edits a row names (the rows sum to 10).
+
+| Mutation | Edits | Killed by |
+| --- | --- | --- |
+| the `PRAGMA journal_mode` check removed from `IsDurableAsync` | 1 | `AnUnsafeJournalMode_WithSynchronousFull_IsAcceptedNotCommitted_AndTheRowIsStored` (the MEMORY and OFF rows), `TheJournalMode_IsReadOnTheConnectionTheWriterSavesWith` |
+| `memory` added to the crash-safe list | 1 | the MEMORY row of the unsafe-mode test, `TheJournalMode_IsReadOnTheConnectionTheWriterSavesWith`, the `memory` and `MEMORY` rows of `OnlyTheFourJournalModesThatKeepARecoverableJournalCount_CaseInsensitively_AndAnythingElseDoesNot` |
+| `wal` dropped from the crash-safe list | 1 | `EachSafeJournalMode_WithSynchronousFull_IsCommitted` (the WAL row), the `wal` and `WAL` rows of `OnlyTheFourJournalModesThatKeepARecoverableJournalCount_CaseInsensitively_AndAnythingElseDoesNot`, and the dispose-fault tests that expect COMMITTED |
+| `DisposeQuietlyAsync` rethrows instead of swallowing (it survived the earlier pass) | 1 | `AContextThatFailsToDispose_AfterASuccessfulSave_DoesNotChangeTheReceiptOrEscape` (the exception escapes), `ContextsThatFailToDispose_OnTheSavePathAndTheResolutionPath_DoNotChangeAnIdenticalRetrysReceipt` and `ContextsThatFailToDispose_DoNotChangeAConflictReceipt` (the resolution read became UNKNOWN) |
+| in `EfMigrationSample`: `kind` made nullable, the primary-key columns swapped, the index columns reordered | 3 | `TheMigrationSample_BuildsTheSameSqliteSchemaAsEnsureCreatedFromTheModel` and `TheEfPagesMigrationBlock_IsTheCompiledSampleInEfMigrationSample` (two tests failed for each edit) |
+| the line `command.CommandTimeout = _commandTimeoutSeconds;` removed from `IsDurableAsync` | 1 | `ADurabilityCheckBlockedByAnotherConnectionsLock_WaitsOnlyAsLongAsTheCommandTimeout_ThenIsFailedAsStorageUnavailable_BecauseNothingWasStored` (the wait was 30,102 ms against a limit of 10,000) |
+| a `PRAGMA journal_mode` read that throws is treated as crash safe | 1 | the `PRAGMA journal_mode` row of `ADurabilityPragmaThatThrows_IsFailedAsStorageUnavailable_NeverTreatedAsDurable_AndNothingIsStored` (it survived while the only way to fail the read was a locked database, where `PRAGMA database_list` fails next) |
+| benchmark: the explicit mode pragma replaced by a constant `delete` | 1 | not a test: the setup assertion threw for the `wal` parameter ("The effective settings are journal_mode=delete ... needs journal_mode=wal"), shown by a short unmeasured smoke run of `Setup`, `BuildFreshEvents`, three `Write` calls and `Cleanup`, not a benchmark run |
+
+### Canonical encoder mutation, audit-correction pass
+
+| Mutation | Edits | Killed by |
+| --- | --- | --- |
+| `AuditCanonicalEncoder.Write` allocates a 16-byte array per call | 1 | `WritingTheRecord_AllocatesNothing` (40,000 bytes in every batch of 1,000 calls) |
+
+### Flow test mutations
+
+Checked on 24 December 2026 in a scratch copy of the repository outside the working tree, one edit at a time, against `WriterBackedFlowTests` (the build run with warnings not as errors), each killed by at least one test. The table lists 7 edits:
+
+| Mutation | A test that failed |
+| --- | --- |
+| The host gates on `IsBoundTo` instead of `IsCommittedFor` | `EfWriter_ADatabaseSettingThatCannotBeVerifiedAsDurable_GivesAcceptedAndTheGateWithholds`, `JsonlWriter_AGateThatRequiresCommitted_NeverDispatches_BecauseAcceptedIsNotEnough`, `EfWriter_AnUnknownReceipt_WithholdsTheAction_...` (six tests in all) |
+| The host ignores `requireDurableEvidence` | the same tests, plus `EfWriter_AMirrorsCommittedReceipt_DoesNotOpenTheGate` (eight in all) |
+| The retry writes its outcome under the first attempt's ID, so it conflicts with the late NotDispatched outcome | `EfWriter_AnUnknownReceipt_WithholdsTheAction_AndARetryOfTheSameEventResolvesAsCommittedDuplicateRetry_AndDispatchesOnce` |
+| The retry mints a new decision ID instead of reusing the first | the same test |
+| The EF writer returns COMMITTED whatever the durability | `EfWriter_ADatabaseSettingThatCannotBeVerifiedAsDurable_GivesAcceptedAndTheGateWithholds` |
+| The EF writer reports FAILED when the resolution read finds no row | `EfWriter_AnInjectedAuditFailure_WithholdsAMatchingApproval_AndStoresNothing` |
+| The EF writer never recognises a stored record as identical | `EfWriter_AnUnknownReceipt_WithholdsTheAction_AndARetryOfTheSameEventResolvesAsCommittedDuplicateRetry_AndDispatchesOnce` |
+
+These checks were run only on the flow tests, not on the whole suite. The shipping code in the working tree was not mutated.
+
+### Documentation test mutations
+
+Edits to the pages, the code or the sample files, applied one at a time to a scratch copy against the documentation tests as they were when the pass ran (recorded in run logs that are not kept in the repository). The table lists 40 distinct edits (one edit was run twice and is listed once): 37 killed, 3 survived. The survivors are named, not hidden: the tests do not check the rule texts, the "When" column or the performance figures, as [the documentation index](../README.md#what-the-tests-check-in-these-pages) says.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| the EF page's durability numbers changed | killed | `TheSynchronousLevelsThePagesName_AreExactlyTheOnesThatGiveCommitted_AndTheOthersGiveAccepted` |
+| the durable-evidence page's numbers changed | killed | the same test |
+| the README names the wrong pair of levels | killed | the same test |
+| the JSONL page: a file exactly `MaxFileAge` old is kept, changed to deleted | **survived** | none: the rule text is not checked |
+| the JSONL receipt table's "When" text changed | **survived** | none: the column is not checked |
+| a receipt table's stored column wrong in a FAILED row | killed | `TheStoredColumn_OfEveryReceiptTable_AgreesWithTheStatusAndReason` |
+| a receipt table's stored column wrong in an ACCEPTED row | killed | the same test |
+| a package README anchor changed | killed | `EveryRelativeLink_ResolvesToAFileAndAHeading_AndRepoUrlsToALocalFileAndItsHeading` |
+| a package README blob path changed | killed | the same test |
+| a figure on the performance page changed | **survived** | none: the figures are not checked |
+| a `cs` fence with changed code | killed | `EveryCSharpBlock_IsACompiledSample_AndEverySampleIsUsed` |
+| a `C#` fence whose marker was removed | killed | the same test |
+| a `python` fence | killed | the same test and `EveryFence_HasAKnownLanguage_SoNoCSharpBlockEscapesTheSampleCheck` |
+| a `csharp title` fence with an edited body | killed | `EveryCSharpBlock_IsACompiledSample_AndEverySampleIsUsed` |
+| a Unix home path in a page | killed | `Documents_ContainNoLocalPathsOrAttributionOrEmoji` |
+| a temporary path in a page | killed | the same test |
+| a Windows path in a page | killed | the same test |
+| an attribution trailer in a page | killed | the same test |
+| a vendor name in a page | killed | the same test |
+| a stale test name in the documentation index | killed | `EveryTestNameTheDocsMention_ExistsInTheTestSources` |
+| a stale test name in an invariant's "Held by" line | killed | the same test |
+| a truncated test-name prefix | killed | the same test |
+| an extra unchecked block in a `cs` fence | killed | `EveryCSharpBlock_IsACompiledSample_AndEverySampleIsUsed` |
+| an extra unchecked block in a `c#` fence | killed | the same test |
+| an extra unmarked `csharp` fence with a title | killed | the same test |
+| an extra fence with no language | killed | `EveryFence_HasAKnownLanguage_SoNoCSharpBlockEscapesTheSampleCheck` |
+| the event reference's limit 64 changed to 65 | killed | `TheLimitsTables_MatchTheConstantsInCode` |
+| a multibyte table's ASCII row changed | killed | `TheMultibyteSizeTable_AsciiRows_MatchTheCode` |
+| the seed-phrase marker removed from the code | killed | `CredentialMarkers_AreRejectedInIdentifiersAndReferences_ButNotInCodes`, `TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode` |
+| the private-key marker removed from the code | killed | the same two tests |
+| a marker (password) removed from the code | killed | the same two tests and others |
+| the privacy page drops the seed-phrase marker from its list | killed | `TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode` |
+| the EF writer reads the transaction and the model inside the inner `try` (so the failures become receipts) | killed | `AContextWithNoProviderConfigured_ThrowsInvalidOperationThroughTheReturnedTask_NotAReceipt`, `AContextThatAlreadyHasATransaction_IsDisposedAndRejected_BeforeAnythingIsStored` and `AContextWhoseModelLacksTheAuditEntity_IsRejectedLoudly_NotReportedAsStorageUnavailable` (first recorded as surviving because it was run against one test only; a review re-ran it against the EF test classes) |
+| a guard against the blank-looking letters added to the code | killed | `TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted` (as designed: the page and the test must change with the rule) |
+| the memory writer checks size before the key | killed | `AnOversizedEventWhoseKeyWasWritten_IsAConflictInMemoryAndJsonl_ButTooLargeInEf` |
+| the JSONL writer checks size before the key | killed | the same test |
+| the JSONL writer checks the cancelled token before admission | killed | `APreCancelledToken_WhileTheWriterIsSaturated_IsSaturatedInJsonl_ButCancelledInEf` |
+| the EF writer has no cancelled check before admission | killed | the same test |
+| the EF writer checks size only after the database | killed | `AnOversizedEventWhoseKeyWasWritten_IsAConflictInMemoryAndJsonl_ButTooLargeInEf` and `AnOversizedEventWithANewKey_IsTooLarge_InEveryWriter` |
+| the memory writer looks up a pre-cancelled retry first | killed | `APreCancelledRetryOfAStoredEvent_IsCancelled_InEveryWriter_BeforeAnyKeyLookup` |
+
+Run against the documentation tests as they are at the last commit, the edits to the durability numbers, the stored column, a package README anchor, a temporary path, a stale test name, an extra block in a `cs` and in a `c#` fence, two credential markers and the limit 64 to 65 all survived; only a changed C# block and a `python` fence were killed. That is the gap the stronger tests close.
+
+### Workflow test mutations
+
+Eleven edits to a copy of the workflow files, applied one at a time against `WorkflowTests` (the in-suite mutation check was left out of these runs), on 25 December 2026. Each edit failed the test named, and the files were restored afterwards. The suite also holds `TheRule_FailsWhenItsMutationIsApplied` (73 edits applied in memory to the real text), so the text rules stay checked. The two scripts that decide what is published are checked by running them: see the next section.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| the checkout action's commit replaced by `v7` | killed | `EveryAction_IsPinnedToACommit_WithAVersionComment` |
+| `id-token: write` added to the gates job | killed | `Permissions_AreContentsRead_AndIdTokenWriteIsOnTheReleasePublishJobOnly` |
+| `environment: production` removed | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the release tag expression put into a `run:` script | killed | `NoRunBlock_ContainsAnExpression_SoUntrustedTextReachesScriptsOnlyThroughEnv` (and the on-`main` guard test, because the edit replaced the guard's argument) |
+| the NuGet login step moved after the push steps | killed | `ThePublishJob_ChecksTheRecord_ThenLogsIn_ThenPushes_AndTheGatesNeverPublish` |
+| a second secret added | killed | `TheOnlySecret_IsNuGetUser_ReadOnceByTheLoginStep_AndNeverByCi` |
+| `ci.yml` runs on `windows-latest` | killed | `EveryJob_RunsOnUbuntu2404_BecauseOnlyLinuxX64IsVerified` |
+| the release trigger replaced by a `v*` tag push | killed | `TheTriggers_AreThePushToMainPullRequestAndManualRunForCi_AndAPublishedReleaseAndManualRunForRelease` |
+| `/p:Version=9.9.9` added to the pack command | killed | `TheVersion_ComesFromThePropsFile_AndNoCommandOverridesIt` |
+| the publish job's condition loses `github.event_name == 'release'` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the on-`main` check replaced by another command | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` (the test has since been renamed, because the guard grew a second check) |
+
+### Workflow test mutations, independent-review pass
+
+An independent review of the workflows applied 30 edits (on 25 December 2026): 10 were killed by a test of the rule, 3 were killed only by accident (a precondition of the in-suite mutation check failed, not the rule) and 17 survived. The review's findings name 20 of its edits that the tests did not properly kill (17 survived, 3 were killed only by accident); this pass re-applied 17 of the 20 (the first block below) and added 19 edits of its own (the second block). The review's per-edit list was not available to this pass. Two of the edits not re-applied here were named by the second review round and are re-applied in [the next section](#workflow-test-mutations-second-review-round): the `find` contents check removed from the verify step (it changed no behaviour while the pushes name explicit files, and is now pinned) and `dotnet-version: 10.0.x` (the Check SDK band step catches it at run time, and the tests now pin it). The third is not identified in what this pass was given. The review's other 10 edits were killed properly and are not re-applied. Each edit was applied to the files in a scratch copy, one at a time, against all of `WorkflowTests` and `CheckPackageScriptTests` except the in-suite mutation check (which fails on any changed file for the wrong reason), and the files were restored afterwards. Every edit was killed by a test of its own, in a run made after the test code was final; the same tests pass on the unmutated files.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| **Review survivors, now killed** | | |
+| the publish job's `if` gains `\|\| always()` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the clause `&& needs.gates.outputs.version != ''` removed from the publish job's `if` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the tag comparison made a prefix match (`!= "$props_version"*`) | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the whole tag-equals-props `if` block deleted from the version step | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| a `curl \| sh` step added to the publish job | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| `\|\| github.event_name == 'workflow_dispatch'` added to the publish job's `if` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the line that compares `RECORD_SHA256` with the record deleted from the verify step | killed | `ThePublishJob_ChecksTheRecord_ThenLogsIn_ThenPushes_AndTheGatesNeverPublish` |
+| `id-token: "write"` (quoted) in a `permissions:` block of the gates job | killed | `TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret` |
+| `environment: production` added to the gates job | killed | `TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret` |
+| `NUGET_API_KEY` set in the publish job's job-level `env:` | killed | `TheApiKey_IsReadOnlyByTheTwoPushSteps` |
+| the record step omits the `.snupkg` | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| the job output `package-record-sha256` wired to another step | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| the upload path list drops `package-hashes.sha256` | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| the on-`main` guard step's `if` changed to `== 'never'` | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` |
+| the on-`main` guard step's `if` removed | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` |
+| the nuspec id and version loop of `check-package.sh` covers the `.nupkg` only (a `.snupkg` nuspec version is not checked) | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the nuspec id check removed from `check-package.sh` | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| **Added by this pass** | | |
+| the guard's `HEAD` equals `GITHUB_SHA` check disabled (`if false`) | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` and `TheMainGuardStep_AcceptsOnlyTheCheckedOutReleaseCommitThatIsOnMain` |
+| the guard's ancestor check replaced by another command | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` and `TheMainGuardStep_AcceptsOnlyTheCheckedOutReleaseCommitThatIsOnMain` |
+| the version step passes the tag through `eval` | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the version step's manual-run branch never taken | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the props SemVer check removed from the version step | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the tag SemVer check removed from the version step (the equality check kept) | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| every `v` removed from the tag (`${TAG_NAME//v/}`) | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| `[vV]` removed from the front of the tag | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the tag version passed through an unquoted `echo` | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the job output `version` wired to `package-version` | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| `permissions: { "id-token": write }` (flow style) in the gates job | killed | `TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret` |
+| `NUGET_API_KEY` set in the env of the "Show the dotnet CLI" step | killed | `TheApiKey_IsReadOnlyByTheTwoPushSteps` |
+| the `sha256sum --check --strict package-hashes.sha256` line deleted from the verify step | killed | `ThePublishJob_ChecksTheRecord_ThenLogsIn_ThenPushes_AndTheGatesNeverPublish` |
+| another action added to the publish job | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the README comparison removed from `check-package.sh` | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the licence expression check removed | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the `packageTypes` check removed | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the nuspec id and version loop covers the `.snupkg` only | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the licence expression matched as `GPL-3.0` (so `GPL-3.0-or-later` passes) | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+
+Before the guard and the script were changed, the new tests failed on the old text for the stated reason: the two guard scenarios in which the checked-out commit is not the release commit exited 0 where 1 was required (the tag-move race), and three new data rows (the README differs, the licence expression differs, a `packageTypes` element is present) made `check-package.sh` exit 0 where 1 was required. The data rows for a differing nuspec id (in the `.nupkg`) and a differing nuspec version in the `.snupkg` pass on the old script too: they exist to kill the two script edits above. One edit of the pass was an equivalent mutant and is not counted: `${TAG_NAME##v}` for `${TAG_NAME#v}` (the longest match of a one-character pattern is that character).
+
+### Workflow test mutations, second review round
+
+A second independent review found that the publish job's steps were pinned only by their first line, that the gates job and `ci.yml` were not pinned at all, and that a few details survived (the concurrency group, the `find` check, the SDK band). Every edit below except the last row was first applied to the files with the tests as they were before this round, and each survived, with two exceptions (the last row is a new test): the first form of the "Show the dotnet CLI" edit (it named `NUGET_API_KEY`, which the key rule caught) was replaced by a form that does not, and removing the package-check step from `ci.yml` failed an unrelated rule (the version rule, which looks for `-getProperty:Version` in that step). Then the tests below were written (the whole publish step texts, the gates job and `ci.yml` as ordered pipelines with no `continue-on-error`, `|| true` or `set +e` anywhere, the concurrency group) and the edits were applied again, one at a time, to a scratch copy against all of `WorkflowTests` and `CheckPackageScriptTests` except the in-suite mutation check. Each was killed by a test of its own, and the same tests pass on the real files. The last row is an edit to the test helper, run by hand with a rebuild. The two edits the first review pass did not re-apply, the `find` check and `dotnet-version: 10.0.x`, are rows 7 and 26.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| the package push's `--source` changed to another host | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the symbols push's `--source` changed to another host | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the "Show the dotnet CLI" step runs a `python3 -c` that sends the environment to another host | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| `--no-symbols` removed from the package push | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the download step's `path` changed to `.` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| a second input (`token-service-url`) added to the `NuGet/login` step | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the `find` contents check removed from the verify step | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the symbols push's `--api-key` changed to a literal | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the publish concurrency group made unique per run | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the "Check the package" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Test" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the gates job's vulnerable-package check ends in `exit 0` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| `continue-on-error: true` on the gates job's "Check the package" step | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the gates job's build command ends in `\|\| true` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Pack" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the gates job's invariant-globalization variable set to "0" | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Restore" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| `continue-on-error: true` on the "Push the symbols" step | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` and `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the vulnerable-package step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Pack and check the package" step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the invariant-globalization test step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `ci.yml`'s vulnerable-package check ends in `exit 0` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `continue-on-error: true` on `ci.yml`'s "Test" step | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `ci.yml`'s package check ends in `\|\| true` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Build" step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `dotnet-version: 10.0.1xx` loosened to `10.0.x` in `release.yml` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| `dotnet-version: 10.0.1xx` loosened to `10.0.x` in `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the `[[ "$sdk" == 10.0.1* ]]` line removed from `release.yml` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the `[[ "$sdk" == 10.0.1* ]]` line removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the `GITHUB_ACTIONS` check in `TestProcess.RequireOnPath` made to never match (needs a rebuild: run by hand) | killed | `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere` |
+
+### Mutation totals for the branch
+
+The counts below are of what the tables and lists on this page name. The areas count differently (an edit, a clause of a table row, a table row), so the total adds the counts each area lists and is not a count of distinct source mutations. An edit that survived at first and was killed after a test was added counts as killed. Survivors are the edits that still survive.
+
+| Area | Applied | Killed | Survived | Basis |
+| --- | --- | --- | --- | --- |
+| The first increment and the capability members (the list under Mutation checks) | 44 | 43 | 1 | 43 edits counted from the list, and the one that survives by design (dropping a field comparison from `IsBoundTo`). No count was recorded for the list |
+| The JSONL writer, first pass | 59 | 56 | 3 | 56 table rows, and the three applied edits listed as surviving (creation time for age, a comparer that ignores the scope in equality only, `UtcDateTime.LocalDateTime`). The `\z` anchor and the events-against-fingerprints edits cannot be applied and are not counted. The first record said "57 edits, 55 killed", which does not match |
+| The EF Core writer, first pass | 57 | 57 | 0 | 57 clauses in the table. 77 single edits were recorded; that cannot be reconstructed from the table |
+| The flow tests | 7 | 7 | 0 | 7 table rows |
+| The JSONL writer, audit-correction pass | 34 | 34 | 0 | the "Edits" column. One rewritten check is not mutation-checked |
+| The EF Core writer, audit-correction pass | 10 | 10 | 0 | the "Edits" column. Nine were killed by tests and one by a setup assertion in a smoke run |
+| The canonical encoder, audit-correction pass | 1 | 1 | 0 | the one edit |
+| The documentation tests | 40 | 37 | 3 | the table rows: the three survivors are in the pages, named in the table |
+| The workflow tests, first pass (edits to the files) | 11 | 11 | 0 | the table rows; the in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` are not counted |
+| The workflow and package-script tests, independent-review pass | 36 | 36 | 0 | the 36 rows of that table: 17 edits the review's tests did not properly kill (the findings name them) and 19 added by the pass. Seven of the 36 edits are to `scripts/check-package.sh` (two of the review's, five new). The review's other edits are not counted (see the section), and the in-memory edits are not counted |
+| The workflow and package-script tests, second review round | 30 | 30 | 0 | the 30 rows of that table: 29 edits to the workflows and 1 to the test helper. The 44 + 29 in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` (73 in all) are not counted |
+| **The branch** | **329** | **322** | **7** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 survived |
+
+## Verification matrix
+
+What a pull request needs before it is ready, as a numbered procedure. Run it from the repository root, on a machine where no benchmark is running (never build or test beside one). Record what you ran and what it printed: a step you did not run is not passed.
+
+1. **Restore.** `dotnet restore EccentricWare.Web3.Auditing.slnx` succeeds (nuget.org through the user-level configuration, plus the SDK's `library-packs` source).
+2. **Release build.** `dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental` prints 0 warnings and 0 errors. Warnings are errors, so check the error count before trusting any test count.
+3. **The full suite, ten consecutive times.** `dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build`, repeated ten times in a row (for example `for i in $(seq 1 10); do dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build || break; done`). Every run passes. Ten runs are the check for the timing-dependent tests listed in [R-34](roadmap.md#other-items): one green run does not show a flaky test is not flaky. Note the number of skipped tests; it should be the same in every run.
+4. **Invariant globalization.** One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` set, the same command. Expect every test that is not skipped to pass. Skips and inconclusive results are by design: tests that build a non-ASCII identifier (the library fails closed without normalisation), Unix permission tests on Windows or as a privileged user, and tests that need a file a platform will not delete.
+5. **The documentation tests from a path that contains "scratchpad".** Copy the repository (without `bin`, `obj`, `deps` and `.git`) to a folder whose path has a `scratchpad` component and run `dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Documentation"` there. The link check tests the repository-relative path, so a checkout under a folder with that name must still pass. Delete the copy afterwards.
+6. **The resolved packages.** `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows no new runtime dependency (see Package and dependency inspection), and `dotnet list EccentricWare.Web3.Auditing.slnx package --vulnerable --include-transitive` reports no vulnerable package.
+7. **A scratch pack.** `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <directory outside the repository>`. Unzip the `.nupkg` and `.snupkg` and read the nuspec (version, licence expression, copyright, a dependency group of exactly the two EF Core packages as minimum versions) and the contents (the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the pdb in the symbol package). Delete the output: it is not a release artefact and must never be pushed.
+8. **No local folder is a build input.** `dotnet msbuild <project> -getItem:Compile -getItem:None` for the library, the tests and the benchmarks: no item whose repository-relative path starts with `deps/`, `docs/specs/` or `scratchpad/`. (Use the repository-relative path: a checkout may itself sit under a folder with one of those names.)
+9. **Native AOT, by hand.** After any change to the EF code, repeat the manual publish described under Package and dependency inspection. The Roslyn analysers do not see what ILC sees, and no test runs it.
+10. **Benchmarks, only when the change can move a cost.** Rerun a benchmark only after a change to the write path, rotation, retention, the durability check, the resolution read or the benchmark code, and only on a machine with nothing else running (check `uptime` and `ps`, sample the machine with `vmstat -t 5`, put `AUDITING_BENCH_DIRECTORY` on a real disk, and keep a noisy run rather than dropping it). The raw files in `docs/performance-data/` are trimmed as the Measurement rules below say: the report tables, the iteration lines and the tally lines are kept, and the raw BenchmarkDotNet log is dropped because its build command lines carry local paths. Update [performance](../performance.md) in the same change.
+
+### Results of the last run of the matrix
+
+Run on 24 December 2026 on the working tree that became the audit-corrections commit (Linux x64, SDK 10.0.116, runtime 10.0.16, `MSBUILDDISABLENODEREUSE=1`, no benchmark running), by the main thread:
+
+| Step | Result |
+| --- | --- |
+| Restore | all projects up to date |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, ten consecutive runs | 685 passed, 0 failed, 0 skipped in every run (19 to 21 s each) |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 639 passed, 46 skipped by design, 0 failed |
+| The Documentation, BuildInput and PublicSurface tests from a copy under a path containing "scratchpad" | 130 passed |
+| `dotnet list package --vulnerable --include-transitive` | no vulnerable packages in the shipping, test or benchmark project |
+| `dotnet list package` for the shipping project | the two EF Core packages at 10.0.15, the private analyser 5.6.0 and the implicit `Microsoft.NET.ILLink.Tasks` 10.0.16 |
+| A scratch `dotnet pack` | the nuspec dependency group is exactly the two EF Core packages (`10.0.15`, `exclude="Build,Analyzers"`); version 0.1.0, `GPL-3.0-only`, copyright EccentricBlock; the package holds the dll, its XML documentation, `LICENSE` and `README.md` |
+| `dotnet msbuild -getItem` for the three projects | no `deps/`, `docs/specs` or `scratchpad` input |
+
+A first series of ten runs failed one test every time. The cause was a stale binary: a mutation had been built, the source was restored, and the runs used `--no-build`. After a clean `--no-incremental` rebuild the series was repeated and passed. This is the trap the Mutation checks section warns about; the table above is the repeated series. The Native AOT checks and the benchmarks were not part of this run: their evidence is in [performance](../performance.md) and the `aot-*.txt` files.
+
+## Continuous integration
+
+Two workflows exist in `.github/workflows` on the feature branch. **`release.yml` has not run on GitHub**, and its first run is the first release (or a dry run once it is on `main`). `ci.yml` has run once, on the pull request (run 51766212123, 25 December 2026): all eleven steps passed on an `ubuntu-24.04` runner. What follows is what the workflows are written to do, checked locally by running each shell step with the same flags and by `actionlint`; the one recorded run is that CI run.
+
+`ci.yml` (push to `main`, pull request, manual run; one job on `ubuntu-24.04`) installs only the SDK 10.0.1xx band into a private folder (the runner image's newer bands would otherwise satisfy `global.json`'s `latestFeature`), restores and builds the solution in Release (warnings are errors; the benchmark project is compiled, never run), runs the test suite with `--blame-hang-timeout 10m` and a TRX log, runs it again with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, fails if `dotnet list package --vulnerable --include-transitive` reports a vulnerable package, packs to a folder outside the checkout and runs `scripts/check-package.sh` on the result, and uploads the TRX files. `release.yml` repeats these gates (without the TRX logger) before it publishes: see [Releasing](change-checklist.md#releasing-through-releaseyml). The vulnerable-package step reads a live advisory feed, so a new advisory against any package (test and benchmark dependencies included) can fail pull requests and the release gates until it is fixed. What is still unverified until the first runs on GitHub is listed in [Releasing](change-checklist.md#releasing-through-releaseyml) under "Not verified until the first runs".
+
+What CI does **not** run, so it is still the verification matrix's job:
+
+| Not in CI | Where it stays |
+| --- | --- |
+| Windows, macOS and arm64 | The tests have been verified on Linux x64 only ([R-21](roadmap.md#other-items)); jobs for the other platforms are [R-35](roadmap.md#other-items) |
+| Ten consecutive full runs (the flake check) | Matrix step 3; CI runs the suite once, plus once under invariant globalization |
+| The documentation tests run from a copy under a differently named folder | Matrix step 5 |
+| The dependency graph review, the `-getItem` build-input check, Native AOT and trim | Matrix steps 6, 8 and 9 (CI checks the vulnerable list and the packed dependency group only) |
+| Benchmarks | Matrix step 10; never in CI |
+
 ## Measurement
 
-Three programs live in `bench/EccentricWare.Web3.Auditing.Benchmarks`:
+Programs in `bench/EccentricWare.Web3.Auditing.Benchmarks`:
 
 ```text
-dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*' --artifacts artifacts/bdn
+dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*AppendBenchmarks*' '*FirstPassBenchmarks*' --artifacts artifacts/bdn
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- retained
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- contended 3
+AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*JsonlWriterBenchmarks*' '*EfWriterBenchmarks*' --artifacts artifacts/bdn
+AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- jsonl-rotation 200000
 ```
 
-- **BenchmarkDotNet (`AppendBenchmarks` and `FirstPassBenchmarks`; the second isolates the once-per-event size and fingerprint pass with a per-iteration batch of fresh events)**: warm append cost and allocation (events prebuilt, a pool larger than the capacity forces one eviction per append), duplicate retries (same and equal-but-distinct instance), cached reads, and the cold costs of constructing an event, its first size and fingerprint pass, and a first append.
+- **BenchmarkDotNet, the memory writer (`AppendBenchmarks` and `FirstPassBenchmarks`; the second isolates the once-per-event size and fingerprint pass with a per-iteration batch of fresh events)**: warm append cost and allocation (events prebuilt, a pool larger than the capacity forces one eviction per append), duplicate retries (same and equal-but-distinct instance), cached reads, and the cold costs of constructing an event, its first size and fingerprint pass, and a first append.
+- **BenchmarkDotNet, the JSONL writer (`JsonlWriterBenchmarks`)**: a warmed append on default options, in a directory on disk, from a pool of 1,024 distinct events (larger than the 256-key window, so no call is a duplicate). Event construction and the first size and fingerprint pass are in setup. The writer's own byte encoding, the write and the flush are inside the measured call, and so is the amortised rotation (about one per 30,000 appends). A cleanup check fails the run if any measured receipt was not ACCEPTED / `Retained`, or if any was a duplicate.
+- **BenchmarkDotNet, the EF Core writer (`EfWriterBenchmarks`)**: one write to a SQLite file, `synchronous` FULL, once with `journal_mode=delete` and once with `wal` (`[Params("delete", "wal")]`, run in that order). Setup sets the mode explicitly (EF Core's `EnsureCreated` leaves a new file in WAL, so leaving it alone would run both parameters in WAL: the first version did), then reads `journal_mode` and `synchronous` back on a connection from the measured factory and fails the run if they are not what the parameter names. Check the `// EF setup: effective journal_mode=...` lines in the log. The factory builds its options once, as `AddDbContextFactory` would (the documented sample factory builds them on every call, which was not measured), and adds no interceptor: the writer verifies `synchronous` and `journal_mode` itself on every measured write (three PRAGMA reads, inside the measured call). Every stored event needs a new key, so each iteration (exactly 128 invocations, `invocationCount`) is preceded by an `[IterationSetup]` that builds fresh events and warms their size and fingerprint; that setup is outside the measured region. The setup write must be COMMITTED, and the cleanup check fails the run if any measured receipt was not COMMITTED / `Retained`. The schema is created by `EnsureCreated` in benchmark setup only. The benchmark project references `Microsoft.EntityFrameworkCore.Sqlite` (the approved test and benchmark pin); `TheSqliteProviderIsATestAndBenchmarkDependencyOnly` keeps it out of every other project.
+- **`AUDITING_BENCH_DIRECTORY`**: the parent of the scratch directories the file benchmarks create (deleted when they finish). When unset they use the system temporary directory, which on many Linux machines is a RAM file system where `fsync` costs nothing, so a durability measurement there means nothing. `df -T <directory>` before a run tells you.
 - **`retained [writes]`**: `writes` is the number of appends per case (default 1,000,000). A million appends per case with fixed limits, retained and evicted counts, and managed heap growth against encoded size. It warms up for two million appends and pauses so the tiered JIT settles; without that the first case reads about three times slower.
 - **`contended [seconds]`**: `seconds` is the measured duration of each cell after a fixed 1 second warm-up (default 3; the command above passes 3). One shared writer at 1, 8 and 32 threads in three modes, total and per-thread throughput and allocation per operation.
+- **`jsonl-rotation [writes]`**: the JSONL writer under a 64 KiB file size and a 256 KiB quota (default 200,000 appends, so about 1,700 rotations). Pass 1 times the appends and counts allocation and garbage collections with nothing else in the loop. Pass 2 lists the directory after every write and counts any write after which the bytes on disk exceed the quota. It prints rotations, quota and age deletions, retained bytes, whether the counters balance and whether retention stayed within the quota.
+- **The rotation scenario's "balance" line** adds up the writer's own counters (appended = deleted + on disk), so it checks the bookkeeping and not the disk. The independent evidence is pass 2, which lists the directory after every write and sums the file sizes. Quote the listing, not the balance, as the check that retained bytes stayed within the quota.
+- **Controls.** When a figure moves between sessions, alternate the old and new code on the same machine (build the old one from `git archive <commit>` in a scratch directory) before attributing the change to the code, and reverse the order of anything that always runs in the same order (BenchmarkDotNet runs `[Params]` values in sorted order: rename the values in a scratch copy to reverse them). The 24 December re-measurement did both, and its controls are in `writers-rerun-controls.txt`.
+- **Say what is inside the measured call** in the page: for the JSONL benchmark the writer's own encoding, the write and the amortised rotation and deletion; for the EF benchmark a context from the factory, the connection, the three PRAGMA reads and the commit, with a factory that builds its options once.
 
 Rules:
 
 - Always pass `--artifacts artifacts/bdn` (or another path outside the repository or under a git-ignored folder). Without it BenchmarkDotNet writes `BenchmarkDotNet.Artifacts/` into the current directory. That folder is now git-ignored, but keep the habit.
-- Close other heavy work, record machine load, hardware (`lscpu`), OS (`uname -a`) and runtime, and do not build or test while a benchmark runs.
-- Make no contended performance claim from a virtual machine. State the limits as [performance](../performance.md) does.
+- **Run the benchmarks alone.** Before a run check `uptime` and `ps` for other `dotnet` or test processes, and never build or test while one runs. BenchmarkDotNet builds its own project at the start of each class; that is part of its run. Record hardware (`lscpu`), OS (`uname -a`), runtime, the load average before and after, and sample the machine during the run (`vmstat -t 5` in the background): `docs/performance-data/writers-rerun-environment.txt` shows the form. A machine shared with other users will not be quiet: say how busy it was, repeat the run, and keep a noisy run instead of dropping it.
+- BenchmarkDotNet's default outlier handling removes upper outliers before it computes the mean. The log's `WorkloadActual` lines hold every iteration, its `// * Summary *` section holds the warnings (for example `MultimodalDistribution`) and its `// * Hints *` section the outliers it removed: keep all three with the results. The memory-writer BenchmarkDotNet files from 23 December lack the iteration lines, the warnings and the hints; do not quote a BenchmarkDotNet warning that is not in a kept file.
+- Do not keep the raw BenchmarkDotNet `.log` as it is: its build command lines carry local paths, which tracked files must not. Keep the report tables, the iteration and tally lines (`// Benchmark:`, `WorkloadActual`, `WorkloadResult` and the `// ... tally` lines), as the 24 December 2026 files do.
+- Make no contended performance claim from a virtual machine. State the limits as [performance](../performance.md) does. Say that a SQLite figure reflects the file system and the `fsync` behaviour of the machine it ran on, and make no claim about another database, disk or operating system.
 - Update [performance](../performance.md) and the raw files under `docs/performance-data/` in the same change. Never quote a number you did not run.
 
 ## Package and dependency inspection
 
-- `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows, for the shipping project, the private `Microsoft.CodeAnalysis.PublicApiAnalyzers` and the implicit auto-referenced `Microsoft.NET.ILLink.Tasks`. The second comes from `IsAotCompatible`, is restored from the SDK's `library-packs` source and is not in the nuspec. No other package should appear.
+- `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows, for the shipping project, the two runtime packages `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (10.0.15) with their transitive packages, the private `Microsoft.CodeAnalysis.PublicApiAnalyzers` and the implicit auto-referenced `Microsoft.NET.ILLink.Tasks`. The last comes from `IsAotCompatible`, is restored from the SDK's `library-packs` source and is not in the nuspec. No provider package should appear for the shipping project; the Sqlite provider, with `Microsoft.Data.Sqlite.Core` and `SQLitePCLRaw`, appears only under the test project. The dated resolved graph is in the [decision log](decision-log.md#resolved-dependency-graph-23-december-2026). `dotnet list package --vulnerable --include-transitive` reported nothing on 23 December 2026.
 - Check `project.assets.json` for each project: `packageFolders` is the user NuGet cache and `sources` are nuget.org (through the user-level configuration) plus the SDK's implicit `library-packs` folder. There is no repository `nuget.config`. No `project` entry points under `deps/`.
 - `dotnet msbuild <project> -getItem:Compile -getItem:None` for each project: no path under `deps/`, `docs/specs/` or `scratchpad/`.
-- **Pack inspection.** Run `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp directory outside the repository>`, unzip the `.nupkg` and `.snupkg` to look, then delete the directory. The package is named 0.1.0 (the version in `Directory.Build.props`) and is **not** a release artefact: it must never be pushed. Check the nuspec for `<version>0.1.0</version>`, `<license type="expression">GPL-3.0-only</license>` and `<copyright>Copyright (C) 2026 EccentricBlock</copyright>`, that `LICENSE` is identical to the repository file, and that the dependency group is empty. Expect the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the nuspec, and a symbol package with the pdb.
-- **Trim and AOT.** A trimmed self-contained publish and a Native AOT publish of a small consumer were run by hand, and the Native AOT publish was repeated on the final source (linux-x64, SDK 10.0.116, warnings as errors, one run each, no trim or AOT warnings, the binary ran). It is not automated. An AOT smoke project and a consumer-smoke project (restoring the packed package) are planned in the [roadmap](roadmap.md) (R-11).
+- **Pack inspection.** Run `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp directory outside the repository>`, unzip the `.nupkg` and `.snupkg` to look, then delete the directory. The package is named 0.1.0 (the version in `Directory.Build.props`) and is **not** a release artefact: it must never be pushed. Check the nuspec for `<version>0.1.0</version>`, `<license type="expression">GPL-3.0-only</license>` and `<copyright>Copyright (C) 2026 EccentricBlock</copyright>`, that `LICENSE` is identical to the repository file, and that the dependency group has exactly the two EF Core packages, each `version="10.0.15"` (a minimum, no upper bound) with `exclude="Build,Analyzers"`. Expect the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the nuspec, and a symbol package with the pdb.
+- **Trim and AOT.** Run by hand, not automated, and repeated after any change to the EF code: in a scratch tree outside the repository (a copy of the shipping project, the props and `global.json`, with a consumer project that references the copy), `dotnet publish <consumer> -c Release -r linux-x64 -o <out>` with `PublishAot` and warnings as errors for a consumer of only the memory and JSONL writers (expect no warning, no EF assembly in the output, a run that writes a line), the same with `-p:PublishAot=false -p:PublishTrimmed=true --self-contained`, a rooted run (`<TrimmerRootAssembly Include="EccentricWare.Web3.Auditing" />`, `-p:TreatWarningsAsErrors=false`) to see what ILC says about the EF types, and a consumer that uses the EF writer. Findings and limits are in [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot). The 24 December 2026 run is kept in `docs/performance-data/aot-*.txt` (consumer programs, command lines, versions and outputs, with local paths replaced by `<scratch>`): keep the next run's evidence the same way. ILC prints one summary warning per assembly unless `-p:TrimmerSingleWarn=false` is passed, which is needed to count distinct warnings. Restoring with a `NuGet.config` that has one local source (the package cache) is a quick check that nothing beyond the approved pins is needed. An AOT smoke project and a consumer-smoke project (restoring the packed package) are planned in the [roadmap](roadmap.md) (R-11). Delete the scratch tree afterwards.

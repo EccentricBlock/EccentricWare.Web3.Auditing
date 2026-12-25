@@ -1,3 +1,7 @@
+using System.Text.Json;
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
 /// <summary>
@@ -7,8 +11,12 @@ namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 internal static class DocSamples
 {
     #region sample:quick-start
-    public static async Task<AuditReceipt> RecordADeniedRequestAsync(MemoryAuditWriter writer)
+    public static async Task<AuditReceipt> RecordADeniedRequestAsync(string directory)
     {
+        // One writer owns the directory for as long as it lives. A host creates it once, shares it and disposes it when it stops:
+        // a second writer on the same directory fails with an IOException. This method creates and disposes one only to stay short.
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = directory });
+
         // Build the event once and keep it. To retry, send this same object again: an event rebuilt
         // with a fresh timestamp is different content, and the writer rejects it as a conflict.
         Web3AuditEvent decision = new(
@@ -28,7 +36,8 @@ internal static class DocSamples
 
         AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
 
-        // A memory writer answers ACCEPTED (retained) or FAILED for this append, never COMMITTED.
+        // ACCEPTED with Retained: the line is in the file and handed to the operating system. The JSONL writer never says
+        // COMMITTED, so a route that requires durable evidence cannot use it.
         return receipt;
     }
     #endregion
@@ -135,19 +144,130 @@ internal static class DocSamples
 
         if (receipt.IsCommittedFor(authoritativeWriterId, entry))
         {
-            return "durably committed";
+            return "committed, and the writer had checked the settings that make a commit durable";
         }
 
         return (receipt.Status, receipt.Reason) switch
         {
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "held by a volatile writer (not durable)",
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already held by a volatile writer",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
             (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled) => "cancelled: this append stored nothing",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
+            (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
             (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
-            _ => "this append stored nothing, or the writer gave no reason",
+            _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it",
         };
+    }
+    #endregion
+
+    #region sample:jsonl-quick-start
+    public static async Task<AuditReceipt> RecordToAFileAsync(string directory, Web3AuditEvent decision)
+    {
+        // One writer owns the directory for as long as it lives. A host creates it once, shares it and disposes it when it stops:
+        // a second writer on the same directory fails with an IOException.
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = directory });
+
+        AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+
+        // ACCEPTED with Retained means the line is in the file and handed to the operating system. It is never COMMITTED, so a
+        // route that requires durable evidence cannot use this writer.
+        return receipt;
+    }
+    #endregion
+
+    #region sample:jsonl-options
+    public static JsonlAuditWriter SmallJsonlWriterForATest(string directory) => new(new JsonlAuditWriterOptions
+    {
+        DirectoryPath = directory,
+        MaxFileBytes = 1024 * 1024,
+        MaxTotalBytes = 8 * 1024 * 1024,
+        MaxFileAge = TimeSpan.FromDays(7),
+        WriterId = "jsonl:test",
+    });
+    #endregion
+
+    #region sample:jsonl-read
+    public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+    {
+        // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using MemoryStream copy = new();
+        stream.CopyTo(copy);
+        ReadOnlyMemory<byte> bytes = copy.ToArray();
+
+        HashSet<(string, string)> seen = [];
+        List<(string Scope, string EventId)> keys = [];
+        int start = 0;
+        while (true)
+        {
+            int length = bytes.Span[start..].IndexOf((byte)'\n');
+            if (length < 0)
+            {
+                // Whatever follows the last newline is an incomplete line, left by a write that failed part way. Skip it.
+                break;
+            }
+
+            using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
+            string scope = line.RootElement.GetProperty("scope").GetString()!;
+            string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+            start += length + 1;
+
+            // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+            // Collapse by scope and event ID, and keep the first.
+            if (seen.Add((scope, eventId)))
+            {
+                keys.Add((scope, eventId));
+            }
+        }
+
+        return keys;
+    }
+    #endregion
+
+    #region sample:ef-context-and-factory
+    // The host owns its context, its model and its migrations. The package defines no context.
+    public sealed class HostDbContext(DbContextOptions<HostDbContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.AddWeb3Auditing(); // maps web3_audit_events; it creates nothing
+        }
+    }
+
+    // The writer asks the factory for a clean context on its own connection for every write.
+    public sealed class HostDbContextFactory(string connectionString) : IDbContextFactory<HostDbContext>
+    {
+        public HostDbContext CreateDbContext() =>
+            new(new DbContextOptionsBuilder<HostDbContext>().UseSqlite(connectionString).Options);
+    }
+    #endregion
+
+    #region sample:ef-write-and-gate
+    public static async Task<bool> RecordDurablyThenMayDispatchAsync(IDbContextFactory<HostDbContext> factory, Web3AuditEvent decision)
+    {
+        // Create the writer once and share it. It is safe to call from many threads; it bounds how many writes wait.
+        EfAuditWriter<HostDbContext> writer = new(factory, new EfAuditWriterOptions { WriterId = "ef:main-store" });
+
+        AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
+
+        // COMMITTED only when the writer established that a successful save is durable. On a SQLite file that means synchronous is
+        // FULL or EXTRA on the writer's own connection. Anything else is ACCEPTED, FAILED or UNKNOWN: withhold a gated action.
+        return receipt.IsCommittedFor("ef:main-store", decision);
+    }
+    #endregion
+
+    #region sample:ef-stage
+    public static async Task SaveBusinessChangesWithTheAuditRowAsync(HostDbContext db, Web3AuditEvent decision)
+    {
+        // ... the host's own changes on db ...
+
+        db.StageWeb3Audit(decision); // tracks one row. Nothing is saved, and there is no receipt.
+
+        // The audit row commits or rolls back with the business changes. This is not independent, durable evidence.
+        await db.SaveChangesAsync();
     }
     #endregion
 
@@ -160,10 +280,34 @@ internal static class DocSamples
     }
     #endregion
 
+    #region sample:require-durable-writer
+    public static void RequireDurableWriter(IAuditWriter writer, string configuredWriterId)
+    {
+        // Run once when the route is configured, so a wrong writer stops the host from starting instead of surprising a request.
+        // The members describe the writer. They do not prove anything: a writer can report any level, so MayDispatch below
+        // (receipt.IsCommittedFor) stays the gate on every action.
+        if (writer.Durability != AuditWriterDurability.Durable)
+        {
+            // Unspecified (an older writer), Volatile (memory) and BestEffortPersistent (a file) can never satisfy this route.
+            throw new InvalidOperationException($"A route that requires durable evidence cannot use a writer that reports {writer.Durability}.");
+        }
+
+        if (!string.Equals(writer.WriterId, configuredWriterId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The writer does not report the identity configured for this route.");
+        }
+    }
+    #endregion
+
     #region sample:fake-durable-writer
     // A test-only stand-in for a durable writer, so a gate test can obtain a COMMITTED receipt.
+    // It reports Durable and its identity, so it also passes the configuration check.
     public sealed class FakeDurableWriter(string writerId) : IAuditWriter
     {
+        public string? WriterId => writerId;
+
+        public AuditWriterDurability Durability => AuditWriterDurability.Durable;
+
         public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
             Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
     }
@@ -176,6 +320,12 @@ internal static class DocSamples
     {
         private readonly Lock _gate = new();
         private readonly Dictionary<(string Scope, string EventId), Web3AuditEvent> _stored = [];
+
+        // Describe the writer. The types must match the interface exactly (string? and AuditWriterDurability), or the
+        // member silently falls back to the default. A writer that returns COMMITTED reports Durable, and no other level may.
+        public string? WriterId => writerId;
+
+        public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
         public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
         {

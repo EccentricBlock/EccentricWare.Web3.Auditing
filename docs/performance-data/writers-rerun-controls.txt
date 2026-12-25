@@ -1,0 +1,117 @@
+Controls for the re-measurement, 24 December 2026, run after the main runs on the same machine, still not quiet (see the load lines).
+Control A: the JSONL benchmark and the rotation scenario built from the committed HEAD of the branch (before the JSONL fixes) against the same built from the working tree with the fixes, alternating A, B, A, B on the same machine (3 rounds). It shows whether the change in the JSONL figures since the first 24 December runs comes from the code or from the machine.
+Control B: the EF benchmark with the parameter order reversed (wal first, then delete), to see whether the order in which the two journal modes run explains the difference between them. BenchmarkDotNet runs the parameter values in sorted order, so the control renames the two values (1-wal, 2-delete) in a scratch copy of the benchmark; nothing else differs.
+Summary rows are BenchmarkDotNet's own. Rotation lines are the scenario's own output (Pass 1 only; its balance line is the writer's own counters).
+
+Control A round 1, A (HEAD, before the fixes), jsonl: load before 12.47 12.61 17.07 14/2795 3251137; after 13.90 12.97 16.91 13/2728 3387000
+// JSONL tally: appended 6,029,314, duplicate retries 0, files created 203, quota-deleted files 187, degraded False, receipts other than ACCEPTED/Retained 0
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 3.832 us | 0.2728 us | 0.2419 us | 0.0114 |     153 B |
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 1 outlier  was  removed (5.87 us)
+
+Control A round 1, A (HEAD, before the fixes), rot: load before 13.90 12.97 16.91 24/2748 3387080; after 15.38 13.32 16.98 15/2823 3421590
+  mean time per append, rotation and deletion included: 6179.6 ns
+  allocated per append: 225.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 3, gen1 0, gen2 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+
+Control A round 1, B (working tree, with the fixes), jsonl: load before 15.38 13.32 16.98 10/2837 3421676; after 14.98 13.56 16.85 12/2731 3570878
+// JSONL tally: appended 6,029,314, duplicate retries 0, files created 203, quota-deleted files 187, degraded False, receipts other than ACCEPTED/Retained 0
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 3.862 us | 0.3234 us | 0.2867 us | 0.0114 |     153 B |
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 1 outlier  was  removed (5.02 us)
+
+Control A round 1, B (working tree, with the fixes), rot: load before 14.98 13.56 16.85 14/2706 3570923; after 15.04 13.64 16.82 13/2732 3603134
+  mean time per append, rotation and deletion included: 5378.2 ns
+  allocated per append: 252.9 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 4, gen1 0, gen2 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+
+Control A round 2, A (HEAD, before the fixes), jsonl: load before 15.04 13.64 16.82 10/2727 3603213; after 20.64 15.42 17.26 12/2958 3710467
+// JSONL tally: appended 3,014,658, duplicate retries 0, files created 102, quota-deleted files 86, degraded False, receipts other than ACCEPTED/Retained 0
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 4.063 us | 0.3426 us | 0.3037 us | 0.0076 |     153 B |
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 1 outlier  was  removed (5.57 us)
+
+Control A round 2, A (HEAD, before the fixes), rot: load before 20.64 15.42 17.26 11/2952 3710545; after 20.51 15.57 17.29 11/2990 3735114
+  mean time per append, rotation and deletion included: 5717.2 ns
+  allocated per append: 225.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 3, gen1 0, gen2 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+
+Control A round 2, B (working tree, with the fixes), jsonl: load before 20.51 15.57 17.29 11/2997 3735156; after 15.07 14.99 16.99 10/3009 3848186
+// JSONL tally: appended 6,029,314, duplicate retries 0, files created 203, quota-deleted files 187, degraded False, receipts other than ACCEPTED/Retained 0
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 3.818 us | 0.3601 us | 0.3192 us | 0.0114 |     153 B |
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 1 outlier  was  removed (4.68 us)
+
+Control A round 2, B (working tree, with the fixes), rot: load before 15.07 14.99 16.99 13/3007 3848217; after 15.72 15.14 17.02 17/3030 3877759
+  mean time per append, rotation and deletion included: 6638.9 ns
+  allocated per append: 252.9 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 4, gen1 0, gen2 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+
+Control A round 3, A (HEAD, before the fixes), jsonl: load before 15.72 15.14 17.02 18/3032 3877880; after 14.26 14.90 16.84 10/3133 3967491
+// JSONL tally: appended 3,014,658, duplicate retries 0, files created 102, quota-deleted files 86, degraded False, receipts other than ACCEPTED/Retained 0
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 3.866 us | 0.2425 us | 0.2025 us | 0.0076 |     153 B |
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 2 outliers were removed (4.65 us, 5.29 us)
+
+Control A round 3, A (HEAD, before the fixes), rot: load before 14.26 14.90 16.84 11/3135 3967528; after 14.36 14.90 16.82 16/3092 3993950
+  mean time per append, rotation and deletion included: 5194.2 ns
+  allocated per append: 225.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 3, gen1 0, gen2 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+
+Control A round 3, B (working tree, with the fixes), jsonl: load before 14.36 14.90 16.82 16/3076 3994004; after 12.83 14.42 16.55 8/3124 4093832
+// JSONL tally: appended 3,014,658, duplicate retries 0, files created 102, quota-deleted files 86, degraded False, receipts other than ACCEPTED/Retained 0
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 3.757 us | 0.1919 us | 0.1795 us | 0.0076 |     153 B |
+
+Control A round 3, B (working tree, with the fixes), rot: load before 12.83 14.42 16.55 12/3131 4093905; after 13.21 14.43 16.52 9/3057 4120641
+  mean time per append, rotation and deletion included: 5413.1 ns
+  allocated per append: 252.9 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 4, gen1 0, gen2 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+
+Control B run 1: load before 10.77 13.25 15.50 11/3009 524509; after 11.12 12.79 15.19 12/3041 639349
+// EF setup: effective journal_mode=wal, synchronous=2
+// EF tally (wal): writes 2,448, receipts other than COMMITTED/Retained 0
+// EF setup: effective journal_mode=delete, synchronous=2
+// EF tally (delete): writes 2,448, receipts other than COMMITTED/Retained 0
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | 1-wal    | 2.990 ms | 0.3688 ms | 0.3269 ms |  67.84 KB |
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | 2-delete | 6.380 ms | 0.5924 ms | 0.5542 ms |  67.88 KB |
+MultimodalDistribution
+  EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull -> 1 outlier  was  removed (5.66 ms)
+
+Control B run 2: load before 11.12 12.79 15.19 10/3039 639479; after 13.29 13.13 15.14 13/2974 804872
+// EF setup: effective journal_mode=wal, synchronous=2
+// EF tally (wal): writes 2,448, receipts other than COMMITTED/Retained 0
+// EF setup: effective journal_mode=delete, synchronous=2
+// EF tally (delete): writes 2,448, receipts other than COMMITTED/Retained 0
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | 1-wal    | 4.169 ms | 0.3778 ms | 0.3154 ms |  67.84 KB |
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | 2-delete | 9.577 ms | 0.7013 ms | 0.6217 ms |  67.88 KB |
+  EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull -> 2 outliers were removed (5.04 ms, 5.07 ms)
+  EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull -> 1 outlier  was  removed (13.68 ms)
+
+Control B run 3: load before 13.29 13.13 15.14 14/2984 805032; after 13.29 13.22 15.03 10/2990 954367
+// EF setup: effective journal_mode=wal, synchronous=2
+// EF tally (wal): writes 2,448, receipts other than COMMITTED/Retained 0
+// EF setup: effective journal_mode=delete, synchronous=2
+// EF tally (delete): writes 2,448, receipts other than COMMITTED/Retained 0
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | 1-wal    | 3.379 ms | 0.7169 ms | 0.6706 ms |  67.88 KB |
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | 2-delete | 8.109 ms | 1.4766 ms | 1.3812 ms |  67.88 KB |
+MultimodalDistribution
+

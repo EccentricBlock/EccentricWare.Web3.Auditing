@@ -1,0 +1,30 @@
+Native AOT and trimming check: scenario (b), the same consumer, trimmed self-contained publish, warnings as errors
+Date: 24 December 2026, about 14:49 to 14:55 UTC, by hand, run once. Evidence for docs/compatibility-and-versioning.md ("Trimming and Native AOT"). Not an automated test.
+Machine and tools: Ubuntu 26.04.1 LTS, Linux 7.0.0-56-generic x64; Intel Core Ultra 9 185H as a VMware guest, 16 virtual CPUs; .NET SDK 10.0.116; runtime 10.0.16; ILCompiler (Microsoft.DotNet.ILCompiler) 10.0.16, `-r linux-x64`. The machine was shared and busy (see writers-rerun-environment.txt for the load); that does not affect what a publish reports.
+Project: a scratch copy of the shipping project (the working tree with the uncommitted writer fixes, not a packed package) referenced by ProjectReference from a scratch consumer, under the repository's Directory.Build.props (warnings as errors, analysis level latest-recommended) and central package pins (EF Core 10.0.15, Sqlite provider 10.0.15 for the EF consumer only). Restore used a NuGet.config with ONE source, the local package cache, so nothing came from the network and nothing outside the approved pins and their transitive packages was needed (restore succeeded).
+<scratch> stands for the scratch directory and <package cache> for the local NuGet package cache; local paths and user names are otherwise removed. Warning and error text is copied unchanged apart from that.
+Limits: one platform (linux-x64), one SDK, one run of each scenario, one consumer program per scenario. What the consumer calls is listed below; other call shapes were not tried.
+
+Consumer: the one in aot-lite-native.txt (same project file and program).
+
+Command:
+dotnet publish lite/lite.csproj -c Release -r linux-x64 --self-contained -p:PublishAot=false -p:PublishTrimmed=true -o out/lite-trim
+
+Result:
+- Exit code 0. Lines containing "warning" in the publish output: 0.
+- Publish output folder: 35 files, 24,111,896 bytes in total (it carries the trimmed runtime). Files whose names contain EntityFramework or Microsoft.Extensions: 0.
+- The consumer's lite.deps.json mentions EntityFramework 0 times.
+- Run of the published program (exit code 0):
+memory: Accepted / Retained
+jsonl: Accepted / Retained
+files: 1, lines: 1
+
+Publish output:
+  Determining projects to restore...
+  Restored <scratch>/lite/lite.csproj (in 429 ms).
+  Restored <scratch>/src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj (in 429 ms).
+  EccentricWare.Web3.Auditing -> <scratch>/src/EccentricWare.Web3.Auditing/bin/Release/net10.0/EccentricWare.Web3.Auditing.dll
+  lite -> <scratch>/lite/bin/Release/net10.0/linux-x64/lite.dll
+  Optimizing assemblies for size. This process might take a while.
+  lite -> <scratch>/out/lite-trim/
+exit code: 0

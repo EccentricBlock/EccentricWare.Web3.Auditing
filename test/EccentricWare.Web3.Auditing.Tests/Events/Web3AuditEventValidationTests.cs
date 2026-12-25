@@ -143,6 +143,8 @@ public sealed class Web3AuditEventValidationTests
     [DataRow("privateKey")]
     [DataRow("seed_phrase")]
     [DataRow("seedphrase")]
+    [DataRow("seed-phrase")]
+    [DataRow("private_key")]
     public void CredentialMarkers_AreRejectedInIdentifiersAndReferences_ButNotInCodes(string value)
     {
         foreach (string field in EventSpec.AllIdentifierFields)

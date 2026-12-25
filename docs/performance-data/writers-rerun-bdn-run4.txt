@@ -1,0 +1,146 @@
+BenchmarkDotNet output for the JSONL and EF Core writer benchmarks, re-measurement 4 of 5 (24 December 2026, after the writer fixes and the corrected EF benchmark). This supersedes writers-bdn-run1.txt to writers-bdn-run4.txt.
+Summary blocks are BenchmarkDotNet's own (the "// * Summary *" section of its console log, with its warnings and outlier hints). Below them, the benchmark, setup, iteration and tally lines are copied unchanged from the log; its build command lines are left out because they carry local paths.
+The "// EF setup" lines show the journal_mode and synchronous values read back on a connection from the measured factory before each EF parameter ran: the benchmark fails if they are not what the parameter names (journal mode delete or wal, synchronous 2 = FULL).
+WorkloadActual lists every measured iteration. WorkloadResult lists the iterations BenchmarkDotNet kept: by default it removes upper outliers before it computes the mean, so a table mean can be lower than the mean of the WorkloadActual lines.
+Load average at the start and end of this run (1, 5, 15 minutes; running/total tasks; last pid): before 14.49 12.97 18.44 10/2714 2859412; after 11.62 12.48 17.79 6/2754 2992782. Started 2026-12-24T14:29:27Z, ended 2026-12-24T14:30:50Z, exit code 0.
+The machine is shared with other users and was NOT quiet: see writers-rerun-environment.txt.
+
+```
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]       : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  EfSqliteFull : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=EfSqliteFull  InvocationCount=128  IterationCount=15  
+LaunchCount=1  RunStrategy=Throughput  WarmupCount=3  
+
+| Method                                                          | JournalMode | Mean     | Error     | StdDev    | Allocated |
+|---------------------------------------------------------------- |------------ |---------:|----------:|----------:|----------:|
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | delete      | 6.933 ms | 1.0574 ms | 0.8830 ms |  67.88 KB |
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | wal         | 2.698 ms | 0.7471 ms | 0.6988 ms |  67.87 KB |
+
+// * Hints *
+Outliers
+  EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull -> 2 outliers were removed (10.52 ms, 10.89 ms)
+
+```
+
+```
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Gen0   | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|-------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 3.204 us | 0.3008 us | 0.2666 us | 0.0114 |     153 B |
+
+// * Hints *
+Outliers
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 1 outlier  was  removed (3.92 us)
+
+```
+
+Benchmark, setup, iteration and tally lines from the log:
+// Benchmark: EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull(InvocationCount=128, IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=3) [JournalMode=delete]
+// EF setup: effective journal_mode=delete, synchronous=2
+WorkloadActual   1: 128 op, 1054692652.00 ns, 8.2398 ms/op
+WorkloadActual   2: 128 op, 1147553961.00 ns, 8.9653 ms/op
+WorkloadActual   3: 128 op, 924442823.00 ns, 7.2222 ms/op
+WorkloadActual   4: 128 op, 814834492.00 ns, 6.3659 ms/op
+WorkloadActual   5: 128 op, 914104273.00 ns, 7.1414 ms/op
+WorkloadActual   6: 128 op, 885833431.00 ns, 6.9206 ms/op
+WorkloadActual   7: 128 op, 902067812.00 ns, 7.0474 ms/op
+WorkloadActual   8: 128 op, 883868539.00 ns, 6.9052 ms/op
+WorkloadActual   9: 128 op, 748246007.00 ns, 5.8457 ms/op
+WorkloadActual  10: 128 op, 803616195.00 ns, 6.2783 ms/op
+WorkloadActual  11: 128 op, 887820480.00 ns, 6.9361 ms/op
+WorkloadActual  12: 128 op, 1347034657.00 ns, 10.5237 ms/op
+WorkloadActual  13: 128 op, 819318626.00 ns, 6.4009 ms/op
+WorkloadActual  14: 128 op, 749446794.00 ns, 5.8551 ms/op
+WorkloadActual  15: 128 op, 1393825866.00 ns, 10.8893 ms/op
+WorkloadResult   1: 128 op, 1054688563.50 ns, 8.2398 ms/op
+WorkloadResult   2: 128 op, 1147549872.50 ns, 8.9652 ms/op
+WorkloadResult   3: 128 op, 924438734.50 ns, 7.2222 ms/op
+WorkloadResult   4: 128 op, 814830403.50 ns, 6.3659 ms/op
+WorkloadResult   5: 128 op, 914100184.50 ns, 7.1414 ms/op
+WorkloadResult   6: 128 op, 885829342.50 ns, 6.9205 ms/op
+WorkloadResult   7: 128 op, 902063723.50 ns, 7.0474 ms/op
+WorkloadResult   8: 128 op, 883864450.50 ns, 6.9052 ms/op
+WorkloadResult   9: 128 op, 748241918.50 ns, 5.8456 ms/op
+WorkloadResult  10: 128 op, 803612106.50 ns, 6.2782 ms/op
+WorkloadResult  11: 128 op, 887816391.50 ns, 6.9361 ms/op
+WorkloadResult  12: 128 op, 819314537.50 ns, 6.4009 ms/op
+WorkloadResult  13: 128 op, 749442705.50 ns, 5.8550 ms/op
+// EF tally (delete): writes 2,448, receipts other than COMMITTED/Retained 0
+// Benchmark: EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull(InvocationCount=128, IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=3) [JournalMode=wal]
+// EF setup: effective journal_mode=wal, synchronous=2
+WorkloadActual   1: 128 op, 529751487.00 ns, 4.1387 ms/op
+WorkloadActual   2: 128 op, 495484532.00 ns, 3.8710 ms/op
+WorkloadActual   3: 128 op, 389534134.00 ns, 3.0432 ms/op
+WorkloadActual   4: 128 op, 413763812.00 ns, 3.2325 ms/op
+WorkloadActual   5: 128 op, 329286376.00 ns, 2.5725 ms/op
+WorkloadActual   6: 128 op, 434742538.00 ns, 3.3964 ms/op
+WorkloadActual   7: 128 op, 326440982.00 ns, 2.5503 ms/op
+WorkloadActual   8: 128 op, 337316013.00 ns, 2.6353 ms/op
+WorkloadActual   9: 128 op, 287654807.00 ns, 2.2473 ms/op
+WorkloadActual  10: 128 op, 271340828.00 ns, 2.1199 ms/op
+WorkloadActual  11: 128 op, 305066092.00 ns, 2.3833 ms/op
+WorkloadActual  12: 128 op, 227629437.00 ns, 1.7784 ms/op
+WorkloadActual  13: 128 op, 265312765.00 ns, 2.0728 ms/op
+WorkloadActual  14: 128 op, 253422925.00 ns, 1.9799 ms/op
+WorkloadActual  15: 128 op, 313317045.00 ns, 2.4478 ms/op
+WorkloadResult   1: 128 op, 529748950.50 ns, 4.1387 ms/op
+WorkloadResult   2: 128 op, 495481995.50 ns, 3.8710 ms/op
+WorkloadResult   3: 128 op, 389531597.50 ns, 3.0432 ms/op
+WorkloadResult   4: 128 op, 413761275.50 ns, 3.2325 ms/op
+WorkloadResult   5: 128 op, 329283839.50 ns, 2.5725 ms/op
+WorkloadResult   6: 128 op, 434740001.50 ns, 3.3964 ms/op
+WorkloadResult   7: 128 op, 326438445.50 ns, 2.5503 ms/op
+WorkloadResult   8: 128 op, 337313476.50 ns, 2.6353 ms/op
+WorkloadResult   9: 128 op, 287652270.50 ns, 2.2473 ms/op
+WorkloadResult  10: 128 op, 271338291.50 ns, 2.1198 ms/op
+WorkloadResult  11: 128 op, 305063555.50 ns, 2.3833 ms/op
+WorkloadResult  12: 128 op, 227626900.50 ns, 1.7783 ms/op
+WorkloadResult  13: 128 op, 265310228.50 ns, 2.0727 ms/op
+WorkloadResult  14: 128 op, 253420388.50 ns, 1.9798 ms/op
+WorkloadResult  15: 128 op, 313314508.50 ns, 2.4478 ms/op
+// EF tally (wal): writes 2,448, receipts other than COMMITTED/Retained 0
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 262144 op, 867010823.00 ns, 3.3074 us/op
+WorkloadActual   2: 262144 op, 877217656.00 ns, 3.3463 us/op
+WorkloadActual   3: 262144 op, 899917375.00 ns, 3.4329 us/op
+WorkloadActual   4: 262144 op, 1005822519.00 ns, 3.8369 us/op
+WorkloadActual   5: 262144 op, 839325468.00 ns, 3.2018 us/op
+WorkloadActual   6: 262144 op, 866240817.00 ns, 3.3044 us/op
+WorkloadActual   7: 262144 op, 816560696.00 ns, 3.1149 us/op
+WorkloadActual   8: 262144 op, 785093476.00 ns, 2.9949 us/op
+WorkloadActual   9: 262144 op, 1027754855.00 ns, 3.9206 us/op
+WorkloadActual  10: 262144 op, 746439003.00 ns, 2.8474 us/op
+WorkloadActual  11: 262144 op, 756678614.00 ns, 2.8865 us/op
+WorkloadActual  12: 262144 op, 775124084.00 ns, 2.9569 us/op
+WorkloadActual  13: 262144 op, 909212521.00 ns, 3.4684 us/op
+WorkloadActual  14: 262144 op, 808421000.00 ns, 3.0839 us/op
+WorkloadActual  15: 262144 op, 820603307.00 ns, 3.1304 us/op
+WorkloadResult   1: 262144 op, 865889154.50 ns, 3.3031 us/op
+WorkloadResult   2: 262144 op, 876095987.50 ns, 3.3420 us/op
+WorkloadResult   3: 262144 op, 898795706.50 ns, 3.4286 us/op
+WorkloadResult   4: 262144 op, 1004700850.50 ns, 3.8326 us/op
+WorkloadResult   5: 262144 op, 838203799.50 ns, 3.1975 us/op
+WorkloadResult   6: 262144 op, 865119148.50 ns, 3.3002 us/op
+WorkloadResult   7: 262144 op, 815439027.50 ns, 3.1107 us/op
+WorkloadResult   8: 262144 op, 783971807.50 ns, 2.9906 us/op
+WorkloadResult   9: 262144 op, 745317334.50 ns, 2.8432 us/op
+WorkloadResult  10: 262144 op, 755556945.50 ns, 2.8822 us/op
+WorkloadResult  11: 262144 op, 774002415.50 ns, 2.9526 us/op
+WorkloadResult  12: 262144 op, 908090852.50 ns, 3.4641 us/op
+WorkloadResult  13: 262144 op, 807299331.50 ns, 3.0796 us/op
+WorkloadResult  14: 262144 op, 819481638.50 ns, 3.1261 us/op
+// JSONL tally: appended 6,029,314, duplicate retries 0, files created 203, quota-deleted files 187, degraded False, receipts other than ACCEPTED/Retained 0

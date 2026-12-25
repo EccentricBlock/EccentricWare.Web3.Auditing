@@ -4,18 +4,25 @@
 
 - `Web3AuditEvent`: an immutable, validated record for verification, decision and linked outcome events.
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
-- `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`.
+- `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
+- `JsonlAuditWriter`, its options and its statistics: the default writer, a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
+- `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. Only SQLite is tested.
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - The canonical encoded-size model and the content fingerprint.
 
 ## Deferred
 
-These are deliberately not in this package. They are later work in the verification design.
+These are deliberately not in this package. Each row says whether it is planned later work (the notes link the roadmap item), out of scope for this package, or not planned.
 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
-| JSONL file writer | A later destination in this package. | One bounded UTF-8 record per line using the [canonical record](encoded-size-model.md), one serialising owner per file, rotation under a storage quota, detection of an incomplete tail. A file write alone does not meet mandatory durability. |
-| EF Core integration (`EccentricWare.Web3.Auditing.EntityFrameworkCore`) | A separate companion package, so this package never depends on EF. | Initially the only writer that can qualify for required pre-action evidence, because it can return COMMITTED. |
+| EF Core writer statistics | The writer counts nothing for a host yet. | [Roadmap R-18](agents/roadmap.md#other-items). |
+| PostgreSQL (and any provider other than SQLite) | Not tested: no support is claimed. A provider other than SQLite returns ACCEPTED unless the host asserts durable commit. | [Roadmap R-15](agents/roadmap.md#other-items), including sustained concurrency. |
+| A scoped time index, browsing or purging by time | The table has the key and one reconstruction index only. | [Roadmap R-17](agents/roadmap.md#other-items). |
+| A read or query API over the table | The host reads its own table and scopes every read. | Not planned. |
+| A read, tail or archive API over the JSONL files | The host reads its own files; the data file is opened so that readers may read it on Unix. | [Roadmap R-24](agents/roadmap.md#other-items). |
+| Migrations and a `DbContext` | The host owns its schema. The package never calls `EnsureCreated` or `Migrate`. | The schema is documented for hosts to write provider migrations ([the schema](ef-writer.md#the-schema)). |
+| The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |
 | `ILogger` adapter | Diagnostics stay separate from the audit trail. | Logging filters and rate limits cannot account for every decision. |
 | Integrity checkpoints and signing | Need independent retention and gap verification. | The base design gives no tamper-evidence guarantee. |
 | The Security engine and its projection | A separate package, `EccentricWare.Web3.Security`. | It will call this package through an explicit, optional projection. |

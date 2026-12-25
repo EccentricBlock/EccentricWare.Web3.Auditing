@@ -9,7 +9,10 @@ namespace EccentricWare.Web3.Auditing;
 /// <para>
 /// It returns <see cref="AuditReceiptStatus.Accepted"/> when it retains an event (or recognises an identical retry) and
 /// <see cref="AuditReceiptStatus.Failed"/> when this append stored nothing. It never returns <see cref="AuditReceiptStatus.Committed"/>
-/// or <see cref="AuditReceiptStatus.Unknown"/>: memory is volatile, so it can never be durable evidence.
+/// or <see cref="AuditReceiptStatus.Unknown"/>: memory is volatile, so it can never be durable evidence. It reports
+/// <see cref="AuditWriterDurability.Volatile"/>. Its failures are only <see cref="AuditReceiptReason.Cancelled"/>,
+/// <see cref="AuditReceiptReason.Conflict"/> and <see cref="AuditReceiptReason.EventTooLarge"/>: it has no admission limit and no
+/// storage to lose, so it never returns <see cref="AuditReceiptReason.Saturated"/> or <see cref="AuditReceiptReason.StorageUnavailable"/>.
 /// </para>
 /// <para>
 /// Retention is an event count limit and a canonical encoded byte limit, both enforced under one lock. When a new
@@ -27,7 +30,7 @@ public sealed class MemoryAuditWriter : IAuditWriter
 {
     private readonly Lock _gate = new();
     private readonly Queue<RetainedEntry> _order;
-    private readonly HashSet<Web3AuditEvent> _index = new(KeyComparer.Instance);
+    private readonly HashSet<Web3AuditEvent> _index = new(AuditEventKeyComparer.Instance);
     private readonly int _maxEventBytes;
     private readonly int _maxEvents;
     private readonly long _maxTotalBytes;
@@ -81,8 +84,17 @@ public sealed class MemoryAuditWriter : IAuditWriter
         _order = new Queue<RetainedEntry>(Math.Min(_maxEvents, 256));
     }
 
-    /// <summary>The identity stamped on every receipt this writer issues.</summary>
+    /// <summary>
+    /// The identity stamped on every receipt this writer issues. It also implements <see cref="IAuditWriter.WriterId"/>, so a
+    /// host that holds the writer as an <see cref="IAuditWriter"/> reads the same value.
+    /// </summary>
     public string WriterId { get; }
+
+    /// <summary>
+    /// Always <see cref="AuditWriterDurability.Volatile"/>: the events live in process memory only. This implements
+    /// <see cref="IAuditWriter.Durability"/>. A volatile writer never returns <see cref="AuditReceiptStatus.Committed"/>.
+    /// </summary>
+    public AuditWriterDurability Durability => AuditWriterDurability.Volatile;
 
     /// <inheritdoc />
     public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
@@ -191,25 +203,4 @@ public sealed class MemoryAuditWriter : IAuditWriter
     }
 
     private readonly record struct RetainedEntry(Web3AuditEvent Event, int EncodedSize);
-
-    // Identity is the audit key: scope and event ID, ordinal. Content is compared separately.
-    private sealed class KeyComparer : IEqualityComparer<Web3AuditEvent>
-    {
-        internal static readonly KeyComparer Instance = new();
-
-        public bool Equals(Web3AuditEvent? x, Web3AuditEvent? y)
-        {
-            if (ReferenceEquals(x, y))
-            {
-                return true;
-            }
-
-            return x is not null
-                && y is not null
-                && string.Equals(x.EventId, y.EventId, StringComparison.Ordinal)
-                && string.Equals(x.Scope, y.Scope, StringComparison.Ordinal);
-        }
-
-        public int GetHashCode(Web3AuditEvent obj) => HashCode.Combine(obj.Scope, obj.EventId);
-    }
 }
