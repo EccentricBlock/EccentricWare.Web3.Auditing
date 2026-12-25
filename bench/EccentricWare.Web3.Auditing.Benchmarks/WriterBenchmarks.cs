@@ -38,7 +38,7 @@ public class JsonlWriterBenchmarks : IDisposable
         }
 
         // A probe that is not in the pool, so the first measured write is not a duplicate retry of it.
-        AuditReceipt probe = _writer.WriteAsync(BenchEvents.Create(PoolSize + 1), CancellationToken.None).GetAwaiter().GetResult();
+        AuditReceipt probe = _writer.WriteAsync(BenchEvents.Create(PoolSize + 1), CancellationToken.None).ResultBlocking();
         if (probe.Status != AuditReceiptStatus.Accepted || probe.Reason != AuditReceiptReason.Retained)
         {
             throw new InvalidOperationException($"The setup write was {probe.Status}/{probe.Reason}, not ACCEPTED/Retained.");
@@ -48,7 +48,7 @@ public class JsonlWriterBenchmarks : IDisposable
     [Benchmark(Description = "JSONL append, warmed, default options (ACCEPTED, Retained)")]
     public AuditReceipt Append()
     {
-        AuditReceipt receipt = _writer.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).GetAwaiter().GetResult();
+        AuditReceipt receipt = _writer.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).ResultBlocking();
         if (receipt.Status != AuditReceiptStatus.Accepted || receipt.Reason != AuditReceiptReason.Retained)
         {
             _notAccepted++;
@@ -173,7 +173,7 @@ public class EfWriterBenchmarks : IDisposable
 
         _writer = new EfAuditWriter<BenchContext>(factory, new EfAuditWriterOptions());
         Web3AuditEvent probe = BenchEvents.Create(_nextEvent++);
-        AuditReceipt receipt = _writer.WriteAsync(probe, CancellationToken.None).GetAwaiter().GetResult();
+        AuditReceipt receipt = _writer.WriteAsync(probe, CancellationToken.None).ResultBlocking();
         if (!receipt.IsCommittedFor(_writer.WriterId, probe) || receipt.Reason != AuditReceiptReason.Retained)
         {
             throw new InvalidOperationException($"The setup write was {receipt.Status}/{receipt.Reason}, not COMMITTED/Retained: durability was not verified.");
@@ -204,7 +204,7 @@ public class EfWriterBenchmarks : IDisposable
     public AuditReceipt Write()
     {
         Web3AuditEvent entry = _events[_index++];
-        AuditReceipt receipt = _writer.WriteAsync(entry, CancellationToken.None).GetAwaiter().GetResult();
+        AuditReceipt receipt = _writer.WriteAsync(entry, CancellationToken.None).ResultBlocking();
         _measured++;
         if (!receipt.IsCommittedFor(_writer.WriterId, entry) || receipt.Reason != AuditReceiptReason.Retained)
         {

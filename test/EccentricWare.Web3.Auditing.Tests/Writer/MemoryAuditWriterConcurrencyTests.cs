@@ -59,7 +59,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
                         {
                             // Unique IDs per producer, so every write is a new key.
                             Web3AuditEvent e = TestEvents.Numbered(p * WritesPerProducer + i);
-                            AuditReceipt receipt = writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+                            AuditReceipt receipt = writer.WriteAsync(e, CancellationToken.None).ResultBlocking();
                             if (receipt.Status != AuditReceiptStatus.Accepted || receipt.Reason != AuditReceiptReason.Retained || !receipt.IsBoundTo(writer.WriterId, e))
                             {
                                 Interlocked.Increment(ref violations);
@@ -100,7 +100,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
             {
                 Web3AuditEvent e = TestEvents.Decision("evt-same");
                 Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
-                return writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+                return writer.WriteAsync(e, CancellationToken.None).ResultBlocking();
             },
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
@@ -128,7 +128,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
                 // Same scoped event ID, a different finding code per caller.
                 Web3AuditEvent e = (EventSpec.Decision() with { EventId = "evt-race", FindingCodes = [$"CODE{i}"] }).Build();
                 Assert.IsTrue(barrier.SignalAndWait(BarrierTimeout), "a thread did not reach the barrier");
-                return writer.WriteAsync(e, CancellationToken.None).GetAwaiter().GetResult();
+                return writer.WriteAsync(e, CancellationToken.None).ResultBlocking();
             },
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
@@ -163,7 +163,7 @@ public sealed class MemoryAuditWriterConcurrencyTests
                         ? (EventSpec.Decision() with { EventId = $"evt-{key:D8}", Disposition = AuditDisposition.Deny }).Build() // may conflict
                         : TestEvents.Numbered(key);
                     CancellationToken token = random.Next(10) == 0 ? new CancellationToken(true) : CancellationToken.None;
-                    AuditReceipt r = writer.WriteAsync(e, token).GetAwaiter().GetResult();
+                    AuditReceipt r = writer.WriteAsync(e, token).ResultBlocking();
                     Assert.AreNotEqual(AuditReceiptStatus.Committed, r.Status);
                 }
             },

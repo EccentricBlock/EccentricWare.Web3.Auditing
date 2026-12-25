@@ -78,7 +78,7 @@ public sealed class WriterThreadingBoundaryTests
         {
             MemberInfo[] used = [.. ReferenceScanner.UsedMembers(writer)];
 
-            Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(Task) && m.Name == nameof(Task.FromResult)), $"{writer.Name}: the scan must see the Task.FromResult every write returns");
+            Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(ValueTask) && m.Name == nameof(ValueTask.FromResult)), $"{writer.Name}: the scan must see the ValueTask.FromResult every write returns");
             Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(Lock)), $"{writer.Name}: and its lock");
         }
     }

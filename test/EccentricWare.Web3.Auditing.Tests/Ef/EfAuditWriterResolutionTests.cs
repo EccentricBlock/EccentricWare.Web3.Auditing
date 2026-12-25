@@ -391,7 +391,7 @@ public sealed class EfAuditWriterResolutionTests
             begin.ExecuteNonQuery();
             // Microsoft.Data.Sqlite runs async calls synchronously, so a write that waits for a lock blocks its calling thread: run it on
             // another thread, or the lock holder (this one) could never release.
-            Task<AuditReceipt> write = Task.Run(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+            Task<AuditReceipt> write = Task.Run(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
             try
             {
                 await Task.Delay(300);

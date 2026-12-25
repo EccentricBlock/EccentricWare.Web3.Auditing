@@ -142,7 +142,7 @@ public sealed class PublicSurfaceTests
         MethodInfo[] abstractMethods = [.. writer.GetMethods().Where(m => m.IsAbstract)];
         Assert.HasCount(1, abstractMethods);
         Assert.AreEqual(nameof(IAuditWriter.WriteAsync), abstractMethods[0].Name);
-        Assert.AreEqual(typeof(Task<AuditReceipt>), abstractMethods[0].ReturnType);
+        Assert.AreEqual(typeof(ValueTask<AuditReceipt>), abstractMethods[0].ReturnType);
 
         PropertyInfo id = writer.GetProperty(nameof(IAuditWriter.WriterId))!;
         PropertyInfo durability = writer.GetProperty(nameof(IAuditWriter.Durability))!;
@@ -153,6 +153,19 @@ public sealed class PublicSurfaceTests
         Assert.IsNull(id.SetMethod);
         Assert.IsNull(durability.SetMethod);
         Assert.AreEqual(NullabilityState.Nullable, new NullabilityInfoContext().Create(id).ReadState, "WriterId is string?");
+    }
+
+    [TestMethod]
+    public void EveryWritersWriteAsync_ReturnsAValueTaskOfTheReceipt()
+    {
+        Type[] writers = [.. typeof(IAuditWriter).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IAuditWriter).IsAssignableFrom(t))];
+
+        Assert.IsNotEmpty(writers);
+        foreach (Type writer in writers)
+        {
+            MethodInfo write = writer.GetMethod(nameof(IAuditWriter.WriteAsync))!;
+            Assert.AreEqual(typeof(ValueTask<AuditReceipt>), write.ReturnType, writer.Name);
+        }
     }
 
     [TestMethod]

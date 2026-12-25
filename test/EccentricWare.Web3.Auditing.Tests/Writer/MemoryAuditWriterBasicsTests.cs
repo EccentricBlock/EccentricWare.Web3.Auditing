@@ -20,7 +20,7 @@ public sealed class MemoryAuditWriterBasicsTests
         MemoryAuditWriter writer = new();
         Web3AuditEvent e = TestEvents.Decision("evt-1");
 
-        Task<AuditReceipt> task = writer.WriteAsync(e, CancellationToken.None);
+        Task<AuditReceipt> task = writer.WriteAsync(e, CancellationToken.None).AsTask();
         AuditReceipt receipt = await task;
 
         Assert.IsTrue(task.IsCompletedSuccessfully);
@@ -50,7 +50,7 @@ public sealed class MemoryAuditWriterBasicsTests
     {
         MemoryAuditWriter writer = new();
 
-        Assert.ThrowsExactly<ArgumentNullException>(() => writer.WriteAsync(null!, CancellationToken.None));
+        Assert.ThrowsExactly<ArgumentNullException>(() => writer.WriteAsync(null!, CancellationToken.None).AsTask());
         Assert.AreEqual(0, writer.GetStatistics().RetainedEvents);
     }
 
@@ -253,5 +253,27 @@ public sealed class MemoryAuditWriterBasicsTests
         ArgumentOutOfRangeException ex = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TestEvents.Writer(maxEventBytes: 127, maxTotalBytes: 4096));
         Assert.AreEqual("MaxEventBytes", ex.ParamName);
         Assert.IsNotNull(TestEvents.Writer(maxEventBytes: 128, maxTotalBytes: 4096));
+    }
+
+    [TestMethod]
+    public void AnAppend_AllocatesItsReceiptAndNothingElse_AtASteadyState()
+    {
+        // 64 events through a writer that holds 16: every append is new and evicts one, so the queue and the set stop growing.
+        const int Pool = 64;
+        MemoryAuditWriter writer = new(new MemoryAuditWriterOptions { MaxEvents = 16, WriterId = "memory:allocation" });
+        Web3AuditEvent[] events = [.. Enumerable.Range(0, Pool).Select(n => TestEvents.Numbered(n))];
+        Action<int> append = i => GC.KeepAlive(writer.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).ResultBlocking());
+        Action<int> receipt = i => GC.KeepAlive(AuditReceipt.ForValidated(AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, writer.WriterId, events[i & (Pool - 1)]));
+        for (int i = 0; i < 4 * Pool; i++)
+        {
+            append(i);
+            receipt(i);
+        }
+
+        long receiptBytes = Allocations.SmallestBatch(receipt);
+        long appendBytes = Allocations.SmallestBatch(append);
+
+        Assert.AreNotEqual(0L, receiptBytes, "the receipt is an object, so the measurement sees allocations");
+        Assert.AreEqual(receiptBytes, appendBytes, "an append allocates one receipt per call: no task and nothing else");
     }
 }

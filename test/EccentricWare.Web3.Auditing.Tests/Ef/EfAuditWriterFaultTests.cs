@@ -125,7 +125,7 @@ public sealed class EfAuditWriterFaultTests
         NoProviderFactory factory = new();
         EfAuditWriter<UnmappedContext> writer = new(factory, new EfAuditWriterOptions());
 
-        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None); // returns a task: nothing thrown yet
+        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask(); // nothing is thrown by the call: the exception arrives through the result
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => task);
 
         Assert.AreEqual(1, factory.Creates, "no resolution read follows a misconfiguration");

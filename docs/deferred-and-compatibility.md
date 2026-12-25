@@ -4,7 +4,7 @@
 
 - `Web3AuditEvent`: an immutable, validated record for verification, decision and linked outcome events.
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
-- `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
+- `IAuditWriter`: `ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
 - `JsonlAuditWriter`, its options and its statistics: the default writer, a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
 - `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. Only SQLite is tested.
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
@@ -28,7 +28,6 @@ These are deliberately not in this package. Each row says whether it is planned 
 | The Security engine and its projection | A separate package, `EccentricWare.Web3.Security`. | It will call this package through an explicit, optional projection. |
 | An adapter for the RPC event sink | Lives in the host. | Keeps the RPC package unchanged. |
 | Host integration and live traffic | The first runs use synthetic, no-key fixtures. | Nothing here dispatches a transaction. |
-| `ValueTask` receipts | The baseline is `Task`. | Revisit before the API is frozen, only if profiling shows a significant allocation saving. |
 | An omission flag for oversized optional detail | The event rejects instead of omitting. | An additive schema change, if wanted. See [Event reference](event-reference.md#the-event-never-omits-it-rejects). |
 
 If you need one of these, build it outside the package against the public contract ([Implementing a writer](implementing-a-writer.md)) and do not widen the event with arbitrary data. For versions, dependencies and compatibility see [Compatibility and versioning](compatibility-and-versioning.md).

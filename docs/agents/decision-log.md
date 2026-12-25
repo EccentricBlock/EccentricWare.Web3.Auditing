@@ -295,7 +295,7 @@ The maintainer asked for a GitHub workflow for NuGet Trusted Publishing like the
 
 ## Reads, migrations, PostgreSQL verification and logging (third increment): proposal
 
-Nothing under `src/` has changed. This section records what the maintainer has decided, what was measured before any library change, and what is proposed. Every proposal row is **awaiting confirmation**. The hot path of the reads is not built until the budgets are approved, and the items in [Questions for the maintainer](#questions-for-the-maintainer) marked as blocking wait for an answer.
+Nothing under `src/` had changed when this proposal was written. This section records what the maintainer has decided, what was measured before any library change, and what is proposed. Every proposal row is **awaiting confirmation**. The hot path of the reads is not built until the budgets are approved, and the items in [Questions for the maintainer](#questions-for-the-maintainer) marked as blocking wait for an answer.
 
 ### Decided by the maintainer (third increment)
 
@@ -499,6 +499,16 @@ This revisits the second increment's row "no read API, no migrations" and open d
 9. **The mirror writer reports `Volatile`?** Recommended: yes. Trade-off: it stretches the documented meaning of `Volatile`; `Unspecified` is truer but needs an exception in the writer capability test, and a new enum value changes the public contract. Blocking.
 10. **Keep `Task<AuditReceipt>` and the class receipt on `IAuditWriter`?** Recommended: yes. Trade-off: `ValueTask` would save 72 B of about 152 B on each memory or JSONL append and can only be changed freely now; it must be awaited exactly once, every implementer changes, and with the event counted the saving is about 16 per cent of a memory append when its strings are already held and under 6 when they are new. Blocking for that change.
 11. **Accept the remaining proposals** (queries, caps, indexes, collation, log tiers, test tiers) as written, or say which to change? Recommended: yes. Trade-off: the caps on rows and range are choices, not measurements, and changing a public limit is harder after release.
+
+### Decided by the maintainer: `ValueTask` on `IAuditWriter`
+
+Provenance: the maintainer's reply on 25 December 2026 to question 10 above. This supersedes the proposal row "No change to `IAuditWriter` or `AuditReceipt`".
+
+| Decision | Effect |
+| --- | --- |
+| "perfer ValueTask where possible" | `IAuditWriter.WriteAsync` returns `ValueTask<AuditReceipt>`, and every writer in the package follows. A breaking change for implementers and callers, taken before any release. |
+
+The implementing agent's choices within it, **awaiting confirmation**: `AuditReceipt` stays a sealed class (the reply did not ask for a struct); the EF Core writer's internal async methods return `ValueTask` too, with the default builder and no pooling; callers are told to await once and to use `AsTask()` to keep or combine the value.
 
 ## Open decisions for the human
 

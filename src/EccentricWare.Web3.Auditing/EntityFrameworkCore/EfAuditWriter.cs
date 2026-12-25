@@ -45,9 +45,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// </para>
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
-/// synchronously from <see cref="WriteAsync"/>, before a task exists. A context from the factory that already has a transaction, a
+/// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
 /// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
-/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned task. In every case
+/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. In every case
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
 /// </para>
 /// <para>
@@ -147,11 +147,11 @@ public sealed class EfAuditWriter<
     /// <returns>A receipt bound to this writer and the exact event.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before a task is returned. Also, through the returned
+    /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
     /// task: the factory returned a context that already has a transaction, the context's model lacks <see cref="Web3AuditRecord"/>,
     /// the context has no provider configured, or the provider does not support transactions. Nothing was stored.
     /// </exception>
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -165,7 +165,7 @@ public sealed class EfAuditWriter<
         return WriteCoreAsync(entry, cancellationToken);
     }
 
-    private async Task<AuditReceipt> WriteCoreAsync(Web3AuditEvent entry, CancellationToken ct)
+    private async ValueTask<AuditReceipt> WriteCoreAsync(Web3AuditEvent entry, CancellationToken ct)
     {
         if (ct.IsCancellationRequested)
         {
@@ -209,7 +209,7 @@ public sealed class EfAuditWriter<
         }
     }
 
-    private async Task<AuditReceipt> WriteAdmittedAsync(Web3AuditEvent entry, CancellationToken ct)
+    private async ValueTask<AuditReceipt> WriteAdmittedAsync(Web3AuditEvent entry, CancellationToken ct)
     {
         TContext context;
         try
@@ -268,7 +268,7 @@ public sealed class EfAuditWriter<
     }
 
     // One read of the stored record for this key, on a fresh context, bounded by its own timeout and not by the caller's token.
-    private async Task<AuditReceipt> ResolveAsync(Web3AuditEvent entry, string record, bool durable)
+    private async ValueTask<AuditReceipt> ResolveAsync(Web3AuditEvent entry, string record, bool durable)
     {
         try
         {
@@ -309,7 +309,7 @@ public sealed class EfAuditWriter<
 
     // Whether a successful save is a durable commit. SQLite: verified on the connection the save will use. Another provider: only
     // when the host asserted it.
-    private async Task<bool> IsDurableAsync(TContext context, CancellationToken ct)
+    private async ValueTask<bool> IsDurableAsync(TContext context, CancellationToken ct)
     {
         if (!string.Equals(context.Database.ProviderName, SqliteProviderName, StringComparison.Ordinal))
         {
@@ -368,7 +368,7 @@ public sealed class EfAuditWriter<
         AuditReceipt.ForValidated(status, reason, WriterId, entry);
 
     // The receipt is already decided. A failure to dispose a context must not change it or escape.
-    private static async Task DisposeQuietlyAsync(TContext context)
+    private static async ValueTask DisposeQuietlyAsync(TContext context)
     {
         try
         {

@@ -61,7 +61,7 @@ public static class AuditExamples
 What happens:
 
 1. The `Web3AuditEvent` constructor validates every field. A violation throws and nothing is created ([Event reference](event-reference.md), [Errors and outcomes](errors-and-outcomes.md)). The code lists take arrays or collection expressions; for a `List<string>` use `.ToArray()`.
-2. `JsonlAuditWriter` creates the directory if it is missing and takes ownership of it. `WriteAsync` appends one line to a new file, the event's canonical record followed by a newline, and flushes it to the operating system. The returned task is already complete.
+2. `JsonlAuditWriter` creates the directory if it is missing and takes ownership of it. `WriteAsync` appends one line to a new file, the event's canonical record followed by a newline, and flushes it to the operating system. The returned `ValueTask` is already complete.
 3. The receipt says ACCEPTED with reason `Retained`: the line is in the file, handed to the operating system and not `fsync`ed. The JSONL writer never says COMMITTED ([Concepts](concepts.md), [JSONL writer](jsonl-writer.md#receipts)).
 
 ## Read it back

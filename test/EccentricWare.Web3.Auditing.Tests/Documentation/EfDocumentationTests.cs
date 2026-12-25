@@ -264,7 +264,7 @@ public sealed partial class DocumentationTests
         // and that one pins that no resolution read follows.
         EfAuditWriter<AuditTestContext> writer = new(new TestContextFactory(_ => { }), new EfAuditWriterOptions());
 
-        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask();
 
         Assert.IsFalse(task.IsCompletedSuccessfully, "no receipt was produced");
         InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => task);

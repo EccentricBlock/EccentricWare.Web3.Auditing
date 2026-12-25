@@ -49,12 +49,12 @@ public static class AuditExamples
 ## The contract
 
 ```text
-Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+ValueTask<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
 string? IAuditWriter.WriterId                       // default interface member, default null
 AuditWriterDurability IAuditWriter.Durability       // default interface member, default Unspecified
 ```
 
-One event in, one receipt out. Cancellation, conflicts, oversize, a full writer (`Saturated`) and unusable storage (`StorageUnavailable`) come back as receipts, not exceptions. `WriterId` and `Durability` say who a writer is and what it can promise, so a host can reject an unsuitable writer when it starts. The four levels and what each allows are defined once, in [Requiring durable evidence](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/durable-evidence.md#choosing-and-checking-the-authoritative-writer). They are claims, not proof: gate every action on `IsCommittedFor`.
+One event in, one receipt out. Await the returned `ValueTask` exactly once; call `AsTask()` once to keep it or to combine it with other work. Cancellation, conflicts, oversize, a full writer (`Saturated`) and unusable storage (`StorageUnavailable`) come back as receipts, not exceptions. `WriterId` and `Durability` say who a writer is and what it can promise, so a host can reject an unsuitable writer when it starts. The four levels and what each allows are defined once, in [Requiring durable evidence](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/durable-evidence.md#choosing-and-checking-the-authoritative-writer). They are claims, not proof: gate every action on `IsCommittedFor`.
 
 Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `JsonlAuditWriter`, `JsonlAuditWriterOptions`, `JsonlAuditWriterStatistics`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`, and, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`, `EfAuditWriter<TContext>`, `EfAuditWriterOptions`, `Web3AuditRecord`, `Web3AuditModelBuilderExtensions` and `Web3AuditDbContextExtensions`.
 

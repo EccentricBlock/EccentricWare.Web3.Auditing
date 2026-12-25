@@ -308,8 +308,8 @@ internal static class DocSamples
 
         public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
     }
     #endregion
 
@@ -327,13 +327,13 @@ internal static class DocSamples
 
         public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(entry);
             if (cancellationToken.IsCancellationRequested)
             {
                 // Nothing was dispatched, so this is a known failure, not UNKNOWN.
-                return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
+                return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
             }
 
             lock (_gate)
@@ -341,13 +341,13 @@ internal static class DocSamples
                 if (_stored.TryGetValue((entry.Scope, entry.EventId), out Web3AuditEvent? existing))
                 {
                     // A durable writer reads the stored content back before it claims COMMITTED for a retry.
-                    return Task.FromResult(existing.Equals(entry)
+                    return ValueTask.FromResult(existing.Equals(entry)
                         ? new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry, writerId, entry)
                         : new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Conflict, writerId, entry));
                 }
 
                 _stored.Add((entry.Scope, entry.EventId), entry);
-                return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+                return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
             }
         }
     }

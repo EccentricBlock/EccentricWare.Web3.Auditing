@@ -210,15 +210,15 @@ public sealed class DocSampleTests
 
         public AuditWriterDurability Durability => durability;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
     }
 
     // An older writer: one method, so it reports null and Unspecified through the interface.
     private sealed class OldStyleWriter : IAuditWriter
     {
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
     }
 
     [TestMethod]

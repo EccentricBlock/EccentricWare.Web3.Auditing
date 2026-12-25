@@ -60,7 +60,7 @@ EccentricWare.Web3.Auditing.AuditWriterDurability.Volatile = 1 -> EccentricWare.
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.EfAuditWriter(Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contextFactory, EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions! options) -> void
-EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.WriterId.get -> string!
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.AssertDurableCommit.get -> bool
@@ -114,14 +114,14 @@ EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord.Scope.init -> vo
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord.Web3AuditRecord() -> void
 EccentricWare.Web3.Auditing.IAuditWriter
 EccentricWare.Web3.Auditing.IAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
-EccentricWare.Web3.Auditing.IAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.IAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.IAuditWriter.WriterId.get -> string?
 EccentricWare.Web3.Auditing.JsonlAuditWriter
 EccentricWare.Web3.Auditing.JsonlAuditWriter.Dispose() -> void
 EccentricWare.Web3.Auditing.JsonlAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.JsonlAuditWriter.GetStatistics() -> EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics!
 EccentricWare.Web3.Auditing.JsonlAuditWriter.JsonlAuditWriter(EccentricWare.Web3.Auditing.JsonlAuditWriterOptions! options) -> void
-EccentricWare.Web3.Auditing.JsonlAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.JsonlAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.JsonlAuditWriter.WriterId.get -> string!
 EccentricWare.Web3.Auditing.JsonlAuditWriterOptions
 EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DirectoryPath.get -> string!
@@ -167,7 +167,7 @@ EccentricWare.Web3.Auditing.MemoryAuditWriter.GetRetainedEvents() -> System.Coll
 EccentricWare.Web3.Auditing.MemoryAuditWriter.GetStatistics() -> EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics!
 EccentricWare.Web3.Auditing.MemoryAuditWriter.MemoryAuditWriter() -> void
 EccentricWare.Web3.Auditing.MemoryAuditWriter.MemoryAuditWriter(EccentricWare.Web3.Auditing.MemoryAuditWriterOptions! options) -> void
-EccentricWare.Web3.Auditing.MemoryAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.MemoryAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.MemoryAuditWriter.WriterId.get -> string!
 EccentricWare.Web3.Auditing.MemoryAuditWriterOptions
 EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.MaxEventBytes.get -> int

@@ -104,8 +104,8 @@ public sealed class FakeDurableWriter(string writerId) : IAuditWriter
 
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
 }
 ```
 

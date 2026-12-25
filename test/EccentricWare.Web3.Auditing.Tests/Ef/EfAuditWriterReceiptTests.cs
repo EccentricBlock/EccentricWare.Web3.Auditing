@@ -385,7 +385,7 @@ public sealed class EfAuditWriterReceiptTests
         using SqliteFile file = new SqliteFile().CreateSchema();
         EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory());
 
-        Assert.ThrowsExactly<ArgumentNullException>(() => writer.WriteAsync(null!, CancellationToken.None));
+        Assert.ThrowsExactly<ArgumentNullException>(() => writer.WriteAsync(null!, CancellationToken.None).AsTask());
     }
 
     [TestMethod]
@@ -451,11 +451,11 @@ public sealed class EfAuditWriterReceiptTests
 
         using (TransactionScope scope = new(TransactionScopeAsyncFlowOption.Enabled))
         {
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), new CancellationToken(true)));
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(OutcomeBattery.OversizedEvent(), CancellationToken.None));
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), new CancellationToken(true)).AsTask());
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(OutcomeBattery.OversizedEvent(), CancellationToken.None).AsTask());
             await Task.Yield();
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None), "the transaction flows into an async continuation");
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask(), "the transaction flows into an async continuation");
             scope.Complete();
         }
 
@@ -519,7 +519,7 @@ public sealed class EfAuditWriterReceiptTests
         };
         EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
 
         Assert.HasCount(1, created);
         Assert.ThrowsExactly<ObjectDisposedException>(() => created[0].ChangeTracker.Entries().ToList(), "the writer disposed the context it rejected");
@@ -540,7 +540,7 @@ public sealed class EfAuditWriterReceiptTests
         UnmappedFactory factory = new(file.ConnectionString);
         EfAuditWriter<UnmappedContext> writer = new(factory, new EfAuditWriterOptions());
 
-        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
 
         Assert.Contains("AddWeb3Auditing", error.Message);
         Assert.AreEqual(1, factory.Creates, "no resolution read follows a misconfiguration");

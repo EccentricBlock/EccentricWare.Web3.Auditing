@@ -22,7 +22,7 @@ namespace EccentricWare.Web3.Auditing;
 /// on Unix and does not stop other programs from writing to the files.
 /// </para>
 /// <para>
-/// A write is synchronous. It takes one lock, writes one line and returns an already completed task. There is no queue, no
+/// A write is synchronous. It takes one lock, writes one line and returns an already completed <see cref="ValueTask{TResult}"/>. There is no queue, no
 /// timer and no <c>Task.Run</c>. A caller blocks while an earlier write finishes, up to
 /// <see cref="JsonlAuditWriterOptions.MaxWaitingWrites"/> callers; beyond that the write returns
 /// <see cref="AuditReceiptReason.Saturated"/> before it builds anything. Cancellation is honoured before the write starts.
@@ -203,7 +203,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     /// <summary>
     /// Appends one line for the event, unless an identical event was written recently, and returns one receipt. The call is
-    /// synchronous and returns a completed task.
+    /// synchronous and returns a completed <see cref="ValueTask{TResult}"/>.
     /// </summary>
     /// <param name="entry">The immutable event to append.</param>
     /// <param name="cancellationToken">A token honoured before the write starts. A write cannot be unwritten once its line is in the file.</param>
@@ -216,7 +216,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The writer has been disposed.</exception>
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
@@ -269,7 +269,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             }
         }
 
-        return Task.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
+        return ValueTask.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
     }
 
     /// <summary>Returns a snapshot of the counters. It stays available after <see cref="Dispose"/>.</summary>

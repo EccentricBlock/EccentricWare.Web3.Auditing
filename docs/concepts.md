@@ -20,7 +20,7 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 
 ## Receipts
 
-`IAuditWriter.WriteAsync` returns one `AuditReceipt` per append. It carries a status, a reason, the writer ID and a copy of the identity and fingerprint of the event it is for.
+`IAuditWriter.WriteAsync` returns one `AuditReceipt` per append, as a `ValueTask<AuditReceipt>` that the caller awaits exactly once (`AsTask()` to keep or combine it). The receipt carries a status, a reason, the writer ID and a copy of the identity and fingerprint of the event it is for.
 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ The three writers keep the same receipt contract, but they do not behave the sam
 | --- | --- |
 | `MemoryAuditWriter` | Cancelled token, then the key (identical event, or a different one under the same key), then the size, then retention. It has no admission limit. |
 | `JsonlAuditWriter` | Admission limit, then cancelled token, then the key in the recent-key window, then the size, then the file. |
-| `EfAuditWriter<TContext>` | An ambient `TransactionScope` (an exception, before a task is returned), then cancelled token, then the size, then admission, then the database (the key is decided by the save and one read). |
+| `EfAuditWriter<TContext>` | An ambient `TransactionScope` (an exception, before anything is returned), then cancelled token, then the size, then admission, then the database (the key is decided by the save and one read). |
 
 **What that changes for the same call.**
 

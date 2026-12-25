@@ -1,0 +1,441 @@
+BenchmarkDotNet output for the memory writer (AppendBenchmarks and FirstPassBenchmarks), 25 December 2026.
+Source: the working tree with `IAuditWriter.WriteAsync` returning `ValueTask<AuditReceipt>`, on top of commit 70adacb, built Release.
+Load average (1, 5, 15 minutes; running/total tasks; last pid): before 2026-12-25T21:47:43Z 6.71 9.28 8.19 9/11352 977381; after 2026-12-25T21:51:12Z 5.84 7.77 7.82 5/11386 1026734 exit 0. Mean CPU idle 65 per cent over 41 vmstat samples.
+The machine is shared with other users and was NOT quiet: see valuetask-environment.txt.
+
+Summary blocks are BenchmarkDotNet's own (the "// * Summary *" sections of its console log, with warnings and outlier hints). Below them, the benchmark, iteration and tally lines are copied unchanged from the log; its build command lines are left out because they carry local paths.
+
+```
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  Job-WKPEMF : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+IterationCount=15  LaunchCount=1  RunStrategy=Throughput  
+WarmupCount=5  
+
+| Method                                                                    | Mean          | Error       | StdDev      | Median        | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|-------------------------------------------------------------------------- |--------------:|------------:|------------:|--------------:|------:|--------:|-------:|-------:|----------:|------------:|
+| 'Append, evict one by count (steady state)'                               |   112.8733 ns |   9.0372 ns |   8.4534 ns |   109.4249 ns | 0.058 |    0.01 | 0.0062 |      - |      80 B |        0.18 |
+| 'Append, evict by bytes (steady state)'                                   |   121.9442 ns |   8.2936 ns |   7.3521 ns |   122.2399 ns | 0.063 |    0.01 | 0.0062 |      - |      80 B |        0.18 |
+| 'Duplicate retry, same instance (ReferenceEquals shortcut)'               |    57.3643 ns |  11.3324 ns |  10.0459 ns |    56.0537 ns | 0.030 |    0.01 | 0.0063 |      - |      80 B |        0.18 |
+| 'Duplicate retry, equal but distinct instance (full content comparison)'  |    69.0199 ns |   2.7488 ns |   2.5712 ns |    69.9124 ns | 0.036 |    0.01 | 0.0063 |      - |      80 B |        0.18 |
+| 'Cached size read (already computed)'                                     |     0.7189 ns |   0.5637 ns |   0.5273 ns |     0.4411 ns | 0.000 |    0.00 |      - |      - |         - |        0.00 |
+| 'Cached fingerprint read (already computed)'                              |     0.3402 ns |   0.1015 ns |   0.0949 ns |     0.3317 ns | 0.000 |    0.00 |      - |      - |         - |        0.00 |
+| 'Construct one event (interpolated strings and fresh arrays included)'    | 1,989.7266 ns | 371.0500 ns | 347.0804 ns | 1,803.6405 ns | 1.026 |    0.23 | 0.0343 |      - |     448 B |        1.00 |
+| 'Construct one event and run its first size and fingerprint pass'         | 2,208.8751 ns |  85.6350 ns |  75.9132 ns | 2,169.9339 ns | 1.139 |    0.18 | 0.0343 |      - |     448 B |        1.00 |
+| 'Construct a new event and append it, evicting one (first pass included)' | 2,291.3652 ns |  33.1343 ns |  29.3727 ns | 2,292.2253 ns | 1.182 |    0.18 | 0.0420 | 0.0114 |     528 B |        1.18 |
+
+// * Warnings *
+MultimodalDistribution
+  AppendBenchmarks.'Duplicate retry, equal but distinct instance (full content comparison)': IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5 -> It seems that the distribution is bimodal (mValue = 3.25)
+  AppendBenchmarks.'Cached fingerprint read (already computed)': IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5                             -> It seems that the distribution can have several modes (mValue = 2.89)
+
+// * Hints *
+Outliers
+  AppendBenchmarks.'Append, evict by bytes (steady state)': IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5                                   -> 1 outlier  was  removed (145.29 ns)
+  AppendBenchmarks.'Duplicate retry, same instance (ReferenceEquals shortcut)': IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5               -> 1 outlier  was  removed (100.66 ns)
+  AppendBenchmarks.'Construct one event and run its first size and fingerprint pass': IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5         -> 1 outlier  was  removed (2.47 us)
+  AppendBenchmarks.'Construct a new event and append it, evicting one (first pass included)': IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5 -> 1 outlier  was  removed (2.44 us)
+```
+
+```
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]    : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  FirstPass : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=FirstPass  InvocationCount=4096  IterationCount=25  
+LaunchCount=1  RunStrategy=Throughput  WarmupCount=3  
+
+| Method                                                                                        | Mean     | Error     | StdDev    | Allocated |
+|---------------------------------------------------------------------------------------------- |---------:|----------:|----------:|----------:|
+| 'First size and fingerprint pass on a fresh 562-byte event'                                   | 591.0 ns |  16.80 ns |  21.25 ns |         - |
+| 'First append of a fresh event, evicting one (first pass plus append, construction excluded)' | 736.1 ns | 100.27 ns | 119.36 ns |      80 B |
+
+// * Warnings *
+MinIterationTime
+  FirstPassBenchmarks.'First size and fingerprint pass on a fresh 562-byte event': FirstPass                                   -> The minimum observed iteration time is 2.236ms which is very small. It's recommended to increase it to at least 100ms using more operations.
+  FirstPassBenchmarks.'First append of a fresh event, evicting one (first pass plus append, construction excluded)': FirstPass -> The minimum observed iteration time is 2.693ms which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Hints *
+Outliers
+  FirstPassBenchmarks.'First size and fingerprint pass on a fresh 562-byte event': FirstPass                                   -> 2 outliers were removed (674.98 ns, 864.75 ns)
+  FirstPassBenchmarks.'First append of a fresh event, evicting one (first pass plus append, construction excluded)': FirstPass -> 4 outliers were removed (4.14 us..5.73 us)
+```
+
+```
+// Benchmark: AppendBenchmarks.'Append, evict one by count (steady state)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 4194304 op, 463642134.00 ns, 110.5409 ns/op
+WorkloadActual   2: 4194304 op, 471935592.00 ns, 112.5182 ns/op
+WorkloadActual   3: 4194304 op, 513116094.00 ns, 122.3364 ns/op
+WorkloadActual   4: 4194304 op, 480685082.00 ns, 114.6043 ns/op
+WorkloadActual   5: 4194304 op, 471862937.00 ns, 112.5009 ns/op
+WorkloadActual   6: 4194304 op, 463184161.00 ns, 110.4317 ns/op
+WorkloadActual   7: 4194304 op, 450241056.00 ns, 107.3458 ns/op
+WorkloadActual   8: 4194304 op, 456988033.00 ns, 108.9544 ns/op
+WorkloadActual   9: 4194304 op, 463122289.00 ns, 110.4170 ns/op
+WorkloadActual  10: 4194304 op, 474729218.00 ns, 113.1843 ns/op
+WorkloadActual  11: 4194304 op, 477382710.00 ns, 113.8169 ns/op
+WorkloadActual  12: 4194304 op, 558228841.00 ns, 133.0921 ns/op
+WorkloadActual  13: 4194304 op, 501863166.00 ns, 119.6535 ns/op
+WorkloadActual  14: 4194304 op, 535781621.00 ns, 127.7403 ns/op
+WorkloadActual  15: 4194304 op, 555131514.00 ns, 132.3537 ns/op
+WorkloadResult   1: 4194304 op, 447874308.00 ns, 106.7816 ns/op
+WorkloadResult   2: 4194304 op, 456167766.00 ns, 108.7589 ns/op
+WorkloadResult   3: 4194304 op, 497348268.00 ns, 118.5771 ns/op
+WorkloadResult   4: 4194304 op, 464917256.00 ns, 110.8449 ns/op
+WorkloadResult   5: 4194304 op, 456095111.00 ns, 108.7415 ns/op
+WorkloadResult   6: 4194304 op, 447416335.00 ns, 106.6724 ns/op
+WorkloadResult   7: 4194304 op, 434473230.00 ns, 103.5865 ns/op
+WorkloadResult   8: 4194304 op, 441220207.00 ns, 105.1951 ns/op
+WorkloadResult   9: 4194304 op, 447354463.00 ns, 106.6576 ns/op
+WorkloadResult  10: 4194304 op, 458961392.00 ns, 109.4249 ns/op
+WorkloadResult  11: 4194304 op, 461614884.00 ns, 110.0576 ns/op
+WorkloadResult  12: 4194304 op, 542461015.00 ns, 129.3328 ns/op
+WorkloadResult  13: 4194304 op, 486095340.00 ns, 115.8942 ns/op
+WorkloadResult  14: 4194304 op, 520013795.00 ns, 123.9810 ns/op
+WorkloadResult  15: 4194304 op, 539363688.00 ns, 128.5943 ns/op
+// Benchmark: AppendBenchmarks.'Append, evict by bytes (steady state)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 4194304 op, 609409484.00 ns, 145.2945 ns/op
+WorkloadActual   2: 4194304 op, 582204220.00 ns, 138.8083 ns/op
+WorkloadActual   3: 4194304 op, 562530199.00 ns, 134.1177 ns/op
+WorkloadActual   4: 4194304 op, 527554995.00 ns, 125.7789 ns/op
+WorkloadActual   5: 4194304 op, 530539880.00 ns, 126.4906 ns/op
+WorkloadActual   6: 4194304 op, 531395784.00 ns, 126.6946 ns/op
+WorkloadActual   7: 4194304 op, 527052294.00 ns, 125.6591 ns/op
+WorkloadActual   8: 4194304 op, 572353143.00 ns, 136.4596 ns/op
+WorkloadActual   9: 4194304 op, 531784598.00 ns, 126.7873 ns/op
+WorkloadActual  10: 4194304 op, 523873066.00 ns, 124.9011 ns/op
+WorkloadActual  11: 4194304 op, 501102540.00 ns, 119.4722 ns/op
+WorkloadActual  12: 4194304 op, 509897148.00 ns, 121.5690 ns/op
+WorkloadActual  13: 4194304 op, 502908791.00 ns, 119.9028 ns/op
+WorkloadActual  14: 4194304 op, 472520139.00 ns, 112.6576 ns/op
+WorkloadActual  15: 4194304 op, 489173470.00 ns, 116.6280 ns/op
+WorkloadResult   1: 4194304 op, 567611823.50 ns, 135.3292 ns/op
+WorkloadResult   2: 4194304 op, 547937802.50 ns, 130.6386 ns/op
+WorkloadResult   3: 4194304 op, 512962598.50 ns, 122.2998 ns/op
+WorkloadResult   4: 4194304 op, 515947483.50 ns, 123.0115 ns/op
+WorkloadResult   5: 4194304 op, 516803387.50 ns, 123.2155 ns/op
+WorkloadResult   6: 4194304 op, 512459897.50 ns, 122.1800 ns/op
+WorkloadResult   7: 4194304 op, 557760746.50 ns, 132.9805 ns/op
+WorkloadResult   8: 4194304 op, 517192201.50 ns, 123.3082 ns/op
+WorkloadResult   9: 4194304 op, 509280669.50 ns, 121.4220 ns/op
+WorkloadResult  10: 4194304 op, 486510143.50 ns, 115.9931 ns/op
+WorkloadResult  11: 4194304 op, 495304751.50 ns, 118.0899 ns/op
+WorkloadResult  12: 4194304 op, 488316394.50 ns, 116.4237 ns/op
+WorkloadResult  13: 4194304 op, 457927742.50 ns, 109.1785 ns/op
+WorkloadResult  14: 4194304 op, 474581073.50 ns, 113.1489 ns/op
+// Benchmark: AppendBenchmarks.'Duplicate retry, same instance (ReferenceEquals shortcut)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 16777216 op, 841130646.00 ns, 50.1353 ns/op
+WorkloadActual   2: 16777216 op, 863525883.00 ns, 51.4702 ns/op
+WorkloadActual   3: 16777216 op, 862025588.00 ns, 51.3807 ns/op
+WorkloadActual   4: 16777216 op, 929630722.00 ns, 55.4103 ns/op
+WorkloadActual   5: 16777216 op, 1081846101.00 ns, 64.4831 ns/op
+WorkloadActual   6: 16777216 op, 1135620405.00 ns, 67.6883 ns/op
+WorkloadActual   7: 16777216 op, 1135379043.00 ns, 67.6739 ns/op
+WorkloadActual   8: 16777216 op, 1079851967.00 ns, 64.3642 ns/op
+WorkloadActual   9: 16777216 op, 1195951788.00 ns, 71.2843 ns/op
+WorkloadActual  10: 16777216 op, 1688847054.00 ns, 100.6631 ns/op
+WorkloadActual  11: 16777216 op, 1386924545.00 ns, 82.6671 ns/op
+WorkloadActual  12: 16777216 op, 1033570849.00 ns, 61.6056 ns/op
+WorkloadActual  13: 16777216 op, 942722056.00 ns, 56.1906 ns/op
+WorkloadActual  14: 16777216 op, 844106094.00 ns, 50.3126 ns/op
+WorkloadActual  15: 16777216 op, 809598332.00 ns, 48.2558 ns/op
+WorkloadResult   1: 16777216 op, 793409911.00 ns, 47.2909 ns/op
+WorkloadResult   2: 16777216 op, 815805148.00 ns, 48.6258 ns/op
+WorkloadResult   3: 16777216 op, 814304853.00 ns, 48.5364 ns/op
+WorkloadResult   4: 16777216 op, 881909987.00 ns, 52.5659 ns/op
+WorkloadResult   5: 16777216 op, 1034125366.00 ns, 61.6387 ns/op
+WorkloadResult   6: 16777216 op, 1087899670.00 ns, 64.8439 ns/op
+WorkloadResult   7: 16777216 op, 1087658308.00 ns, 64.8295 ns/op
+WorkloadResult   8: 16777216 op, 1032131232.00 ns, 61.5198 ns/op
+WorkloadResult   9: 16777216 op, 1148231053.00 ns, 68.4399 ns/op
+WorkloadResult  10: 16777216 op, 1339203810.00 ns, 79.8228 ns/op
+WorkloadResult  11: 16777216 op, 985850114.00 ns, 58.7612 ns/op
+WorkloadResult  12: 16777216 op, 895001321.00 ns, 53.3462 ns/op
+WorkloadResult  13: 16777216 op, 796385359.00 ns, 47.4683 ns/op
+WorkloadResult  14: 16777216 op, 761877597.00 ns, 45.4114 ns/op
+// Benchmark: AppendBenchmarks.'Duplicate retry, equal but distinct instance (full content comparison)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 8388608 op, 587678836.00 ns, 70.0568 ns/op
+WorkloadActual   2: 8388608 op, 628706581.00 ns, 74.9477 ns/op
+WorkloadActual   3: 8388608 op, 617400335.00 ns, 73.5999 ns/op
+WorkloadActual   4: 8388608 op, 616266710.00 ns, 73.4647 ns/op
+WorkloadActual   5: 8388608 op, 640412745.00 ns, 76.3431 ns/op
+WorkloadActual   6: 8388608 op, 636486382.00 ns, 75.8751 ns/op
+WorkloadActual   7: 8388608 op, 614091320.00 ns, 73.2054 ns/op
+WorkloadActual   8: 8388608 op, 601867494.00 ns, 71.7482 ns/op
+WorkloadActual   9: 8388608 op, 623757599.00 ns, 74.3577 ns/op
+WorkloadActual  10: 8388608 op, 615862694.00 ns, 73.4166 ns/op
+WorkloadActual  11: 8388608 op, 615610478.00 ns, 73.3865 ns/op
+WorkloadActual  12: 8388608 op, 593207371.00 ns, 70.7158 ns/op
+WorkloadActual  13: 8388608 op, 581564302.00 ns, 69.3279 ns/op
+WorkloadActual  14: 8388608 op, 579158932.00 ns, 69.0411 ns/op
+WorkloadActual  15: 8388608 op, 569782679.00 ns, 67.9234 ns/op
+WorkloadResult   1: 8388608 op, 558536217.00 ns, 66.5827 ns/op
+WorkloadResult   2: 8388608 op, 599563962.00 ns, 71.4736 ns/op
+WorkloadResult   3: 8388608 op, 588257716.00 ns, 70.1258 ns/op
+WorkloadResult   4: 8388608 op, 587124091.00 ns, 69.9906 ns/op
+WorkloadResult   5: 8388608 op, 611270126.00 ns, 72.8691 ns/op
+WorkloadResult   6: 8388608 op, 607343763.00 ns, 72.4010 ns/op
+WorkloadResult   7: 8388608 op, 584948701.00 ns, 69.7313 ns/op
+WorkloadResult   8: 8388608 op, 572724875.00 ns, 68.2741 ns/op
+WorkloadResult   9: 8388608 op, 594614980.00 ns, 70.8836 ns/op
+WorkloadResult  10: 8388608 op, 586720075.00 ns, 69.9425 ns/op
+WorkloadResult  11: 8388608 op, 586467859.00 ns, 69.9124 ns/op
+WorkloadResult  12: 8388608 op, 564064752.00 ns, 67.2418 ns/op
+WorkloadResult  13: 8388608 op, 552421683.00 ns, 65.8538 ns/op
+WorkloadResult  14: 8388608 op, 550016313.00 ns, 65.5671 ns/op
+WorkloadResult  15: 8388608 op, 540640060.00 ns, 64.4493 ns/op
+// Benchmark: AppendBenchmarks.'Cached size read (already computed)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 536870912 op, 1072602760.00 ns, 1.9979 ns/op
+WorkloadActual   2: 536870912 op, 1103011117.00 ns, 2.0545 ns/op
+WorkloadActual   3: 536870912 op, 1421160559.00 ns, 2.6471 ns/op
+WorkloadActual   4: 536870912 op, 1444477621.00 ns, 2.6905 ns/op
+WorkloadActual   5: 536870912 op, 1291833357.00 ns, 2.4062 ns/op
+WorkloadActual   6: 536870912 op, 1686987261.00 ns, 3.1423 ns/op
+WorkloadActual   7: 536870912 op, 1889938376.00 ns, 3.5203 ns/op
+WorkloadActual   8: 536870912 op, 1342881570.00 ns, 2.5013 ns/op
+WorkloadActual   9: 536870912 op, 1074517909.00 ns, 2.0014 ns/op
+WorkloadActual  10: 536870912 op, 975391216.00 ns, 1.8168 ns/op
+WorkloadActual  11: 536870912 op, 1045456882.00 ns, 1.9473 ns/op
+WorkloadActual  12: 536870912 op, 983579087.00 ns, 1.8321 ns/op
+WorkloadActual  13: 536870912 op, 989459115.00 ns, 1.8430 ns/op
+WorkloadActual  14: 536870912 op, 1070686554.00 ns, 1.9943 ns/op
+WorkloadActual  15: 536870912 op, 963485333.00 ns, 1.7946 ns/op
+WorkloadResult   1: 536870912 op, 234873846.00 ns, 0.4375 ns/op
+WorkloadResult   2: 536870912 op, 265282203.00 ns, 0.4941 ns/op
+WorkloadResult   3: 536870912 op, 583431645.00 ns, 1.0867 ns/op
+WorkloadResult   4: 536870912 op, 606748707.00 ns, 1.1302 ns/op
+WorkloadResult   5: 536870912 op, 454104443.00 ns, 0.8458 ns/op
+WorkloadResult   6: 536870912 op, 849258347.00 ns, 1.5819 ns/op
+WorkloadResult   7: 536870912 op, 1052209462.00 ns, 1.9599 ns/op
+WorkloadResult   8: 536870912 op, 505152656.00 ns, 0.9409 ns/op
+WorkloadResult   9: 536870912 op, 236788995.00 ns, 0.4411 ns/op
+WorkloadResult  10: 536870912 op, 137662302.00 ns, 0.2564 ns/op
+WorkloadResult  11: 536870912 op, 207727968.00 ns, 0.3869 ns/op
+WorkloadResult  12: 536870912 op, 145850173.00 ns, 0.2717 ns/op
+WorkloadResult  13: 536870912 op, 151730201.00 ns, 0.2826 ns/op
+WorkloadResult  14: 536870912 op, 232957640.00 ns, 0.4339 ns/op
+WorkloadResult  15: 536870912 op, 125756419.00 ns, 0.2342 ns/op
+// Benchmark: AppendBenchmarks.'Cached fingerprint read (already computed)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 268435456 op, 487249747.00 ns, 1.8151 ns/op
+WorkloadActual   2: 268435456 op, 513647783.00 ns, 1.9135 ns/op
+WorkloadActual   3: 268435456 op, 504630794.00 ns, 1.8799 ns/op
+WorkloadActual   4: 268435456 op, 510096403.00 ns, 1.9003 ns/op
+WorkloadActual   5: 268435456 op, 537675057.00 ns, 2.0030 ns/op
+WorkloadActual   6: 268435456 op, 563389292.00 ns, 2.0988 ns/op
+WorkloadActual   7: 268435456 op, 543892499.00 ns, 2.0262 ns/op
+WorkloadActual   8: 268435456 op, 547365484.00 ns, 2.0391 ns/op
+WorkloadActual   9: 268435456 op, 501664513.00 ns, 1.8688 ns/op
+WorkloadActual  10: 268435456 op, 511205578.00 ns, 1.9044 ns/op
+WorkloadActual  11: 268435456 op, 511914087.00 ns, 1.9070 ns/op
+WorkloadActual  12: 268435456 op, 505749304.00 ns, 1.8841 ns/op
+WorkloadActual  13: 268435456 op, 481278159.00 ns, 1.7929 ns/op
+WorkloadActual  14: 268435456 op, 489425878.00 ns, 1.8233 ns/op
+WorkloadActual  15: 268435456 op, 476594006.00 ns, 1.7755 ns/op
+WorkloadResult   1: 268435456 op, 66186499.50 ns, 0.2466 ns/op
+WorkloadResult   2: 268435456 op, 92584535.50 ns, 0.3449 ns/op
+WorkloadResult   3: 268435456 op, 83567546.50 ns, 0.3113 ns/op
+WorkloadResult   4: 268435456 op, 89033155.50 ns, 0.3317 ns/op
+WorkloadResult   5: 268435456 op, 116611809.50 ns, 0.4344 ns/op
+WorkloadResult   6: 268435456 op, 142326044.50 ns, 0.5302 ns/op
+WorkloadResult   7: 268435456 op, 122829251.50 ns, 0.4576 ns/op
+WorkloadResult   8: 268435456 op, 126302236.50 ns, 0.4705 ns/op
+WorkloadResult   9: 268435456 op, 80601265.50 ns, 0.3003 ns/op
+WorkloadResult  10: 268435456 op, 90142330.50 ns, 0.3358 ns/op
+WorkloadResult  11: 268435456 op, 90850839.50 ns, 0.3384 ns/op
+WorkloadResult  12: 268435456 op, 84686056.50 ns, 0.3155 ns/op
+WorkloadResult  13: 268435456 op, 60214911.50 ns, 0.2243 ns/op
+WorkloadResult  14: 268435456 op, 68362630.50 ns, 0.2547 ns/op
+WorkloadResult  15: 268435456 op, 55530758.50 ns, 0.2069 ns/op
+// Benchmark: AppendBenchmarks.'Construct one event (interpolated strings and fresh arrays included)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 524288 op, 910037494.00 ns, 1.7358 us/op
+WorkloadActual   2: 524288 op, 937607611.00 ns, 1.7883 us/op
+WorkloadActual   3: 524288 op, 886670923.00 ns, 1.6912 us/op
+WorkloadActual   4: 524288 op, 837034045.00 ns, 1.5965 us/op
+WorkloadActual   5: 524288 op, 906124611.00 ns, 1.7283 us/op
+WorkloadActual   6: 524288 op, 914512558.00 ns, 1.7443 us/op
+WorkloadActual   7: 524288 op, 927365418.00 ns, 1.7688 us/op
+WorkloadActual   8: 524288 op, 947445858.00 ns, 1.8071 us/op
+WorkloadActual   9: 524288 op, 1036893992.00 ns, 1.9777 us/op
+WorkloadActual  10: 524288 op, 1251268126.00 ns, 2.3866 us/op
+WorkloadActual  11: 524288 op, 1247735127.00 ns, 2.3799 us/op
+WorkloadActual  12: 524288 op, 1119841281.00 ns, 2.1359 us/op
+WorkloadActual  13: 524288 op, 1321994228.00 ns, 2.5215 us/op
+WorkloadActual  14: 524288 op, 1417542965.00 ns, 2.7037 us/op
+WorkloadActual  15: 524288 op, 1013053708.00 ns, 1.9322 us/op
+WorkloadResult   1: 524288 op, 908218718.00 ns, 1.7323 us/op
+WorkloadResult   2: 524288 op, 935788835.00 ns, 1.7849 us/op
+WorkloadResult   3: 524288 op, 884852147.00 ns, 1.6877 us/op
+WorkloadResult   4: 524288 op, 835215269.00 ns, 1.5930 us/op
+WorkloadResult   5: 524288 op, 904305835.00 ns, 1.7248 us/op
+WorkloadResult   6: 524288 op, 912693782.00 ns, 1.7408 us/op
+WorkloadResult   7: 524288 op, 925546642.00 ns, 1.7653 us/op
+WorkloadResult   8: 524288 op, 945627082.00 ns, 1.8036 us/op
+WorkloadResult   9: 524288 op, 1035075216.00 ns, 1.9742 us/op
+WorkloadResult  10: 524288 op, 1249449350.00 ns, 2.3831 us/op
+WorkloadResult  11: 524288 op, 1245916351.00 ns, 2.3764 us/op
+WorkloadResult  12: 524288 op, 1118022505.00 ns, 2.1325 us/op
+WorkloadResult  13: 524288 op, 1320175452.00 ns, 2.5180 us/op
+WorkloadResult  14: 524288 op, 1415724189.00 ns, 2.7003 us/op
+WorkloadResult  15: 524288 op, 1011234932.00 ns, 1.9288 us/op
+// Benchmark: AppendBenchmarks.'Construct one event and run its first size and fingerprint pass': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 262144 op, 614003590.00 ns, 2.3422 us/op
+WorkloadActual   2: 262144 op, 582551316.00 ns, 2.2223 us/op
+WorkloadActual   3: 262144 op, 647219849.00 ns, 2.4689 us/op
+WorkloadActual   4: 262144 op, 617014007.00 ns, 2.3537 us/op
+WorkloadActual   5: 262144 op, 604381236.00 ns, 2.3055 us/op
+WorkloadActual   6: 262144 op, 564522538.00 ns, 2.1535 us/op
+WorkloadActual   7: 262144 op, 570096760.00 ns, 2.1747 us/op
+WorkloadActual   8: 262144 op, 587902550.00 ns, 2.2427 us/op
+WorkloadActual   9: 262144 op, 587108417.00 ns, 2.2396 us/op
+WorkloadActual  10: 262144 op, 568603003.00 ns, 2.1690 us/op
+WorkloadActual  11: 262144 op, 564182578.00 ns, 2.1522 us/op
+WorkloadActual  12: 262144 op, 567800808.00 ns, 2.1660 us/op
+WorkloadActual  13: 262144 op, 561393854.00 ns, 2.1415 us/op
+WorkloadActual  14: 262144 op, 567561596.00 ns, 2.1651 us/op
+WorkloadActual  15: 262144 op, 556690845.00 ns, 2.1236 us/op
+WorkloadResult   1: 262144 op, 613488862.00 ns, 2.3403 us/op
+WorkloadResult   2: 262144 op, 582036588.00 ns, 2.2203 us/op
+WorkloadResult   3: 262144 op, 616499279.00 ns, 2.3518 us/op
+WorkloadResult   4: 262144 op, 603866508.00 ns, 2.3036 us/op
+WorkloadResult   5: 262144 op, 564007810.00 ns, 2.1515 us/op
+WorkloadResult   6: 262144 op, 569582032.00 ns, 2.1728 us/op
+WorkloadResult   7: 262144 op, 587387822.00 ns, 2.2407 us/op
+WorkloadResult   8: 262144 op, 586593689.00 ns, 2.2377 us/op
+WorkloadResult   9: 262144 op, 568088275.00 ns, 2.1671 us/op
+WorkloadResult  10: 262144 op, 563667850.00 ns, 2.1502 us/op
+WorkloadResult  11: 262144 op, 567286080.00 ns, 2.1640 us/op
+WorkloadResult  12: 262144 op, 560879126.00 ns, 2.1396 us/op
+WorkloadResult  13: 262144 op, 567046868.00 ns, 2.1631 us/op
+WorkloadResult  14: 262144 op, 556176117.00 ns, 2.1216 us/op
+// Benchmark: AppendBenchmarks.'Construct a new event and append it, evicting one (first pass included)': Job-WKPEMF(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 262144 op, 611547272.00 ns, 2.3329 us/op
+WorkloadActual   2: 262144 op, 605319483.00 ns, 2.3091 us/op
+WorkloadActual   3: 262144 op, 591290876.00 ns, 2.2556 us/op
+WorkloadActual   4: 262144 op, 600496094.00 ns, 2.2907 us/op
+WorkloadActual   5: 262144 op, 592255220.00 ns, 2.2593 us/op
+WorkloadActual   6: 262144 op, 601305666.00 ns, 2.2938 us/op
+WorkloadActual   7: 262144 op, 605923442.00 ns, 2.3114 us/op
+WorkloadActual   8: 262144 op, 590666773.00 ns, 2.2532 us/op
+WorkloadActual   9: 262144 op, 640404429.00 ns, 2.4429 us/op
+WorkloadActual  10: 262144 op, 602238052.00 ns, 2.2974 us/op
+WorkloadActual  11: 262144 op, 605243085.00 ns, 2.3088 us/op
+WorkloadActual  12: 262144 op, 592506721.00 ns, 2.2602 us/op
+WorkloadActual  13: 262144 op, 616251691.00 ns, 2.3508 us/op
+WorkloadActual  14: 262144 op, 601298487.00 ns, 2.2938 us/op
+WorkloadActual  15: 262144 op, 605306475.00 ns, 2.3091 us/op
+WorkloadResult   1: 262144 op, 610668526.50 ns, 2.3295 us/op
+WorkloadResult   2: 262144 op, 604440737.50 ns, 2.3058 us/op
+WorkloadResult   3: 262144 op, 590412130.50 ns, 2.2522 us/op
+WorkloadResult   4: 262144 op, 599617348.50 ns, 2.2874 us/op
+WorkloadResult   5: 262144 op, 591376474.50 ns, 2.2559 us/op
+WorkloadResult   6: 262144 op, 600426920.50 ns, 2.2904 us/op
+WorkloadResult   7: 262144 op, 605044696.50 ns, 2.3081 us/op
+WorkloadResult   8: 262144 op, 589788027.50 ns, 2.2499 us/op
+WorkloadResult   9: 262144 op, 601359306.50 ns, 2.2940 us/op
+WorkloadResult  10: 262144 op, 604364339.50 ns, 2.3055 us/op
+WorkloadResult  11: 262144 op, 591627975.50 ns, 2.2569 us/op
+WorkloadResult  12: 262144 op, 615372945.50 ns, 2.3475 us/op
+WorkloadResult  13: 262144 op, 600419741.50 ns, 2.2904 us/op
+WorkloadResult  14: 262144 op, 604427729.50 ns, 2.3057 us/op
+// Benchmark: FirstPassBenchmarks.'First size and fingerprint pass on a fresh 562-byte event': FirstPass(InvocationCount=4096, IterationCount=25, LaunchCount=1, RunStrategy=Throughput, WarmupCount=3)
+WorkloadActual   1: 4096 op, 2764734.00 ns, 674.9839 ns/op
+WorkloadActual   2: 4096 op, 2505898.00 ns, 611.7915 ns/op
+WorkloadActual   3: 4096 op, 3542013.00 ns, 864.7493 ns/op
+WorkloadActual   4: 4096 op, 2447960.00 ns, 597.6465 ns/op
+WorkloadActual   5: 4096 op, 2487953.00 ns, 607.4104 ns/op
+WorkloadActual   6: 4096 op, 2344911.00 ns, 572.4880 ns/op
+WorkloadActual   7: 4096 op, 2366419.00 ns, 577.7390 ns/op
+WorkloadActual   8: 4096 op, 2535962.00 ns, 619.1313 ns/op
+WorkloadActual   9: 4096 op, 2502191.00 ns, 610.8865 ns/op
+WorkloadActual  10: 4096 op, 2431285.00 ns, 593.5754 ns/op
+WorkloadActual  11: 4096 op, 2364931.00 ns, 577.3757 ns/op
+WorkloadActual  12: 4096 op, 2443998.00 ns, 596.6792 ns/op
+WorkloadActual  13: 4096 op, 2371458.00 ns, 578.9692 ns/op
+WorkloadActual  14: 4096 op, 2235880.00 ns, 545.8691 ns/op
+WorkloadActual  15: 4096 op, 2530187.00 ns, 617.7214 ns/op
+WorkloadActual  16: 4096 op, 2435208.00 ns, 594.5332 ns/op
+WorkloadActual  17: 4096 op, 2458760.00 ns, 600.2832 ns/op
+WorkloadActual  18: 4096 op, 2414929.00 ns, 589.5823 ns/op
+WorkloadActual  19: 4096 op, 2424530.00 ns, 591.9263 ns/op
+WorkloadActual  20: 4096 op, 2555970.00 ns, 624.0161 ns/op
+WorkloadActual  21: 4096 op, 2289281.00 ns, 558.9065 ns/op
+WorkloadActual  22: 4096 op, 2578391.00 ns, 629.4900 ns/op
+WorkloadActual  23: 4096 op, 2338462.00 ns, 570.9136 ns/op
+WorkloadActual  24: 4096 op, 2347045.00 ns, 573.0090 ns/op
+WorkloadActual  25: 4096 op, 2428175.00 ns, 592.8162 ns/op
+WorkloadResult   1: 4096 op, 2498685.50 ns, 610.0306 ns/op
+WorkloadResult   2: 4096 op, 2440747.50 ns, 595.8856 ns/op
+WorkloadResult   3: 4096 op, 2480740.50 ns, 605.6495 ns/op
+WorkloadResult   4: 4096 op, 2337698.50 ns, 570.7272 ns/op
+WorkloadResult   5: 4096 op, 2359206.50 ns, 575.9781 ns/op
+WorkloadResult   6: 4096 op, 2528749.50 ns, 617.3705 ns/op
+WorkloadResult   7: 4096 op, 2494978.50 ns, 609.1256 ns/op
+WorkloadResult   8: 4096 op, 2424072.50 ns, 591.8146 ns/op
+WorkloadResult   9: 4096 op, 2357718.50 ns, 575.6149 ns/op
+WorkloadResult  10: 4096 op, 2436785.50 ns, 594.9183 ns/op
+WorkloadResult  11: 4096 op, 2364245.50 ns, 577.2084 ns/op
+WorkloadResult  12: 4096 op, 2228667.50 ns, 544.1083 ns/op
+WorkloadResult  13: 4096 op, 2522974.50 ns, 615.9606 ns/op
+WorkloadResult  14: 4096 op, 2427995.50 ns, 592.7723 ns/op
+WorkloadResult  15: 4096 op, 2451547.50 ns, 598.5223 ns/op
+WorkloadResult  16: 4096 op, 2407716.50 ns, 587.8214 ns/op
+WorkloadResult  17: 4096 op, 2417317.50 ns, 590.1654 ns/op
+WorkloadResult  18: 4096 op, 2548757.50 ns, 622.2552 ns/op
+WorkloadResult  19: 4096 op, 2282068.50 ns, 557.1456 ns/op
+WorkloadResult  20: 4096 op, 2571178.50 ns, 627.7291 ns/op
+WorkloadResult  21: 4096 op, 2331249.50 ns, 569.1527 ns/op
+WorkloadResult  22: 4096 op, 2339832.50 ns, 571.2482 ns/op
+WorkloadResult  23: 4096 op, 2420962.50 ns, 591.0553 ns/op
+// Benchmark: FirstPassBenchmarks.'First append of a fresh event, evicting one (first pass plus append, construction excluded)': FirstPass(InvocationCount=4096, IterationCount=25, LaunchCount=1, RunStrategy=Throughput, WarmupCount=3)
+WorkloadActual   1: 4096 op, 21309392.00 ns, 5.2025 us/op
+WorkloadActual   2: 4096 op, 18402606.00 ns, 4.4928 us/op
+WorkloadActual   3: 4096 op, 23452009.00 ns, 5.7256 us/op
+WorkloadActual   4: 4096 op, 16960220.00 ns, 4.1407 us/op
+WorkloadActual   5: 4096 op, 4042024.00 ns, 986.8223 ns/op
+WorkloadActual   6: 4096 op, 2939252.00 ns, 717.5908 ns/op
+WorkloadActual   7: 4096 op, 2778039.00 ns, 678.2322 ns/op
+WorkloadActual   8: 4096 op, 2706378.00 ns, 660.7368 ns/op
+WorkloadActual   9: 4096 op, 2902186.00 ns, 708.5415 ns/op
+WorkloadActual  10: 4096 op, 2929048.00 ns, 715.0996 ns/op
+WorkloadActual  11: 4096 op, 2844833.00 ns, 694.5393 ns/op
+WorkloadActual  12: 4096 op, 2843498.00 ns, 694.2134 ns/op
+WorkloadActual  13: 4096 op, 2852810.00 ns, 696.4868 ns/op
+WorkloadActual  14: 4096 op, 2692857.00 ns, 657.4358 ns/op
+WorkloadActual  15: 4096 op, 2793544.00 ns, 682.0176 ns/op
+WorkloadActual  16: 4096 op, 4236375.00 ns, 1.0343 us/op
+WorkloadActual  17: 4096 op, 4248589.00 ns, 1.0373 us/op
+WorkloadActual  18: 4096 op, 2887105.00 ns, 704.8596 ns/op
+WorkloadActual  19: 4096 op, 2877606.00 ns, 702.5405 ns/op
+WorkloadActual  20: 4096 op, 2788812.00 ns, 680.8623 ns/op
+WorkloadActual  21: 4096 op, 3027745.00 ns, 739.1956 ns/op
+WorkloadActual  22: 4096 op, 2737724.00 ns, 668.3896 ns/op
+WorkloadActual  23: 4096 op, 2756782.00 ns, 673.0425 ns/op
+WorkloadActual  24: 4096 op, 2914555.00 ns, 711.5613 ns/op
+WorkloadActual  25: 4096 op, 2769085.00 ns, 676.0461 ns/op
+WorkloadResult   1: 4096 op, 4029949.00 ns, 983.8743 ns/op
+WorkloadResult   2: 4096 op, 2927177.00 ns, 714.6428 ns/op
+WorkloadResult   3: 4096 op, 2765964.00 ns, 675.2842 ns/op
+WorkloadResult   4: 4096 op, 2694303.00 ns, 657.7888 ns/op
+WorkloadResult   5: 4096 op, 2890111.00 ns, 705.5935 ns/op
+WorkloadResult   6: 4096 op, 2916973.00 ns, 712.1516 ns/op
+WorkloadResult   7: 4096 op, 2832758.00 ns, 691.5913 ns/op
+WorkloadResult   8: 4096 op, 2831423.00 ns, 691.2654 ns/op
+WorkloadResult   9: 4096 op, 2840735.00 ns, 693.5388 ns/op
+WorkloadResult  10: 4096 op, 2680782.00 ns, 654.4878 ns/op
+WorkloadResult  11: 4096 op, 2781469.00 ns, 679.0696 ns/op
+WorkloadResult  12: 4096 op, 4224300.00 ns, 1.0313 us/op
+WorkloadResult  13: 4096 op, 4236514.00 ns, 1.0343 us/op
+WorkloadResult  14: 4096 op, 2875030.00 ns, 701.9116 ns/op
+WorkloadResult  15: 4096 op, 2865531.00 ns, 699.5925 ns/op
+WorkloadResult  16: 4096 op, 2776737.00 ns, 677.9143 ns/op
+WorkloadResult  17: 4096 op, 3015670.00 ns, 736.2476 ns/op
+WorkloadResult  18: 4096 op, 2725649.00 ns, 665.4417 ns/op
+WorkloadResult  19: 4096 op, 2744707.00 ns, 670.0945 ns/op
+WorkloadResult  20: 4096 op, 2902480.00 ns, 708.6133 ns/op
+WorkloadResult  21: 4096 op, 2757010.00 ns, 673.0981 ns/op
+```
