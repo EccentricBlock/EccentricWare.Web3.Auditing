@@ -164,8 +164,8 @@ Held by: `BuildInputTests` (automated scan of build files) and the restore and `
 
 ### no-release-inputs
 
-One version input only: `<Version>0.1.0</Version>` in `Directory.Build.props`. No `VersionPrefix`, `VersionSuffix`, tag-derived input, package validation baseline or tag-triggered or publishing workflow. Why: the version, tags and publication are the maintainer's gate, and a second version input could silently change what is packed.
-Held by: `BuildInputTests` (exactly one `<Version>`, in `Directory.Build.props`, equal to 0.1.0; no other version, baseline, tag-derived or validation input; no tag-triggered or publishing workflow). Refraining from tags, pushes and releases is held by review.
+One version input only: `<Version>0.1.0</Version>` in `Directory.Build.props`. No `VersionPrefix`, `VersionSuffix`, tag-derived input or package validation baseline. The only workflow that publishes is `release.yml`, on a published GitHub release: it reads the version from the props file, fails when the release tag differs from it and sets no version of its own. Why: the version, tags and publication are the maintainer's gate, and a second version input could silently change what is packed.
+Held by: `BuildInputTests` (exactly one `<Version>`, in `Directory.Build.props`, equal to 0.1.0; no other version, baseline, tag-derived or validation input) and `WorkflowTests` (no tag trigger; the version read from the props file with no override in either workflow; the publish job's `if` exactly `github.event_name == 'release' && needs.gates.outputs.version != ''`, so it is reachable only from a release event whose gates produced a version; and the "Resolve version" step run under `bash` against a fake `dotnet`: a tag that is not the props version (an optional leading `v` aside) fails with no `release-version` output, and tag text is never run as a command). `WorkflowTests` does not run the workflows on GitHub. Refraining from tags, pushes and releases is held by review.
 
 ## Concurrency
 

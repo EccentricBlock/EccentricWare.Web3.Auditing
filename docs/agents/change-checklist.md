@@ -97,6 +97,7 @@ For a pull request run the full [verification matrix](testing-and-measurement.md
 - [ ] `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` passes, including `DocumentationTests` and `BuildInputTests`.
 - [ ] `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive`: no new runtime dependency. The shipping project's direct packages are the two approved EF Core packages, the private analyser and the implicit ILLink task; the Sqlite provider appears only under the test project.
 - [ ] Nothing under `deps/`, `docs/specs/` or `scratchpad/` is a build input or is staged.
+- [ ] If you touch `.github/workflows` or `scripts/check-package.sh`, run `WorkflowTests` and `CheckPackageScriptTests`, run each changed shell snippet locally, and parse the YAML (a workflow only runs on GitHub, so nothing here shows that a run succeeds).
 - [ ] If the cost of an append may have changed, rerun the measurements.
 
 ## Release checklist (the maintainer's gate; agents never tag, publish or release)
@@ -104,16 +105,62 @@ For a pull request run the full [verification matrix](testing-and-measurement.md
 An agent prepares nothing here without the maintainer's instruction. The steps, in order:
 
 - [ ] Review [the roadmap](roadmap.md): is any item triggered or targeted at this release?
-- [ ] Confirm the version in `Directory.Build.props` (0.1.0 for the first release). Version numbers are the maintainer's.
+- [ ] Confirm the version in `Directory.Build.props` (0.1.0 for the first release; the maintainer decided on 25 December 2026 to stay on 0.1.0). Version numbers are the maintainer's, and the tag must equal this version: see [Releasing](#releasing-through-releaseyml).
 - [ ] Confirm the licence (`GPL-3.0-only`) and the copyright holder (`EccentricBlock`) in the project file and both README licence sections.
-- [ ] Tag `v0.1.0` on the merged commit. The sibling RPC package's release workflow triggers on `v*` tags (read `deps/EccentricWare.Web3.RPC/.github/workflows/release.yml` for the convention); this repository has no workflow yet, and nothing is created here.
+- [ ] Merge to `main`, then publish a GitHub release whose tag is `v0.1.0` on the merged commit. That is the trigger for `release.yml`; read [Releasing](#releasing-through-releaseyml) first (the `production` environment must be protected before this step). No agent creates the tag or the release.
 - [ ] Switch the package README's absolute links from `blob/main` to `blob/v0.1.0`.
 - [ ] Move the contents of `PublicAPI.Unshipped.txt` into `PublicAPI.Shipped.txt` (keep one `#nullable enable` header; apply `*REMOVED*` lines) and leave only the header in `PublicAPI.Unshipped.txt`.
 - [ ] After the first publish, set `EnablePackageValidation` and `PackageValidationBaselineVersion` to 0.1.0 for the next release.
 - [ ] Recommended before the first publish: add a `CHANGELOG` and `SECURITY.md` (roadmap R-8, R-9).
-- [ ] The maintainer's call for 0.1.0, planned for the release after it: a CI workflow without release or tag triggers (R-10), then the consumer-smoke and AOT smoke projects (R-11). Add release automation only if the maintainer asks for it.
+- [ ] The consumer-smoke and Native AOT smoke projects (R-11) are planned and not built. `ci.yml` and `release.yml` exist on the feature branch and have not run on GitHub: the first run of `ci.yml` is the pull request, and the first run of `release.yml` is the first release. Read the first runs, do not assume them.
 - [ ] Run the [verification matrix](testing-and-measurement.md#verification-matrix), including the pack to a scratch directory (nuspec version, licence expression, copyright, a dependency group of exactly `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` as minimum versions, `LICENSE` identical), and delete the output.
 - [ ] Update the [decision log](decision-log.md) and the [roadmap](roadmap.md).
+
+## Releasing through release.yml
+
+Tagging, publishing and releasing are the maintainer's gate, and no agent does them: an agent does not create a tag or a release, does not start a workflow on GitHub (the dry run included) and does not push a package. This section says what the maintainer has in place and what happens when a release is published. `.github/workflows/release.yml` was written and checked locally (its scripts run, the YAML parses, `actionlint` is clean, and `WorkflowTests` pins its security rules), and it has **not been run on GitHub**: the first run is the first release.
+
+**What must be in place before the first release**
+
+- A nuget.org Trusted Publishing policy for `EccentricWare.Web3.Auditing` that names this repository, the workflow file `release.yml` and the environment `production`. The workflow assumes the environment name; check the policy for it (the open decision in the [decision log](decision-log.md#open-decisions-for-the-human)). The package does not exist on nuget.org yet, so the policy's package scope (the "Select Scopes" step) must allow a package id that does not exist yet.
+- A GitHub environment named `production` (repository settings, Environments) with its protection **in place before the first release**. This is required, not optional. nuget.org's policy checks the repository, the workflow file name and the environment, not the ref. A `release` event runs `release.yml` from the tagged commit, and a manual run runs the file from the dispatched ref (once `release.yml` is on the default branch), so anyone who can push a branch or create a tag can run an edited `release.yml` that names `production`. The on-`main` guard lives in that same file and cannot stop them. The environment's rules are the only control on which ref can publish. Set all of these:
+  - Deployment branches and tags: selected branches and tags only, with the tag rule `v*`. Add `[0-9]*` only if the unprefixed tag form is kept (see "Tag form" below).
+  - Required reviewers, so a person approves each publish.
+  - Consider a repository tag ruleset that restricts who can create, move or delete `v*` tags.
+
+  What a read-only look at GitHub showed on 25 December 2026 (no setting was changed by an agent): the `production` environment exists with **no protection rules and no deployment branch policy**, the repository is public with no branch protection or ruleset on `main`, `NUGET_USER` exists as an environment secret, and the RPC sibling's `production` environment restricts deployments to the tag pattern `v*`. Until the rules above are set, the environment protects nothing.
+- A secret named `NUGET_USER` holding the nuget.org username (profile name) of the person who created the Trusted Publishing policy, not an organisation that owns it. It is a user name, not an API key and not an email address. It is the only secret the workflows read. Keep it an environment secret of `production`: the gates job has no environment (`WorkflowTests` holds that), so the code it runs cannot read it.
+- **Tag form.** The workflow accepts the tags `v0.1.0` and `0.1.0`, but a `v*` deployment rule blocks the unprefixed form. Choose one form. This guide uses `v0.1.0` and recommends `v*` only ([open decision 15](decision-log.md#open-decisions-for-the-human)).
+- The change merged to `main`, the version in `Directory.Build.props` final, and the rest of the [release checklist](#release-checklist-the-maintainers-gate-agents-never-tag-publish-or-release) done.
+
+**A release**
+
+1. Publish a GitHub release (not a draft) with the tag `v0.1.0`, created on the merged commit on `main`. The tag, apart from an optional leading `v`, must equal the `Version` in `Directory.Build.props` exactly. The workflow never derives the version from the tag.
+2. `release.yml` runs the `gates` job (no secret, no OIDC permission, no environment). For a release event it fails if the checked-out commit is not the commit the event named (a tag deleted and created again between the event and the checkout), or if that commit is not reachable from `origin/main` (guards the maintainer did not ask for: delete the step "Check the release commit is on main" to drop them). These guard against mistakes, not against someone who can edit `release.yml` in the tagged commit: the `production` environment rules are the control for that. It also fails if the tag is not strict SemVer or does not equal the props version, or if any of these fails: restore, Release build with warnings as errors, the tests (a second run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`), the vulnerable-package check, `dotnet pack` with no version override, and `scripts/check-package.sh`. The script checks exactly one `.nupkg` and one `.snupkg` named for the version, the nuspec id and version of both, the nuspec dependency group (exactly the two EF Core packages at 10.0.15), the licence expression `GPL-3.0-only`, no `packageTypes` element in the `.nupkg`, the package contents (only the library, its XML documentation, `LICENSE`, `README.md` and metadata) and that `LICENSE` and `README.md` are the repository files, byte for byte. The job then records the SHA-256 of both files and uploads them as the `packages` artefact, and passes the hash of that record on as a job output.
+3. The `publish` job runs only for a `release` event whose gates produced a version. It waits for the `production` environment's approval (the environment must require reviewers), downloads the artefact, checks that the record is the one the gates made and that the files match it, and only then calls `NuGet/login` (so a failed check never mints a key). It never checks out, restores, builds, packs or runs package code. It pushes the `.nupkg` and then the `.snupkg` with `dotnet nuget push` and the key from the login step.
+4. Check nuget.org for the package and its symbols, then do the checklist item that follows a publish (the validation baseline for the next release).
+
+**Dry run.** `workflow_dispatch` on `release.yml` runs the gates job only, for the props version: the publish job's condition needs a `release` event, so a manual run cannot publish. The maintainer starts it (Actions, Release, Run workflow). GitHub runs a `workflow_dispatch` only if the workflow file exists on the default branch, so **the dry run is possible only after `release.yml` is merged to `main`**; do it before publishing the release. It skips the release-commit guard (release events only), so it can also run from a branch to test an edit to the workflow. It **never runs the publish job** (download, verify, login, push): the first publish is the first run of that job.
+
+**The vulnerable-package check reads a live advisory feed.** `dotnet list package --vulnerable --include-transitive` runs in `ci.yml` and in the release gates over the whole solution, test and benchmark dependencies included. A new advisory against any package can therefore fail pull requests and the release gates until the package is updated or the advisory is dealt with.
+
+**Not verified until the first runs.**
+
+- Neither workflow has run on GitHub. Each shell step was run locally, and the version step and the release-commit guard are run by `WorkflowTests` against a fake `dotnet` and a scratch git repository, but that is not a run on GitHub.
+- That a `release` event runs the workflow file from the tag's commit is observed on the sibling's runs, not documented by GitHub.
+- The `production` environment's protection is empty (see above) until the maintainer sets it.
+- Whether nuget.org's policy scope accepts the package id before the package exists, and that `NUGET_USER` is the policy creator's username (the wording comes from the `NuGet/login` action's own error text), are untested against nuget.org.
+- The tag-move race (the guard tested `GITHUB_SHA` while the checkout fetched the tag ref) was found by independent review and is fixed by requiring `HEAD` to equal `GITHUB_SHA`. The fix is tested on a scratch repository only.
+- `dotnet` on the publish job's PATH, and which SDK the runner image picks, are unrun: that job has no `setup-dotnet` on purpose (the RPC publish job installs an SDK). If the first publish fails at a push step, adding `setup-dotnet` to the publish job is the one-step fix. `WorkflowTests` pins the publish job step by step, so the change also needs three edits there, made on purpose: the expected step texts (`PublishSteps`, which fixes the step count), the allow-list of actions in `PublishJobProblems`, and its forbidden-list entry for `actions/setup-dotnet`. Any change to a push line, a login or download input or a record check in that job needs its expected text in `PublishSteps` changed too.
+- The two pushes against nuget.org, and `--no-symbols` stopping the symbols push there, are untested (a local fake NuGet v3 server confirmed the CLI behaviour only).
+
+**A duplicate or failed push.** There is no `--skip-duplicate`: nuget.org answers 409 Conflict for a version it already holds, and a re-release of an existing version fails loudly. If the `.nupkg` push succeeds and the `.snupkg` push fails, a re-run fails with 409 on the `.nupkg`. Download the `packages` artefact of the run and push the symbols by hand with an API key created on nuget.org: `dotnet nuget push EccentricWare.Web3.Auditing.<version>.snupkg --api-key <key> --source https://api.nuget.org/v3/index.json`. A version that nuget.org holds can be unlisted, not reused: a fix needs a new version, which is the maintainer's decision. If the gates fail on a tag, nothing was published: fix the cause, delete the release and the tag, and publish again.
+
+**Platforms.** The workflows run on `ubuntu-24.04` only. The tests have been verified on Linux x64 alone, so Windows, macOS and arm64 jobs are not added: see [R-21](roadmap.md#other-items) and [R-35](roadmap.md#other-items).
+
+**Pins.** Every action is pinned to a commit with a version comment. A pin is updated by hand, checked against the action's tag (`WorkflowTests` checks the form, not the tag) ([R-36](roadmap.md#other-items)).
+
+**Switching to a tag trigger.** The sibling RPC package publishes when a `v*` tag is pushed. To do the same, replace the `release` trigger with `push: tags: ["v*"]` and make the publish job's `if` test `github.ref` instead of the event name; `WorkflowTests` pins the current form and changes with it.
 
 ## Definition of done
 

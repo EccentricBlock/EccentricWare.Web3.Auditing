@@ -25,7 +25,8 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 | `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. `NoKeyFlowTests` runs it over the memory writer and test doubles. `WriterBackedFlowTests` runs the same host over the EF Core writer on a real SQLite file with verified durability (a matching approval is COMMITTED and dispatched exactly once; a denied and an unknown decision are withheld and audited; an injected save failure and an unavailable store withhold; an UNKNOWN receipt withholds and `SyntheticHost.RetryAsync` then resolves as COMMITTED / `DuplicateRetry` and dispatches once; unverified durability gives ACCEPTED and withholds; a mirror's receipt is refused) and over the JSONL writer (a gate that requires COMMITTED never dispatches on ACCEPTED, the writer is rejected by `RequireDurableWriter`, and a route that deliberately accepts best-effort evidence dispatches once with ACCEPTED receipts). Failures are injected with the EF test kit's interceptors. No keys, no network, no secrets. |
 | `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them), `DocumentationTests` (what the page for docs lists, in `DocumentationTests.cs`, `DocumentationClaimTests.cs`, `EfDocumentationTests.cs` and `JsonlDocumentationTests.cs`), `EfMigrationSample.cs` with `EfMigrationSampleTests` (the migration sample on the EF page, applied to a new SQLite database) and `WriterSwitchingTests` (the order of checks and the combination rules of the writers). |
 | `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `EfTestKit.cs` (a host's `AuditTestContext`, `TestContextFactory`, the interceptors that inject failures, `SqliteFile`, `RenamedProvider`), `ReferenceScanner` (a metadata and IL scan used to prove no EF Core reference outside the EF namespace), `BuildInputPaths`, `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `TempDirectory` (a unique directory under the temporary directory, deleted on dispose and by an assembly cleanup), `JsonlHarness` (a writer, its directory, a manual clock and an optional fault seam, with disposal in order), `FaultInjector` (fails or blocks a chosen write, an open, a close or a delete), `UnixModes`, `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
-| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references (the base class library and the two approved EF Core packages); one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, the package description (JSONL named first, then EF Core, then memory) and the nuspec dependency group (read from the restore's assets file), no reference outside the repository, no publishing workflow. |
+| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references (the base class library and the two approved EF Core packages); one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, the package description (JSONL named first, then EF Core, then memory) and the nuspec dependency group (read from the restore's assets file), no reference outside the repository. |
+| `WorkflowTests.cs`, `WorkflowTests.Scripts.cs`, `CheckPackageScriptTests.cs` | The two workflows under `.github/workflows` (`ci.yml`, `release.yml`) read as text, with no YAML library: every action pinned to a commit with a version comment, the workflow permissions `contents: read` and `id-token: write` exactly once, on the publish job of `release.yml`, no line of the gates job that mentions `permissions`, `environment` or `id-token`, the publish job's `needs`, its exact condition `github.event_name == 'release' && needs.gates.outputs.version != ''`, `production` environment and the serialised concurrency group `nuget-publish`, exactly the six listed steps with every code line of each (the pushes' `--source`, `--no-symbols` and `--api-key`, the login and download inputs, the record checks) and the two allowed actions (download-artifact and `NuGet/login`), no checkout, restore, build, pack, download tool or package code in it, the gates job and `ci.yml` each as an ordered pipeline (the SDK band, restore, build, both test runs, the vulnerable-package check with its `exit 1`, pack, the package check, the upload) with no `continue-on-error`, `|| true` or `set +e` anywhere, no expression inside any `run:` script, the exact record-hash comparison and file check before the login before every push, `NUGET_API_KEY` only in the env and script of the two push steps, the record of both packages, the job outputs and the upload paths, `NUGET_USER` as the only secret, `ubuntu-24.04` as the only runner, no persisted checkout credentials, the triggers, the version read from the props file with no override, and the release-event-only guard (the checked-out commit is the release commit, and it is on `main`). Each text rule is a function over the text, and `TheRule_FailsWhenItsMutationIsApplied` applies 73 mutations to the real text and expects each to be refused. `WorkflowTests.Scripts.cs` runs two real `run:` blocks of `release.yml` with `bash -eo pipefail`: the "Resolve version" step against a fake `dotnet` (a tag equal to the props version, with or without a leading `v`, passes; other tags, shell-looking tag text and a props version with build metadata fail; a manual run passes with an empty `release-version`) and the release-commit guard in a scratch git repository (tip of `main` and an older `main` commit pass; a commit not on `main`, a moved tag and a missing `origin/main` fail); they skip without bash and git on a developer machine and fail there when `GITHUB_ACTIONS=true` (`TestProcess.Require`, tested by `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere`). `CheckPackageScriptTests` runs `scripts/check-package.sh` (the package assertions both workflows make) on small packages built in the test, one sound and one broken per rule (including the README, the licence expression, a `packageTypes` element and the nuspec id and version of both packages); it skips without bash and unzip in the same way. |
 
 ## Writing a test that can fail
 
@@ -270,6 +271,108 @@ Edits to the pages, the code or the sample files, applied one at a time to a scr
 
 Run against the documentation tests as they are at the last commit, the edits to the durability numbers, the stored column, a package README anchor, a temporary path, a stale test name, an extra block in a `cs` and in a `c#` fence, two credential markers and the limit 64 to 65 all survived; only a changed C# block and a `python` fence were killed. That is the gap the stronger tests close.
 
+### Workflow test mutations
+
+Eleven edits to a copy of the workflow files, applied one at a time against `WorkflowTests` (the in-suite mutation check was left out of these runs), on 25 December 2026. Each edit failed the test named, and the files were restored afterwards. The suite also holds `TheRule_FailsWhenItsMutationIsApplied` (73 edits applied in memory to the real text), so the text rules stay checked. The two scripts that decide what is published are checked by running them: see the next section.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| the checkout action's commit replaced by `v7` | killed | `EveryAction_IsPinnedToACommit_WithAVersionComment` |
+| `id-token: write` added to the gates job | killed | `Permissions_AreContentsRead_AndIdTokenWriteIsOnTheReleasePublishJobOnly` |
+| `environment: production` removed | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the release tag expression put into a `run:` script | killed | `NoRunBlock_ContainsAnExpression_SoUntrustedTextReachesScriptsOnlyThroughEnv` (and the on-`main` guard test, because the edit replaced the guard's argument) |
+| the NuGet login step moved after the push steps | killed | `ThePublishJob_ChecksTheRecord_ThenLogsIn_ThenPushes_AndTheGatesNeverPublish` |
+| a second secret added | killed | `TheOnlySecret_IsNuGetUser_ReadOnceByTheLoginStep_AndNeverByCi` |
+| `ci.yml` runs on `windows-latest` | killed | `EveryJob_RunsOnUbuntu2404_BecauseOnlyLinuxX64IsVerified` |
+| the release trigger replaced by a `v*` tag push | killed | `TheTriggers_AreThePushToMainPullRequestAndManualRunForCi_AndAPublishedReleaseAndManualRunForRelease` |
+| `/p:Version=9.9.9` added to the pack command | killed | `TheVersion_ComesFromThePropsFile_AndNoCommandOverridesIt` |
+| the publish job's condition loses `github.event_name == 'release'` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the on-`main` check replaced by another command | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` (the test has since been renamed, because the guard grew a second check) |
+
+### Workflow test mutations, independent-review pass
+
+An independent review of the workflows applied 30 edits (on 25 December 2026): 10 were killed by a test of the rule, 3 were killed only by accident (a precondition of the in-suite mutation check failed, not the rule) and 17 survived. The review's findings name 20 of its edits that the tests did not properly kill (17 survived, 3 were killed only by accident); this pass re-applied 17 of the 20 (the first block below) and added 19 edits of its own (the second block). The review's per-edit list was not available to this pass. Two of the edits not re-applied here were named by the second review round and are re-applied in [the next section](#workflow-test-mutations-second-review-round): the `find` contents check removed from the verify step (it changed no behaviour while the pushes name explicit files, and is now pinned) and `dotnet-version: 10.0.x` (the Check SDK band step catches it at run time, and the tests now pin it). The third is not identified in what this pass was given. The review's other 10 edits were killed properly and are not re-applied. Each edit was applied to the files in a scratch copy, one at a time, against all of `WorkflowTests` and `CheckPackageScriptTests` except the in-suite mutation check (which fails on any changed file for the wrong reason), and the files were restored afterwards. Every edit was killed by a test of its own, in a run made after the test code was final; the same tests pass on the unmutated files.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| **Review survivors, now killed** | | |
+| the publish job's `if` gains `\|\| always()` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the clause `&& needs.gates.outputs.version != ''` removed from the publish job's `if` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the tag comparison made a prefix match (`!= "$props_version"*`) | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the whole tag-equals-props `if` block deleted from the version step | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| a `curl \| sh` step added to the publish job | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| `\|\| github.event_name == 'workflow_dispatch'` added to the publish job's `if` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the line that compares `RECORD_SHA256` with the record deleted from the verify step | killed | `ThePublishJob_ChecksTheRecord_ThenLogsIn_ThenPushes_AndTheGatesNeverPublish` |
+| `id-token: "write"` (quoted) in a `permissions:` block of the gates job | killed | `TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret` |
+| `environment: production` added to the gates job | killed | `TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret` |
+| `NUGET_API_KEY` set in the publish job's job-level `env:` | killed | `TheApiKey_IsReadOnlyByTheTwoPushSteps` |
+| the record step omits the `.snupkg` | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| the job output `package-record-sha256` wired to another step | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| the upload path list drops `package-hashes.sha256` | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| the on-`main` guard step's `if` changed to `== 'never'` | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` |
+| the on-`main` guard step's `if` removed | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` |
+| the nuspec id and version loop of `check-package.sh` covers the `.nupkg` only (a `.snupkg` nuspec version is not checked) | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the nuspec id check removed from `check-package.sh` | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| **Added by this pass** | | |
+| the guard's `HEAD` equals `GITHUB_SHA` check disabled (`if false`) | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` and `TheMainGuardStep_AcceptsOnlyTheCheckedOutReleaseCommitThatIsOnMain` |
+| the guard's ancestor check replaced by another command | killed | `TheGatesJob_ChecksTheCheckedOutCommitIsTheReleaseCommit_AndOnMain_ForReleaseEventsOnly` and `TheMainGuardStep_AcceptsOnlyTheCheckedOutReleaseCommitThatIsOnMain` |
+| the version step passes the tag through `eval` | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the version step's manual-run branch never taken | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the props SemVer check removed from the version step | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the tag SemVer check removed from the version step (the equality check kept) | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| every `v` removed from the tag (`${TAG_NAME//v/}`) | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| `[vV]` removed from the front of the tag | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the tag version passed through an unquoted `echo` | killed | `TheVersionStep_AcceptsOnlyATagThatEqualsThePropsVersion_AndNeverRunsTheTagText` |
+| the job output `version` wired to `package-version` | killed | `TheGatesJob_RecordsBothPackages_ExportsTheRecordHash_AndUploadsThePackagesAndTheRecord` |
+| `permissions: { "id-token": write }` (flow style) in the gates job | killed | `TheGatesJob_HasNoPermissionsEnvironmentOrIdToken_SoNothingItRunsCanReachTheOidcTokenOrTheUserSecret` |
+| `NUGET_API_KEY` set in the env of the "Show the dotnet CLI" step | killed | `TheApiKey_IsReadOnlyByTheTwoPushSteps` |
+| the `sha256sum --check --strict package-hashes.sha256` line deleted from the verify step | killed | `ThePublishJob_ChecksTheRecord_ThenLogsIn_ThenPushes_AndTheGatesNeverPublish` |
+| another action added to the publish job | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the README comparison removed from `check-package.sh` | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the licence expression check removed | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the `packageTypes` check removed | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the nuspec id and version loop covers the `.snupkg` only | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+| the licence expression matched as `GPL-3.0` (so `GPL-3.0-or-later` passes) | killed | `CheckPackageScriptTests.APackageThatBreaksARule_IsRefused` |
+
+Before the guard and the script were changed, the new tests failed on the old text for the stated reason: the two guard scenarios in which the checked-out commit is not the release commit exited 0 where 1 was required (the tag-move race), and three new data rows (the README differs, the licence expression differs, a `packageTypes` element is present) made `check-package.sh` exit 0 where 1 was required. The data rows for a differing nuspec id (in the `.nupkg`) and a differing nuspec version in the `.snupkg` pass on the old script too: they exist to kill the two script edits above. One edit of the pass was an equivalent mutant and is not counted: `${TAG_NAME##v}` for `${TAG_NAME#v}` (the longest match of a one-character pattern is that character).
+
+### Workflow test mutations, second review round
+
+A second independent review found that the publish job's steps were pinned only by their first line, that the gates job and `ci.yml` were not pinned at all, and that a few details survived (the concurrency group, the `find` check, the SDK band). Every edit below except the last row was first applied to the files with the tests as they were before this round, and each survived, with two exceptions (the last row is a new test): the first form of the "Show the dotnet CLI" edit (it named `NUGET_API_KEY`, which the key rule caught) was replaced by a form that does not, and removing the package-check step from `ci.yml` failed an unrelated rule (the version rule, which looks for `-getProperty:Version` in that step). Then the tests below were written (the whole publish step texts, the gates job and `ci.yml` as ordered pipelines with no `continue-on-error`, `|| true` or `set +e` anywhere, the concurrency group) and the edits were applied again, one at a time, to a scratch copy against all of `WorkflowTests` and `CheckPackageScriptTests` except the in-suite mutation check. Each was killed by a test of its own, and the same tests pass on the real files. The last row is an edit to the test helper, run by hand with a rebuild. The two edits the first review pass did not re-apply, the `find` check and `dotnet-version: 10.0.x`, are rows 7 and 26.
+
+| Mutation | Result | A test that failed |
+| --- | --- | --- |
+| the package push's `--source` changed to another host | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the symbols push's `--source` changed to another host | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the "Show the dotnet CLI" step runs a `python3 -c` that sends the environment to another host | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| `--no-symbols` removed from the package push | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the download step's `path` changed to `.` | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| a second input (`token-service-url`) added to the `NuGet/login` step | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the `find` contents check removed from the verify step | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the symbols push's `--api-key` changed to a literal | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the publish concurrency group made unique per run | killed | `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the "Check the package" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Test" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the gates job's vulnerable-package check ends in `exit 0` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| `continue-on-error: true` on the gates job's "Check the package" step | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the gates job's build command ends in `\|\| true` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Pack" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the gates job's invariant-globalization variable set to "0" | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Restore" step removed from the gates job | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| `continue-on-error: true` on the "Push the symbols" step | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` and `ThePublishJob_NeedsTheGates_RunsOnlyForAReleaseEvent_UsesProduction_AndRunsNoPackageCode` |
+| the vulnerable-package step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Pack and check the package" step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the invariant-globalization test step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `ci.yml`'s vulnerable-package check ends in `exit 0` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `continue-on-error: true` on `ci.yml`'s "Test" step | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `ci.yml`'s package check ends in `\|\| true` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the "Build" step removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| `dotnet-version: 10.0.1xx` loosened to `10.0.x` in `release.yml` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| `dotnet-version: 10.0.1xx` loosened to `10.0.x` in `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the `[[ "$sdk" == 10.0.1* ]]` line removed from `release.yml` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
+| the `[[ "$sdk" == 10.0.1* ]]` line removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
+| the `GITHUB_ACTIONS` check in `TestProcess.RequireOnPath` made to never match (needs a rebuild: run by hand) | killed | `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere` |
+
 ### Mutation totals for the branch
 
 The counts below are of what the tables and lists on this page name. The areas count differently (an edit, a clause of a table row, a table row), so the total adds the counts each area lists and is not a count of distinct source mutations. An edit that survived at first and was killed after a test was added counts as killed. Survivors are the edits that still survive.
@@ -284,7 +387,10 @@ The counts below are of what the tables and lists on this page name. The areas c
 | The EF Core writer, audit-correction pass | 10 | 10 | 0 | the "Edits" column. Nine were killed by tests and one by a setup assertion in a smoke run |
 | The canonical encoder, audit-correction pass | 1 | 1 | 0 | the one edit |
 | The documentation tests | 40 | 37 | 3 | the table rows: the three survivors are in the pages, named in the table |
-| **The branch** | **252** | **245** | **7** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 survived |
+| The workflow tests, first pass (edits to the files) | 11 | 11 | 0 | the table rows; the in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` are not counted |
+| The workflow and package-script tests, independent-review pass | 36 | 36 | 0 | the 36 rows of that table: 17 edits the review's tests did not properly kill (the findings name them) and 19 added by the pass. Seven of the 36 edits are to `scripts/check-package.sh` (two of the review's, five new). The review's other edits are not counted (see the section), and the in-memory edits are not counted |
+| The workflow and package-script tests, second review round | 30 | 30 | 0 | the 30 rows of that table: 29 edits to the workflows and 1 to the test helper. The 44 + 29 in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` (73 in all) are not counted |
+| **The branch** | **329** | **322** | **7** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 survived |
 
 ## Verification matrix
 
@@ -318,6 +424,22 @@ Run on 24 December 2026 on the working tree that became the audit-corrections co
 | `dotnet msbuild -getItem` for the three projects | no `deps/`, `docs/specs` or `scratchpad` input |
 
 A first series of ten runs failed one test every time. The cause was a stale binary: a mutation had been built, the source was restored, and the runs used `--no-build`. After a clean `--no-incremental` rebuild the series was repeated and passed. This is the trap the Mutation checks section warns about; the table above is the repeated series. The Native AOT checks and the benchmarks were not part of this run: their evidence is in [performance](../performance.md) and the `aot-*.txt` files.
+
+## Continuous integration
+
+Two workflows exist in `.github/workflows` on the feature branch. **Neither has run on GitHub**: the first run of `ci.yml` is the pull request and the first run of `release.yml` is the first release. What follows is what they are written to do, checked locally by running each shell step with the same flags and by `actionlint`, not a record of a run.
+
+`ci.yml` (push to `main`, pull request, manual run; one job on `ubuntu-24.04`) installs only the SDK 10.0.1xx band into a private folder (the runner image's newer bands would otherwise satisfy `global.json`'s `latestFeature`), restores and builds the solution in Release (warnings are errors; the benchmark project is compiled, never run), runs the test suite with `--blame-hang-timeout 10m` and a TRX log, runs it again with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, fails if `dotnet list package --vulnerable --include-transitive` reports a vulnerable package, packs to a folder outside the checkout and runs `scripts/check-package.sh` on the result, and uploads the TRX files. `release.yml` repeats these gates (without the TRX logger) before it publishes: see [Releasing](change-checklist.md#releasing-through-releaseyml). The vulnerable-package step reads a live advisory feed, so a new advisory against any package (test and benchmark dependencies included) can fail pull requests and the release gates until it is fixed. What is still unverified until the first runs on GitHub is listed in [Releasing](change-checklist.md#releasing-through-releaseyml) under "Not verified until the first runs".
+
+What CI does **not** run, so it is still the verification matrix's job:
+
+| Not in CI | Where it stays |
+| --- | --- |
+| Windows, macOS and arm64 | The tests have been verified on Linux x64 only ([R-21](roadmap.md#other-items)); jobs for the other platforms are [R-35](roadmap.md#other-items) |
+| Ten consecutive full runs (the flake check) | Matrix step 3; CI runs the suite once, plus once under invariant globalization |
+| The documentation tests run from a copy under a differently named folder | Matrix step 5 |
+| The dependency graph review, the `-getItem` build-input check, Native AOT and trim | Matrix steps 6, 8 and 9 (CI checks the vulnerable list and the packed dependency group only) |
+| Benchmarks | Matrix step 10; never in CI |
 
 ## Measurement
 

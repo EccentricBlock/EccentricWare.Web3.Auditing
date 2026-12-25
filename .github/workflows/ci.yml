@@ -1,0 +1,108 @@
+name: CI
+
+# Build, test and pack on every push to main and every pull request. This workflow never publishes: release.yml does.
+#
+# Linux x64 (ubuntu-24.04) only. The tests have been verified on that platform alone: Windows, macOS and arm64 are
+# untested (roadmap R-21), so a job for any of them would fail for known, unverified reasons. Add them only after R-21.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only pull-request runs share a group (per PR ref), so a new push to a PR cancels its superseded run. Every other run
+# gets a group of its own through run_id and is never cancelled, so each commit on main keeps a complete run and a failure
+# is attributed to the commit that caused it.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# bash with -eo pipefail, so a failing command on the left of a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  build-test-pack:
+    name: Build, test and pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner image ships newer SDK bands in /usr/share/dotnet, and global.json (10.0.100,
+      # latestFeature) would pick the newest. setup-dotnet installs into DOTNET_INSTALL_DIR, prepends
+      # it to PATH and exports DOTNET_ROOT, so an empty folder leaves only the band installed below.
+      # The runner context is not available in job-level env, hence GITHUB_ENV.
+      - name: Use a private .NET install folder
+        run: echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet" >> "$GITHUB_ENV"
+
+      # Pinned to the 1xx band: the analyzers and warnings-as-errors are verified on SDK 10.0.1xx (10.0.116).
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.1xx
+
+      - name: Check SDK band
+        run: |
+          dotnet --list-sdks
+          sdk="$(dotnet --version)"
+          echo "SDK $sdk from $(command -v dotnet), DOTNET_ROOT=$DOTNET_ROOT"
+          [[ "$sdk" == 10.0.1* ]]
+          [[ "$(command -v dotnet)" == "$DOTNET_INSTALL_DIR/dotnet" ]]
+          [[ "$DOTNET_ROOT" == "$DOTNET_INSTALL_DIR" ]]
+
+      - name: Restore
+        run: dotnet restore EccentricWare.Web3.Auditing.slnx
+
+      # Builds the library, the tests and the benchmark project (compiled only, never run). Warnings are errors
+      # (Directory.Build.props).
+      - name: Build
+        run: dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-restore
+
+      - name: Test
+        run: >
+          dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 10m
+          --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+
+      # Invariant globalization: the tests that need ICU normalisation skip by design (TestEnv), so zero failures is the bar.
+      - name: Test with invariant globalization
+        env:
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+        run: >
+          dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 10m
+          --logger "trx;LogFileName=test-results-invariant.trx" --results-directory TestResults
+
+      # dotnet list exits 0 when it finds vulnerable packages, so the step greps for the header it prints for each project.
+      # An unreachable package source makes the command itself fail.
+      - name: Check for vulnerable packages
+        run: |
+          dotnet list EccentricWare.Web3.Auditing.slnx package --vulnerable --include-transitive | tee "$RUNNER_TEMP/vulnerable.log"
+          if grep -q "has the following vulnerable packages" "$RUNNER_TEMP/vulnerable.log"; then
+            echo "A project resolves a vulnerable package (see above)." >&2
+            exit 1
+          fi
+
+      # The same package assertions release.yml makes before it publishes, on a package packed to a folder outside the checkout.
+      - name: Pack and check the package
+        run: |
+          dotnet pack src/EccentricWare.Web3.Auditing -c Release --no-build -o "$RUNNER_TEMP/packages" /p:RepositoryCommit="$GITHUB_SHA"
+          version="$(dotnet msbuild src/EccentricWare.Web3.Auditing -getProperty:Version)"
+          bash scripts/check-package.sh "$RUNNER_TEMP/packages" "$version"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 14

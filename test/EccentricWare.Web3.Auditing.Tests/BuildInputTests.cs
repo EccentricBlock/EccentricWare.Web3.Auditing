@@ -4,8 +4,8 @@ namespace EccentricWare.Web3.Auditing.Tests;
 
 /// <summary>
 /// Cheap automated checks of invariants that are otherwise held only by review: the single version input, no tag-derived or baseline input,
-/// no project reference outside this repository, nothing under the git-ignored local folders as a build input, and no workflow
-/// that publishes. They read the working tree and need the repository layout.
+/// no project reference outside this repository and nothing under the git-ignored local folders as a build input. The workflows
+/// are checked in <c>WorkflowTests</c>. They read the working tree and need the repository layout.
 /// </summary>
 [TestClass]
 public sealed class BuildInputTests
@@ -225,24 +225,6 @@ public sealed class BuildInputTests
         Assert.IsNotEmpty(libraries.Where(l => l.StartsWith("Microsoft.EntityFrameworkCore/", StringComparison.Ordinal)).ToArray());
         string[] forbidden = ["Sqlite", "SQLitePCLRaw", "Npgsql", "SqlClient", "InMemory", "EntityFrameworkCore.Design", "EntityFrameworkCore.Tools"];
         Assert.IsEmpty(libraries.Where(l => forbidden.Any(f => l.Contains(f, StringComparison.OrdinalIgnoreCase))).ToArray(), "the shipping project resolves a provider or a design-time package");
-    }
-
-    [TestMethod]
-    public void AnyWorkflow_DoesNotTriggerOnTagsOrPublish()
-    {
-        string workflows = Path.Combine(Root, ".github", "workflows");
-        if (!Directory.Exists(workflows))
-        {
-            return; // none exist yet, which is the intended state for this increment
-        }
-
-        foreach (string file in Directory.EnumerateFiles(workflows))
-        {
-            string text = File.ReadAllText(file);
-            Assert.DoesNotContain("tags:", text, $"{Relative(file)} triggers on tags");
-            Assert.DoesNotContain("nuget push", text, StringComparison.OrdinalIgnoreCase, $"{Relative(file)} publishes");
-            Assert.DoesNotContain("release", text, StringComparison.OrdinalIgnoreCase, $"{Relative(file)} mentions a release");
-        }
     }
 
     private static string FindRoot()
