@@ -530,6 +530,15 @@ The maintainer answered the [questions](#questions-for-the-maintainer) on 25 Dec
 
 One reading of these, **awaiting confirmation**, was stated to the maintainer: with one pull request, the PostgreSQL COMMITTED rule is a commit of its own on the same branch instead of a separate branch and pull request. Merging the pull request accepts the rule; reverting that commit beforehand leaves PostgreSQL as it is today.
 
+### Decided during implementation (third increment): canonical record parser
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| Stored records are parsed by an internal `AuditCanonicalParser`: the event is built by its public constructor and accepted only when the canonical encoder reproduces the stored bytes. No separate strictness checks and no `System.Text.Json`. | One owner for strictness: what the encoder cannot produce cannot be accepted. | Awaiting confirmation |
+| A later plain version number gives `UnsupportedSchemaVersion`; everything else that is not canonical gives `Corrupt`. | A later format's limits are unknown. A tampered row can be made to read as a later version, so a reader treats that result as a failed row. | Awaiting confirmation |
+| Known limit: a record from a later release that added an enum value, or loosened a field rule, without changing `CurrentSchemaVersion` reads as `Corrupt`. | The adopted [version policy](../compatibility-and-versioning.md#policy) bumps the schema for a member name, order, encoding or presence rule, not for a new enum value. Changing that policy is the maintainer's decision. | Awaiting confirmation |
+| Known limit: under invariant globalisation a stored record with a non-ASCII identifier reads as `Corrupt`. | The constructor fails closed there, so such a process cannot validate records a normal process wrote. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

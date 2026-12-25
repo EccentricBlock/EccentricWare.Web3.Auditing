@@ -19,7 +19,7 @@ A filter takes `FullyQualifiedName~Fragment` (contains), for example a class nam
 
 | Folder | What it covers |
 | --- | --- |
-| `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
+| `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. The strict record parser (`AuditCanonicalParserTests`): every valid shape from the independent encoder, hand-written and seeded damaged records, no exception and no event unless canonical, and allocation no more than building the event. |
 | `Ef/` | The EF Core writer on real SQLite files (`EfModelTests`: the table, key, index, columns and staging; `EfAuditWriterReceiptTests`: COMMITTED only with verified durability, retries, conflicts, size, the order of the checks, ambient and context transactions, failures before the save; `EfAuditWriterResolutionTests`: the one resolution read and its branches, the timeouts, a lock held by another connection; `EfAuditWriterConcurrencyTests`: admission, saturation, cancellation while waiting, several writers on one file; `EfAuditWriterBatteryTests`: the shared outcome battery with durability verified and unverified; `EfAuditWriterJournalModeTests`: the journal-mode condition of COMMITTED; `EfAuditWriterFaultTests`: a context that fails to dispose, a missing audit table, a context with no provider; `EfAuditWriterOptionsTests`; `EfBoundaryTests`: no EF type outside the EF namespace, no provider in the shipping assembly, no `Task.Run` or `EnsureCreated`, the trim and AOT annotations). `PostgresFixtureSpikeTests` proves the two PostgreSQL fixtures of `TestSupport/PostgresServer.cs` (durability settings by `SHOW`, a loopback-only port); it starts containers, so it needs a Docker daemon and is inconclusive unless `AUDITING_PG_HEAVY=1`. No other test uses Docker. |
 | `Writer/` | The JSONL writer (`JsonlAuditWriter*Tests`: format against the independent encoder, options, receipts and the dedup window, the window after retention deletes a file (`JsonlAuditWriterRetentionWindowTests`), file-name order and overflow (`JsonlAuditWriterFileOrderAndOverflowTests`), persistent write failures (`JsonlAuditWriterPersistentFailureTests`), rotation, quota and expiry with a manual clock, incomplete tail, ownership and Unix permissions, injected write failures, admission, cancellation and concurrent producers), and `WriterThreadingBoundaryTests`, an IL scan that the JSONL and memory writers start no task, thread, timer or parallel work in any method, lambda or state machine. Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
 | `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. `NoKeyFlowTests` runs it over the memory writer and test doubles. `WriterBackedFlowTests` runs the same host over the EF Core writer on a real SQLite file with verified durability (a matching approval is COMMITTED and dispatched exactly once; a denied and an unknown decision are withheld and audited; an injected save failure and an unavailable store withhold; an UNKNOWN receipt withholds and `SyntheticHost.RetryAsync` then resolves as COMMITTED / `DuplicateRetry` and dispatches once; unverified durability gives ACCEPTED and withholds; a mirror's receipt is refused) and over the JSONL writer (a gate that requires COMMITTED never dispatches on ACCEPTED, the writer is rejected by `RequireDurableWriter`, and a route that deliberately accepts best-effort evidence dispatches once with ACCEPTED receipts). Failures are injected with the EF test kit's interceptors. No keys, no network, no secrets. |
@@ -372,6 +372,32 @@ A second independent review found that the publish job's steps were pinned only 
 | the `[[ "$sdk" == 10.0.1* ]]` line removed from `release.yml` | killed | `TheGatesJob_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckPackAndCheck_InOrder_AndNothingSwallowsAFailure` |
 | the `[[ "$sdk" == 10.0.1* ]]` line removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
 | the `GITHUB_ACTIONS` check in `TestProcess.RequireOnPath` made to never match (needs a rebuild: run by hand) | killed | `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere` |
+
+### Record parser mutations
+
+One edit at a time on `AuditCanonicalParser.cs`, rebuilt after each, in a scratch copy. 19 edits, each killed by the named test. The size-limit edit first survived and was killed by a test added for it.
+
+| Mutation | A test that failed |
+| --- | --- |
+| Accept without comparing bytes | `EveryTruncationOfARecord_IsCorrupt` |
+| Publish the event before comparing | `ANonCanonicalSpelling_IsCorrupt` |
+| Later version treated as current | `ALaterSchemaVersion_IsUnsupported_AndNothingElseIsInterpreted` |
+| Current version treated as later | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| Any byte may follow a later version | `AVersionThatIsNotAPlainLaterNumber_IsCorrupt` |
+| Size limit applied before the version | `ALaterSchemaVersion_IsUnsupported_AndNothingElseIsInterpreted` |
+| Constructor rejection escapes | `AValueTheConstructorRejects_IsCorrupt_AndNothingIsThrown` |
+| Digit cap removed | `AVersionThatIsNotAPlainLaterNumber_IsCorrupt` |
+| Leading zero accepted | `AVersionThatIsNotAPlainLaterNumber_IsCorrupt` |
+| List overflow unchecked | `AListBeyondItsLimit_IsCorrupt_AndNothingIsThrown` |
+| Name tables include "none" | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| `withheld` ignored | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| Optional members out of order | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| Gap codes dropped | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| List stops after one element | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| One extra string per record | `Parsing_AllocatesNoMoreThanBuildingTheEventFromNewStrings` |
+| The result's zero value means success | `TheResultsZeroValue_IsCorrupt` |
+| Size limit removed | `ARecordOverTheSizeLimit_IsRefusedBeforeAnyValueIsRead` |
+| Size comparison removed | `AnythingBeforeOrAfterTheRecord_IsCorrupt` |
 
 ### Mutation totals for the branch
 
