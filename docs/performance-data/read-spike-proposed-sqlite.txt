@@ -1,0 +1,68 @@
+# spike proposed-sqlite 2026-12-25T20:32Z
+# load_before=7.80 9.39 11.69
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+accessor provider=sqlite accessor=read_only rows=1000 bytes_min=1062 bytes_med=1062 us_p50=359.8 us_p99=454.0 us_mean=369.1 n=50
+accessor provider=sqlite accessor=GetString rows=1000 bytes_min=49062 bytes_med=49062 us_p50=719.2 us_p99=890.6 us_mean=730.0 n=50
+accessor provider=sqlite accessor=GetBytes rows=1000 bytes_min=105094 bytes_med=105094 us_p50=865.1 us_p99=1047.6 us_mean=885.4 n=50
+accessor provider=sqlite accessor=GetChars rows=1000 bytes_min=3385094 bytes_med=3385094 us_p50=1404.9 us_p99=2041.0 us_mean=1477.3 n=50
+proposed provider=sqlite factory=pooled query=Point rows=1 round=0 bytes_min=7913 bytes_med=7913 us_p50=61.9 us_p99=164.2 us_mean=65.2 n=750
+cpu provider=sqlite factory=pooled query=Point rows=1 round=0 callers=1 calls=36312 reads_per_s=24192 client_cpu_us_per_call=63 us_p50=29 us_p99=101
+proposed provider=sqlite factory=pooled query=Point rows=1 round=1 bytes_min=7843 bytes_med=7843 us_p50=25.7 us_p99=77.6 us_mean=27.8 n=750
+cpu provider=sqlite factory=pooled query=Point rows=1 round=1 callers=1 calls=50835 reads_per_s=33886 client_cpu_us_per_call=30 us_p50=26 us_p99=54
+proposed provider=sqlite factory=pooled query=ByOperation rows=1 round=0 bytes_min=8571 bytes_med=8571 us_p50=46.2 us_p99=82.8 us_mean=48.3 n=750
+cpu provider=sqlite factory=pooled query=ByOperation rows=1 round=0 callers=1 calls=25706 reads_per_s=17137 client_cpu_us_per_call=59 us_p50=52 us_p99=132
+proposed provider=sqlite factory=pooled query=ByOperation rows=1 round=1 bytes_min=8571 bytes_med=8571 us_p50=51.0 us_p99=178.5 us_mean=58.2 n=750
+cpu provider=sqlite factory=pooled query=ByOperation rows=1 round=1 callers=1 calls=27081 reads_per_s=18054 client_cpu_us_per_call=56 us_p50=50 us_p99=114
+proposed provider=sqlite factory=pooled query=ByOperation rows=50 round=0 bytes_min=25963 bytes_med=25963 us_p50=155.5 us_p99=325.1 us_mean=163.9 n=750
+cpu provider=sqlite factory=pooled query=ByOperation rows=50 round=0 callers=1 calls=9070 reads_per_s=6047 client_cpu_us_per_call=166 us_p50=155 us_p99=332
+proposed provider=sqlite factory=pooled query=ByOperation rows=50 round=1 bytes_min=25963 bytes_med=25963 us_p50=161.5 us_p99=301.4 us_mean=175.7 n=750
+cpu provider=sqlite factory=pooled query=ByOperation rows=50 round=1 callers=1 calls=9140 reads_per_s=6093 client_cpu_us_per_call=166 us_p50=150 us_p99=315
+proposed provider=sqlite factory=pooled query=ByOperation rows=1000 round=0 bytes_min=360443 bytes_med=360443 us_p50=2229.0 us_p99=3476.4 us_mean=2298.6 n=150
+cpu provider=sqlite factory=pooled query=ByOperation rows=1000 round=0 callers=1 calls=667 reads_per_s=444 client_cpu_us_per_call=2267 us_p50=2171 us_p99=3252
+proposed provider=sqlite factory=pooled query=ByOperation rows=1000 round=1 bytes_min=360443 bytes_med=360443 us_p50=2196.4 us_p99=4089.9 us_mean=2260.3 n=150
+cpu provider=sqlite factory=pooled query=ByOperation rows=1000 round=1 callers=1 calls=686 reads_per_s=457 client_cpu_us_per_call=2193 us_p50=2123 us_p99=3135
+proposed provider=sqlite factory=pooled query=TimePage rows=1 round=0 bytes_min=8819 bytes_med=8819 us_p50=51.0 us_p99=139.1 us_mean=53.1 n=750
+cpu provider=sqlite factory=pooled query=TimePage rows=1 round=0 callers=1 calls=26306 reads_per_s=17536 client_cpu_us_per_call=58 us_p50=50 us_p99=104
+proposed provider=sqlite factory=pooled query=TimePage rows=1 round=1 bytes_min=8819 bytes_med=8819 us_p50=49.3 us_p99=133.3 us_mean=52.5 n=750
+cpu provider=sqlite factory=pooled query=TimePage rows=1 round=1 callers=1 calls=26189 reads_per_s=17459 client_cpu_us_per_call=59 us_p50=51 us_p99=115
+proposed provider=sqlite factory=pooled query=TimePage rows=50 round=0 bytes_min=26603 bytes_med=26603 us_p50=148.2 us_p99=260.3 us_mean=154.3 n=750
+cpu provider=sqlite factory=pooled query=TimePage rows=50 round=0 callers=1 calls=9304 reads_per_s=6202 client_cpu_us_per_call=162 us_p50=146 us_p99=307
+proposed provider=sqlite factory=pooled query=TimePage rows=50 round=1 bytes_min=26603 bytes_med=26603 us_p50=146.9 us_p99=251.3 us_mean=152.3 n=750
+cpu provider=sqlite factory=pooled query=TimePage rows=50 round=1 callers=1 calls=9543 reads_per_s=6361 client_cpu_us_per_call=158 us_p50=147 us_p99=296
+proposed provider=sqlite factory=pooled query=TimePage rows=1000 round=0 bytes_min=368683 bytes_med=368683 us_p50=2315.9 us_p99=3821.3 us_mean=2438.4 n=150
+cpu provider=sqlite factory=pooled query=TimePage rows=1000 round=0 callers=1 calls=701 reads_per_s=467 client_cpu_us_per_call=2149 us_p50=2053 us_p99=3373
+proposed provider=sqlite factory=pooled query=TimePage rows=1000 round=1 bytes_min=368683 bytes_med=368683 us_p50=2013.5 us_p99=3507.6 us_mean=2090.5 n=150
+cpu provider=sqlite factory=pooled query=TimePage rows=1000 round=1 callers=1 calls=717 reads_per_s=478 client_cpu_us_per_call=2096 us_p50=2036 us_p99=3116
+proposed provider=sqlite factory=fresh query=Point rows=1 round=0 bytes_min=44672 bytes_med=44672 us_p50=156.6 us_p99=495.7 us_mean=177.2 n=750
+cpu provider=sqlite factory=fresh query=Point rows=1 round=0 callers=1 calls=16766 reads_per_s=11177 client_cpu_us_per_call=114 us_p50=72 us_p99=258
+proposed provider=sqlite factory=fresh query=Point rows=1 round=1 bytes_min=44560 bytes_med=44560 us_p50=66.1 us_p99=196.8 us_mean=72.1 n=750
+cpu provider=sqlite factory=fresh query=Point rows=1 round=1 callers=1 calls=19168 reads_per_s=12778 client_cpu_us_per_call=79 us_p50=69 us_p99=198
+proposed provider=sqlite factory=fresh query=ByOperation rows=1 round=0 bytes_min=45288 bytes_med=45288 us_p50=99.5 us_p99=316.5 us_mean=111.2 n=750
+cpu provider=sqlite factory=fresh query=ByOperation rows=1 round=0 callers=1 calls=13450 reads_per_s=8966 client_cpu_us_per_call=112 us_p50=100 us_p99=280
+proposed provider=sqlite factory=fresh query=ByOperation rows=1 round=1 bytes_min=45288 bytes_med=45288 us_p50=97.4 us_p99=291.4 us_mean=105.7 n=750
+cpu provider=sqlite factory=fresh query=ByOperation rows=1 round=1 callers=1 calls=13178 reads_per_s=8785 client_cpu_us_per_call=114 us_p50=100 us_p99=273
+proposed provider=sqlite factory=fresh query=ByOperation rows=50 round=0 bytes_min=62680 bytes_med=62680 us_p50=206.6 us_p99=376.2 us_mean=217.5 n=750
+cpu provider=sqlite factory=fresh query=ByOperation rows=50 round=0 callers=1 calls=6148 reads_per_s=4098 client_cpu_us_per_call=245 us_p50=216 us_p99=538
+proposed provider=sqlite factory=fresh query=ByOperation rows=50 round=1 bytes_min=62660 bytes_med=62680 us_p50=224.0 us_p99=674.3 us_mean=270.8 n=750
+cpu provider=sqlite factory=fresh query=ByOperation rows=50 round=1 callers=1 calls=5910 reads_per_s=3940 client_cpu_us_per_call=253 us_p50=217 us_p99=619
+proposed provider=sqlite factory=fresh query=ByOperation rows=1000 round=0 bytes_min=397242 bytes_med=397242 us_p50=2281.1 us_p99=3399.3 us_mean=2332.2 n=150
+cpu provider=sqlite factory=fresh query=ByOperation rows=1000 round=0 callers=1 calls=636 reads_per_s=423 client_cpu_us_per_call=2371 us_p50=2258 us_p99=3766
+proposed provider=sqlite factory=fresh query=ByOperation rows=1000 round=1 bytes_min=397242 bytes_med=397242 us_p50=2262.7 us_p99=3339.3 us_mean=2316.7 n=150
+cpu provider=sqlite factory=fresh query=ByOperation rows=1000 round=1 callers=1 calls=613 reads_per_s=408 client_cpu_us_per_call=2452 us_p50=2299 us_p99=3955
+proposed provider=sqlite factory=fresh query=TimePage rows=1 round=0 bytes_min=45536 bytes_med=45536 us_p50=103.1 us_p99=295.8 us_mean=118.0 n=750
+cpu provider=sqlite factory=fresh query=TimePage rows=1 round=0 callers=1 calls=12946 reads_per_s=8630 client_cpu_us_per_call=117 us_p50=102 us_p99=285
+proposed provider=sqlite factory=fresh query=TimePage rows=1 round=1 bytes_min=45536 bytes_med=45536 us_p50=98.4 us_p99=242.0 us_mean=106.6 n=750
+cpu provider=sqlite factory=fresh query=TimePage rows=1 round=1 callers=1 calls=12979 reads_per_s=8652 client_cpu_us_per_call=116 us_p50=101 us_p99=305
+proposed provider=sqlite factory=fresh query=TimePage rows=50 round=0 bytes_min=63320 bytes_med=63320 us_p50=194.4 us_p99=420.8 us_mean=208.0 n=750
+cpu provider=sqlite factory=fresh query=TimePage rows=50 round=0 callers=1 calls=6653 reads_per_s=4435 client_cpu_us_per_call=227 us_p50=202 us_p99=537
+proposed provider=sqlite factory=fresh query=TimePage rows=50 round=1 bytes_min=63320 bytes_med=63320 us_p50=185.4 us_p99=422.7 us_mean=199.5 n=750
+cpu provider=sqlite factory=fresh query=TimePage rows=50 round=1 callers=1 calls=6687 reads_per_s=4458 client_cpu_us_per_call=225 us_p50=203 us_p99=564
+proposed provider=sqlite factory=fresh query=TimePage rows=1000 round=0 bytes_min=405482 bytes_med=405482 us_p50=2069.6 us_p99=3899.8 us_mean=2162.8 n=150
+cpu provider=sqlite factory=fresh query=TimePage rows=1000 round=0 callers=1 calls=600 reads_per_s=400 client_cpu_us_per_call=2504 us_p50=2262 us_p99=5063
+proposed provider=sqlite factory=fresh query=TimePage rows=1000 round=1 bytes_min=405482 bytes_med=405482 us_p50=2389.2 us_p99=4597.3 us_mean=2615.5 n=150
+cpu provider=sqlite factory=fresh query=TimePage rows=1000 round=1 callers=1 calls=670 reads_per_s=447 client_cpu_us_per_call=2241 us_p50=2145 us_p99=3490
+writer provider=sqlite factory=fresh includes_event_construction=true bytes_min=69873 bytes_med=69945 us_p50=1577.5 us_p99=3995.6 us_mean=1690.2 n=500
+writer provider=sqlite factory=pooled includes_event_construction=true bytes_min=31602 bytes_med=31602 us_p50=1128.9 us_p99=2496.7 us_mean=1170.9 n=500
+writer provider=sqlite factory=pooled includes_event_construction=true bytes_min=31602 bytes_med=31602 us_p50=1068.7 us_p99=3132.1 us_mean=1138.8 n=500
+writer provider=sqlite factory=fresh includes_event_construction=true bytes_min=69873 bytes_med=69873 us_p50=1179.2 us_p99=3965.3 us_mean=1338.8 n=500
+# load_after=6.09 8.62 11.29

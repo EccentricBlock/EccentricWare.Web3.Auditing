@@ -1,0 +1,25 @@
+# spike shapes-sqlite 2026-12-25T19:59Z
+# load_before=18.71 15.36 15.63
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+provider=sqlite rows=1 shape=A_ef_compiled bytes_min=46411 bytes_med=46411 us_p50=322.8 us_p99=714.4 us_mean=365.3 n=1000
+provider=sqlite rows=1 shape=A2_ef_linq bytes_min=67201 bytes_med=67201 us_p50=555.4 us_p99=1202.0 us_mean=635.5 n=1000
+provider=sqlite rows=1 shape=B_ef_compiled_pooled bytes_min=10357 bytes_med=10357 us_p50=138.8 us_p99=362.5 us_mean=154.4 n=1000
+provider=sqlite rows=1 shape=C_raw_strings bytes_min=44734 bytes_med=44734 us_p50=291.6 us_p99=673.1 us_mean=335.0 n=1000
+provider=sqlite rows=1 shape=C_raw_strings_pooled bytes_min=7910 bytes_med=7910 us_p50=86.2 us_p99=319.2 us_mean=100.2 n=1000
+provider=sqlite rows=1 shape=D_raw_utf8_getchars bytes_min=103768 bytes_med=104264 us_p50=467.7 us_p99=889.0 us_mean=491.5 n=1000
+provider=sqlite rows=1 shape=D2_raw_utf8_getbytes bytes_min=83047 bytes_med=83047 us_p50=295.3 us_p99=722.7 us_mean=339.5 n=1000
+provider=sqlite rows=50 shape=A_ef_compiled bytes_min=73197 bytes_med=73197 us_p50=349.4 us_p99=752.1 us_mean=381.4 n=1000
+provider=sqlite rows=50 shape=A2_ef_linq bytes_min=93530 bytes_med=93530 us_p50=375.5 us_p99=806.9 us_mean=415.5 n=1000
+provider=sqlite rows=50 shape=B_ef_compiled_pooled bytes_min=37240 bytes_med=37240 us_p50=190.1 us_p99=436.3 us_mean=225.8 n=1000
+provider=sqlite rows=50 shape=C_raw_strings bytes_min=62288 bytes_med=62288 us_p50=196.2 us_p99=457.4 us_mean=214.7 n=1000
+provider=sqlite rows=50 shape=C_raw_strings_pooled bytes_min=25576 bytes_med=25576 us_p50=150.0 us_p99=316.0 us_mean=163.8 n=1000
+provider=sqlite rows=50 shape=D_raw_utf8_getchars bytes_min=3034763 bytes_med=3034763 us_p50=2987.3 us_p99=5363.2 us_mean=3198.2 n=1000
+provider=sqlite rows=50 shape=D2_raw_utf8_getbytes bytes_min=2050514 bytes_med=2050514 us_p50=3150.0 us_p99=6039.6 us_mean=3397.0 n=1000
+provider=sqlite rows=1000 shape=A_ef_compiled bytes_min=597779 bytes_med=597779 us_p50=4326.5 us_p99=8187.2 us_mean=4484.2 n=200
+provider=sqlite rows=1000 shape=A2_ef_linq bytes_min=617887 bytes_med=617970 us_p50=4255.0 us_p99=8499.3 us_mean=4515.3 n=200
+provider=sqlite rows=1000 shape=B_ef_compiled_pooled bytes_min=561624 bytes_med=561706 us_p50=3935.8 us_p99=6913.0 us_mean=4010.0 n=200
+provider=sqlite rows=1000 shape=C_raw_strings bytes_min=404494 bytes_med=404494 us_p50=2706.8 us_p99=4781.9 us_mean=2995.9 n=200
+provider=sqlite rows=1000 shape=C_raw_strings_pooled bytes_min=367642 bytes_med=367642 us_p50=2481.4 us_p99=4478.9 us_mean=2751.4 n=200
+provider=sqlite rows=1000 shape=D_raw_utf8_getchars bytes_min=59839578 bytes_med=59839578 us_p50=48642.5 us_p99=58329.3 us_mean=49062.6 n=200
+provider=sqlite rows=1000 shape=D2_raw_utf8_getbytes bytes_min=40159578 bytes_med=40159578 us_p50=42461.9 us_p99=53099.5 us_mean=42818.8 n=200
+# load_after=12.58 14.25 15.25

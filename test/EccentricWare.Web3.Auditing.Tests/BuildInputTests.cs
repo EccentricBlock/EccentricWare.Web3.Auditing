@@ -71,12 +71,14 @@ public sealed class BuildInputTests
         string props = Path.Combine(Root, "Directory.Packages.props");
         string[] pins = [.. XDocument.Load(props).Descendants().Where(e => e.Name.LocalName == "PackageVersion").Select(e => $"{e.Attribute("Include")!.Value} {e.Attribute("Version")!.Value}")];
 
-        // Runtime (shipping): the two EF Core packages the maintainer approved. Tests and benchmarks only: the Sqlite provider. Nothing else.
+        // Runtime (shipping): the two EF Core packages the maintainer approved. Tests and benchmarks only: the Sqlite and PostgreSQL
+        // providers and the PostgreSQL container module. Nothing else.
         CollectionAssert.AreEquivalent(
             new[]
             {
                 "Microsoft.CodeAnalysis.PublicApiAnalyzers 5.6.0", "MSTest 4.0.1", "BenchmarkDotNet 0.15.8",
                 "Microsoft.EntityFrameworkCore 10.0.15", "Microsoft.EntityFrameworkCore.Relational 10.0.15", "Microsoft.EntityFrameworkCore.Sqlite 10.0.15",
+                "Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4", "Testcontainers.PostgreSql 4.17.0",
             },
             pins);
     }
@@ -135,6 +137,31 @@ public sealed class BuildInputTests
                 string relative = Path.GetRelativePath(Root, resolved).Replace('\\', '/');
                 Assert.IsTrue(relative.StartsWith("src/", StringComparison.Ordinal), $"{Relative(file)} references {relative}; only the package project under src/ may be referenced");
             }
+        }
+    }
+
+    [TestMethod]
+    public void ThePostgresProviderAndTestcontainers_AreTestAndBenchmarkDependenciesOnly()
+    {
+        List<(string Project, string Package)> references = [];
+        foreach (string file in BuildFiles())
+        {
+            foreach (XElement reference in XDocument.Load(file).Descendants().Where(e => e.Name.LocalName == "PackageReference"))
+            {
+                string name = reference.Attribute("Include")!.Value;
+                if (name.StartsWith("Npgsql", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Testcontainers", StringComparison.OrdinalIgnoreCase))
+                {
+                    references.Add((Relative(file).Replace('\\', '/'), name));
+                }
+            }
+        }
+
+        Assert.IsNotEmpty(references, "the test project references the PostgreSQL provider");
+        foreach ((string project, string package) in references)
+        {
+            Assert.IsTrue(
+                project.StartsWith("test/", StringComparison.Ordinal) || project.StartsWith("bench/", StringComparison.Ordinal),
+                $"{project} references {package}; only the test and benchmark projects may");
         }
     }
 
@@ -223,7 +250,7 @@ public sealed class BuildInputTests
         string[] libraries = [.. json.RootElement.GetProperty("libraries").EnumerateObject().Select(p => p.Name)];
 
         Assert.IsNotEmpty(libraries.Where(l => l.StartsWith("Microsoft.EntityFrameworkCore/", StringComparison.Ordinal)).ToArray());
-        string[] forbidden = ["Sqlite", "SQLitePCLRaw", "Npgsql", "SqlClient", "InMemory", "EntityFrameworkCore.Design", "EntityFrameworkCore.Tools"];
+        string[] forbidden = ["Sqlite", "SQLitePCLRaw", "Npgsql", "Testcontainers", "SqlClient", "InMemory", "EntityFrameworkCore.Design", "EntityFrameworkCore.Tools"];
         Assert.IsEmpty(libraries.Where(l => forbidden.Any(f => l.Contains(f, StringComparison.OrdinalIgnoreCase))).ToArray(), "the shipping project resolves a provider or a design-time package");
     }
 

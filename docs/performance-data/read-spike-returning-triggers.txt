@@ -1,0 +1,22 @@
+# spike returning-triggers 2026-12-25T20:29Z
+# load_before=5.54 9.94 12.31
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+provider=postgres trigger_sets_local_off table=t_before returning_saw=off in_effect_at_commit=off
+provider=postgres trigger_sets_local_off table=t_after returning_saw=on in_effect_at_commit=off
+provider=postgres trigger_sets_local_off table=t_deferred returning_saw=on in_effect_at_commit=off
+# load_after=5.34 9.83 12.26

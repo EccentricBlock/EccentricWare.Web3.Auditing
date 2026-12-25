@@ -1,0 +1,12 @@
+# spike in-process 2026-12-25T20:12Z
+# load_before=20.45 14.36 13.70
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+in_process case=timeout_source bytes_min=144 ns_min=71.2
+in_process case=timeout_source_linked bytes_min=368 ns_min=193.5
+in_process case=receipt_only bytes_min=80 ns_min=80.0
+in_process case=receipt_and_completed_task bytes_min=152 ns_min=112.8
+in_process case=event_from_strings_without_the_strings bytes_min=304 ns_min=977.8
+in_process case=event_from_fresh_strings bytes_min=1104 ns_min=1892.4
+in_process case=ordinal_scope_check_8_chars bytes_min=0 ns_min=6.4
+in_process case=ordinal_scope_check_64_chars bytes_min=0 ns_min=9.7
+# load_after=19.22 14.20 13.65

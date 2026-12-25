@@ -293,9 +293,216 @@ The maintainer asked for a GitHub workflow for NuGet Trusted Publishing like the
 | The workflow test formerly `AnyWorkflow_DoesNotTriggerOnTagsOrPublish` in `BuildInputTests` is removed. `WorkflowTests` replaces it with structural rules. | The old test failed on any file that mentioned a release or `nuget push`, which a release workflow must do. The new rules are stricter where it matters (permissions, environment, expressions in scripts, secrets, order of the steps) and looser about the word "release". The invariant `no-release-inputs` changed with it. This weakens one test's wording: the maintainer should accept it. | Awaiting confirmation |
 | CI runs the suite once and once under invariant globalization, plus the vulnerable-package check and a pack check. It does not run the ten-run flake series, the documentation run from a differently named folder, Native AOT or benchmarks. | Those stay in the verification matrix. `release.yml` repeats the gates as written, not through a reusable workflow, to keep each file readable. | Awaiting confirmation |
 
+## Reads, migrations, PostgreSQL verification and logging (third increment): proposal
+
+Nothing under `src/` has changed. This section records what the maintainer has decided, what was measured before any library change, and what is proposed. Every proposal row is **awaiting confirmation**. The hot path of the reads is not built until the budgets are approved, and the items in [Questions for the maintainer](#questions-for-the-maintainer) marked as blocking wait for an answer.
+
+### Decided by the maintainer (third increment)
+
+Provenance: the maintainer's request for this increment, relayed to the implementing agent in a task brief that is not in the repository.
+
+| Decision | Effect |
+| --- | --- |
+| Investigate reads and database migrations. The package will be part of a commercial offering that will be hammered with requests, so it must be highly CPU and memory efficient. An `ILogger` adapter and PostgreSQL are included. | Scope of the increment. |
+| Reads cover the EF table first; JSONL reads come later. | No JSONL read API now ([roadmap R-24](roadmap.md#other-items)). |
+| A read returns a cheap projection by default and a validated `Web3AuditEvent` on request. | Two result kinds per query. |
+| Migrations are a `MigrationBuilder` helper plus per-provider SQL scripts. The host keeps its `DbContext` and migration history; the package gets no `DbContext`. | No package-owned context or migrations. |
+| Verify SQLite and PostgreSQL via Testcontainers. | This supersedes "Tests run on SQLite only for now" (second increment). |
+| The `ILogger` adapter is both a writer that mirrors events and operational diagnostics. | Two surfaces. |
+| Packages are pre-approved, with the exact versions recorded. | See [Dependencies](#dependencies-added-and-proposed). |
+| Efficiency budgets are measured first, then proposed and approved before the hot path is built. | See [Proposed budgets](#proposed-budgets). |
+| Use indexes and compiled queries where possible to improve efficiency. | See [Techniques](#techniques-measured). |
+| Greenfield: nothing is built on the package yet, so schemas and versions stay at v1 and breaking changes are allowed. | No compatibility shims. |
+| Regular commits and pushes, with sub-agents and the main thread as orchestrator, are allowed. Reports link to all relevant files. | Process. A pull request was not authorised ([question 1](#questions-for-the-maintainer)). |
+
+The implementing agent's readings of these, **awaiting confirmation**: "SQLite" means real files, as today, and "PostgreSQL" a Testcontainers container; the approved packages are `Microsoft.Extensions.Logging.Abstractions` at run time and `Npgsql.EntityFrameworkCore.PostgreSQL` and `Testcontainers.PostgreSql` for tests and benchmarks only; "v1" means package version 0.1.0, `Web3AuditEvent.CurrentSchemaVersion` 1 and one baseline of the SQL scripts.
+
+### How the figures were measured
+
+Exploratory programs in [`Spikes/`](../../bench/EccentricWare.Web3.Auditing.Benchmarks/Spikes/SpikeProgram.cs), run on one shared virtual machine that was never quiet (one-minute load average 5 to 22; measuring started about ten minutes after the first load check, short of the thirty-minute wait the increment allows for), against PostgreSQL 18.7 in a container (4 CPUs, 4 GiB, loopback; `SELECT 1` median round trip 0.36 to 0.47 ms) and SQLite 3.53.3 on ext4. The environment is in [read-spike-environment.txt](../performance-data/read-spike-environment.txt) and each figure below names its raw file. Bytes are the process-wide allocation per call and repeat closely; times are closed-loop service times and are noisy. None of this is a comparison with another machine, and no percentile is a latency claim under a fixed arrival rate. The harness is not BenchmarkDotNet; the built read path is to be measured with BenchmarkDotNet.
+
+The PostgreSQL fixtures are [PostgresServer.cs](../../test/EccentricWare.Web3.Auditing.Tests/TestSupport/PostgresServer.cs). Two facts they found: `lc_collate` is not a server setting on PostgreSQL 16 and later (the fixture reads the database's `datcollate`), and the Testcontainers resource reaper publishes its own port on every interface (the database container publishes on the loopback address only, checked with `docker port`).
+
+### Workload model
+
+Every budget assumes this. It is an assumption, not an observation of a host. **Awaiting confirmation.**
+
+- Up to 8 concurrent readers and 1 to 8 concurrent writes per process; about 10 reads to 1 write.
+- Two row distributions: one hot scope of 1,000,000 rows, and 10,000 scopes of 100 rows.
+- Events around the representative 562-byte decision; the largest valid record is 3,332 bytes.
+- PostgreSQL 18 on an instance of at least 4 CPUs and 4 GiB, one network hop. The loopback hop measured here is not a production network.
+- SQLite for development, tests and single-process hosts only, with no throughput budget.
+
+### Proposed budgets
+
+PostgreSQL, the host using a pooled context factory. **Awaiting approval.** "Measured" is the proposed shape itself: admission, the linked timeout sources, a context from the factory, the command, every filter column checked, one row more than the page read, identifiers kept as UTF-8 in a pooled buffer. Figures are the median of three rounds ([PostgreSQL](../performance-data/read-spike-proposed-postgres.txt)).
+
+| Operation | Allocation per call | Per further row | Service time p50, p99: 1 caller | Service time p50, p99: 8 callers | Client CPU per call: 1 caller, 8 callers | Measured (allocation; latency at 1; latency at 8; CPU) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Point lookup | at most 4 KiB | n/a | 1 ms, 5 ms | 1.5 ms, 5 ms | 700 µs, 300 µs | 3.2 KiB; 0.50, 0.80 ms; 0.60, 1.3 ms; 468, 149 µs |
+| By operation or time page, up to 50 rows | at most 6 KiB | at most 2 B | 1.5 ms, 8 ms | 2 ms, 8 ms | 700 µs, 300 µs | 4.1 to 4.5 KiB; 0.47 to 0.52, 0.73 to 0.80 ms; 0.67 to 0.77, 1.4 to 1.7 ms; 478 to 535, 163 to 199 µs |
+| By operation or time page, 1,000 rows | at most 8 KiB | at most 2 B | 3 ms, 10 ms | 5 ms, 25 ms | 3 ms, 1.2 ms | 5.2 to 5.6 KiB and about 1 B a row; 1.4, 2.8 ms; 2.4, 13 to 14 ms; 2.0 to 2.1, 0.76 ms |
+| Validated events | at most 8 KiB | at most 1.5 KiB for the representative event | 5 ms, 20 ms at 50 rows | not budgeted | not budgeted | Parser not built. Floor: 1.1 KiB to build one event from new strings |
+| Any read with a factory that is not pooled | add at most 35 KiB | as above | not budgeted | not budgeted | not budgeted | 33 to 34 KiB more per call, 32 KiB of it the context |
+
+- **What the measured code leaves out:** the next cursor (a string of at most 128 characters, about 280 B), the page and outcome objects and waiting admission. The 1,000-row line allows for them. The figures are medians: the first point-lookup round read 4.1 KiB and 900 µs, above its line.
+- **Client CPU depends on concurrency.** It is the whole process's CPU divided by calls, reads only. With one caller and a pooled factory it is two and a half to three times the figure at 8 callers (cause not investigated), so both are budgeted.
+- **Per-row criterion:** no allocation for numbers, the three closed vocabularies or identifiers on PostgreSQL (the 1 B measured is per call growth spread over rows). On SQLite every text value is a string: identifiers, fingerprint and vocabularies, 352 to 363 B per row for the representative event. SQLite's `GetBytes` allocated about twice what `GetString` did per 12-character value and `GetChars` about 3.3 KiB, so strings are read. The proposed shape on SQLite took 7.7 KiB for a point lookup and 25 to 26 KiB for 50 rows ([SQLite](../performance-data/read-spike-proposed-sqlite.txt)). SQLite has no budget.
+- **Throughput:** at least 5,000 reads of 50 rows per second with 8 readers on a host of this class (measured: 7,038 beside a writer in 5-second runs of an earlier page shape, and 9,747 reads only in 1.5-second runs of the proposed one), and the writer keeps at least half the rate it has beside one reader. The writer figure comes from an earlier page shape, in single 5-second runs: 421 writes per second beside 8 readers against 667 beside one, and 155 beside 32 ([concurrency](../performance-data/read-spike-concurrency.txt)).
+- **Index write cost:** for rows of the measured shape, the indexes add at most 500 B of WAL and 300 B of index per row above the primary key alone (measured: 458 B and 274 B, [below](#proposed-indexes-and-write-cost)). Insert time is not budgeted: it was too noisy.
+- **Not budgeted:** CPU and throughput of validated reads (no parser yet), and the throughput of point lookups and by-operation pages (measured in runs of 1.5 seconds on a busy machine, too little to set a floor).
+- **The write path is not changed.** With a factory that is not pooled an EF write, event included, allocated 62 KiB on PostgreSQL and 68 KiB on SQLite; with a pooled one 26 KiB and 31 KiB. That is the host's choice, and no budget here needs a change to the writer.
+
+Earlier raw files: [shapes, PostgreSQL](../performance-data/read-spike-shapes-postgres.txt) (and an [earlier run](../performance-data/read-spike-shapes-postgres-run1.txt)), [shapes, SQLite](../performance-data/read-spike-shapes-sqlite.txt), [PostgreSQL baselines](../performance-data/read-spike-baseline-postgres.txt), [SQLite baselines](../performance-data/read-spike-baseline-sqlite.txt), [in-process costs](../performance-data/read-spike-in-process.txt).
+
+### Proposed read API
+
+| Proposal | Reason and evidence | Status |
+| --- | --- | --- |
+| Three queries, ascending only: point lookup (scope, event ID), by operation (optional item-ordinal range; ordered by item ordinal then event ID) and time range (from inclusive, to exclusive; ordered by time then event ID). Each returns projections or validated events. No by-parent query. | No requirement for by-parent; its index costs about 160 B of WAL per row. | Awaiting confirmation |
+| The projection is every column except `record`, `producer` and `attempt_id` included. | `record` moves about 562 to 3,332 bytes per row and is only needed to validate. | Awaiting confirmation |
+| A page is a disposable value that owns one pooled UTF-8 buffer. A row exposes the identifiers as UTF-8 memory, the vocabularies as the existing enums and the numbers as numbers; a string accessor allocates when the host asks for it. | A page of 1,000 rows, all with a pooled factory: 546 KiB as EF compiled-query results, 357 to 366 KiB as a raw reader with strings, 246 KiB with strings and byte-matched vocabularies, **4.3 KiB** buffered (5.6 KiB in the full proposed shape with its timeout sources). The cost is a lifetime the host must respect: the buffer is reused, so a row read after disposal would show another read's rows, possibly another scope's, unless the page refuses it. The `no-borrowed-memory` invariant is extended to say so. | Awaiting confirmation: blocking |
+| The reader builds its own command text from the EF model's table and column names, with every value a parameter, and reads through `DbConnection` only. Behaviour is the default, not `SequentialAccess`. | `SequentialAccess` added about 48 B per row, and `GetChars` allocated like a string. `GetBytes` on a `text` column returned the UTF-8 bytes with no allocation per row in Npgsql 10.0.4: observed here, so a test must fail if a later version refuses it ([accessors](../performance-data/read-spike-accessors.txt)). | Awaiting confirmation: blocking |
+| Keyset predicate: the row-value form `(a, b) > (@a, @b)`, with a time page's lower bound raised in process to the cursor's time. | PostgreSQL, a cursor half-way through 1,000,000 rows: the expanded `OR` form filtered 500,000 rows (about 250 ms), with a redundant bound or as a row value about 0.5 ms. By operation, both expanded forms filtered every earlier row of a large tie group (up to 24,985), the row value none. SQLite used the range bound and not the row value on a time page (45 to 87 ms) until the bound was raised (under 0.04 ms). In LINQ only Npgsql's `EF.Functions.GreaterThan(ITuple, ITuple)` expresses a row value ([translation](../performance-data/read-spike-row-values.txt)); the shipping package references no provider, so it cannot call it, and the SQLite provider offers none ([PostgreSQL plans](../performance-data/read-spike-plans-postgres.txt), [SQLite plans](../performance-data/read-spike-plans-sqlite.txt)). | Awaiting confirmation |
+| Only SQLite and PostgreSQL are supported, by provider name; another provider throws `InvalidOperationException`. | The SQL uses `LIMIT` and row values, and nothing else is verified. | Awaiting confirmation |
+| Caps: page size 100 by default and at most 1,000 (validated 50 and 200); time range at most 31 days; cursor at most 128 characters. `MaxConcurrentReads` 8 (at most 64), `MaxWaitingReads` 64 (at most 1,024), read timeout 5 s (at most 60 s). | With 8 readers the writer kept about 63 per cent of the rate it had beside one reader; 32 readers cost it three quarters and raised read p99 to about 35 ms. The caps on rows and range are choices, not measurements. | Awaiting confirmation: blocking |
+| Outcomes as values: found or not, `Saturated`, `Timeout`, `Cancelled`, `InvalidCursor`, `CorruptRecord`, unsupported schema version, `IntegrityViolation`, `StorageUnavailable`. Caller errors throw before any context exists. No message carries a scope, identifier, cursor, SQL or stored value. | As the writers: a runtime outcome is a value, a programming error throws. | Awaiting confirmation |
+| Trim and Native AOT: the reader's constructor carries `RequiresUnreferencedCode` and `RequiresDynamicCode`, as the writer's does. | It creates a context and reads EF Core's model. Its raw commands need no query precompilation, but no Native AOT publish of a read, with or without a compiled model, has been run, and nothing is claimed. | Awaiting confirmation |
+| Every filter column is compared ordinally with the requested value in the process, and the requested string is handed out. | 6.4 to 9.7 ns and no allocation per comparison. The database's collation cannot be trusted: SQLite `NOCASE` equates ASCII case only, and a PostgreSQL ICU collation with `deterministic = false` equates ASCII case and fullwidth letters at level 2 and `İ` with `i` at level 1 ([collation](../performance-data/read-spike-collation.txt)). | Awaiting confirmation |
+| The read timeout is a linked `CancellationTokenSource` plus the command timeout. | 368 B and about 190 ns per call for the two sources; it bounds the whole call, which a command timeout alone does not. | Awaiting confirmation |
+| The package pools and caches no context, connection, reader or page across calls; hosts are told to use a pooled, separate factory for reads, and to keep read admission plus `MaxConcurrentWrites` below the connection pool size. | A fresh context costs 32 KiB (PostgreSQL) and 41 KiB (SQLite); a pooled one 0.1 and 5.4 KiB ([techniques](../performance-data/read-spike-techniques.txt), [SQLite](../performance-data/read-spike-techniques-sqlite.txt)). Tests must show no state survives a reset. | Awaiting confirmation |
+
+### Proposed indexes and write cost
+
+| Proposal | Status |
+| --- | --- |
+| Portable mapping: replace (`scope`, `operation_id`, `item_ordinal`) with (`scope`, `operation_id`, `item_ordinal`, `event_id`) and add (`scope`, `observed_at_ms`, `event_id`). Point lookups use the primary key. No `INCLUDE`, no BRIN, no partial index. | Awaiting confirmation |
+
+Plans on PostgreSQL over 2,000,000 rows (SQLite's over 1,200,000, which also used the indexes): the point lookup used the primary key (4 buffers), the time page the time index (8 to 9 buffers in the hot scope, also in the generic plan, but 54 for a first page in a scope of 100 rows among 10,000, whose rows lie on separate heap pages: the many-small-scopes case costs more reads) and by operation the extended index (13 to 14). With the index as it is today, the first page of a 50,000-event operation read 25,001 rows and sorted them.
+
+Server-side insert of 500,000 rows, median of three rounds ([PostgreSQL](../performance-data/read-spike-cost-postgres.txt), [SQLite](../performance-data/read-spike-cost-sqlite.txt)). WAL and index bytes repeat closely; the times do not.
+
+| Index set | WAL bytes per row | Index bytes per row | Seconds (PostgreSQL) | SQLite seconds for 200,000 rows |
+| --- | ---: | ---: | ---: | ---: |
+| Primary key only | 930 | 87 | 7.3 | 2.3 |
+| Today | 1,039 | 152 | 8.4 | 3.4 |
+| With the by-operation index extended | 1,186 | 229 | 9.7 | 3.4 |
+| Proposed (extended plus time) | 1,388 | 361 | 12.4 | 4.8 |
+| Proposed plus a by-parent index | 1,546 | 441 | 12.7 | 6.2 |
+| Time index covering the projection (`INCLUDE`) | 1,586 | 563 | 13.4 | not measured |
+| BRIN on time instead of a time index | 1,182 | 229 | 9.7 | not measured |
+
+The covering index gave an index-only scan but no clearly faster page and more than twice the index bytes of the proposed set's time index. With BRIN only, the time page was a sequential scan.
+
+### Proposed columns, collation and schema
+
+| Proposal | Reason | Status |
+| --- | --- | --- |
+| `record` stays `text`; never `json` or `jsonb`. | `bytea` saved about 0.5 KiB per read in all three paired rounds and about 1.1 KiB per write in two of them (the third measured 0.2 KiB more for `bytea`), out of about 47 KiB; on PostgreSQL `GetBytes` already reads a `text` column with no allocation, and `text` stays readable with ordinary tools ([PostgreSQL](../performance-data/read-spike-types-postgres.txt), [SQLite](../performance-data/read-spike-types-sqlite.txt)). | Awaiting confirmation |
+| `content_fingerprint` stays 16 fixed characters. | It allocates only when materialised as a string, which the buffered read does not do. | Awaiting confirmation |
+| On PostgreSQL the migration helper creates `scope`, `event_id` and `operation_id` with `COLLATE "C"`; the shipped mapping carries no provider annotation. | It was measured and made no difference to read time ([collation reads](../performance-data/read-spike-collation-read.txt)), WAL or index size ([write cost](../performance-data/read-spike-cost-postgres.txt)). The reason is stability: PostgreSQL ties an index under a `libc` collation to the C library's version, and the image's default is `en_US.utf8` under `libc` ([ALTER COLLATION](https://www.postgresql.org/docs/18/sql-altercollation.html)). | Awaiting confirmation |
+| The migration helper has no `schema` parameter. A host that needs another schema keeps the scaffolded `CreateTable`. Deferred until a host needs the table outside the default schema. | Nothing requires it, and it would mean building identifiers into raw SQL. | Awaiting confirmation: blocking |
+| Retention and purge stay out of scope, and the table is never partitioned by time. | PostgreSQL requires partition key columns in the primary key, so `observed_at_ms` would enter the key and the writer's conflict and duplicate detection would stop working. | Awaiting confirmation |
+
+### Proposed PostgreSQL rule for COMMITTED
+
+**A guarantee change.** It is to be built on its own branch, `feature/auditing-postgresql-committed-rule`, and merged only when the maintainer accepts it in explicit words. Without it, PostgreSQL stays ACCEPTED unless `AssertDurableCommit` is set.
+
+- **Claim:** COMMITTED when `synchronous_commit` is `on`, `local`, `remote_write` or `remote_apply` and `fsync` and `full_page_writes` are `on`, read at every write in one statement on the connection that saves. Local durability only; nothing about a standby.
+- **Outcomes:** recognised durable values give COMMITTED; other values or NULL give ACCEPTED; a check that fails gives FAILED / `StorageUnavailable` with nothing stored.
+- **`AssertDurableCommit`:** ignored for PostgreSQL once it has its own check, as it is for SQLite.
+- **Recommended shape:** the check on the same open connection immediately before EF Core's save.
+- **Blind spots of that shape:** a setting reloaded between the check and the commit; `SET LOCAL` or `set_config` issued inside the save, by a trigger or a command interceptor; a transaction-mode pooler running the check on another server connection; storage write caches and a file system that lies; a managed service that refuses the check (every write FAILED); a table made `UNLOGGED`.
+- **Revert:** remove the PostgreSQL branch of the durability check; the writer is then as today.
+
+Cost, three runs of 600 writes each on the durable fixture ([run 1](../performance-data/read-spike-durability-run1.txt), [run 2](../performance-data/read-spike-durability-run2.txt), [run 3](../performance-data/read-spike-durability-run3.txt)):
+
+| Shape | p50 (three runs, ms) | Allocation per write | Trade-off |
+| --- | --- | ---: | --- |
+| No check (today) | 1.8, 1.4, 1.3 | 59 KiB | |
+| Check before the save (recommended) | 2.3, 1.8, 1.8 | 61 KiB | One more round trip. |
+| Check inside an explicit transaction | 3.3, 3.2, 3.1 | 64 KiB | Closes the pooler gap and a `SET LOCAL` issued before the check; one issued by a trigger or interceptor during the insert still escapes it. Three more round trips. |
+| Raw `INSERT ... RETURNING current_setting(...)` | 1.6, 1.3, 1.3 | 46 KiB | Reads the settings inside the insert's own transaction, so it has no pooler gap, sees a `BEFORE` trigger's `SET LOCAL` and costs about nothing. An `AFTER` or deferred trigger runs later and escapes it: the insert returned `on` while the commit ran with `off` ([triggers](../performance-data/read-spike-returning-triggers.txt)). It replaces EF Core's save on PostgreSQL, so a host's save interceptors and model customisations no longer apply. |
+
+### Proposed logging contract
+
+| Proposal | Status |
+| --- | --- |
+| A mirror writer that hands each event to `ILogger`: never COMMITTED; `Durability` `Volatile`, with its documentation reworded to include "handed to a pipeline whose persistence the writer cannot see"; `WriterId` `log:` plus a new GUID; FAILED / `Cancelled` for a cancelled token, FAILED / `StorageUnavailable` when the level is disabled, ACCEPTED / `Retained` when the call returns, UNKNOWN when the logger throws. It keeps no key set, so it never returns `DuplicateRetry` or `Conflict`. | Awaiting confirmation: blocking (durability level) |
+| Category `EccentricWare.Web3.Auditing.Mirror` at `Information`. Content tiers: `Outcome` (default: kind, disposition, outcome, withheld, size, writer ID), `Keys` (adds scope and identifiers) and `Full` (adds codes, references, fingerprint and the record). | Awaiting confirmation |
+| Diagnostics through an optional `ILogger` property on the options, no dependency-injection extensions: transitions and at most one repeat a minute per signal, for the JSONL writer (degraded, failed deletion), the EF writer (UNKNOWN, durability not verified, saturated) and the reader (refusals, integrity violation, a read over 1 s). Fields are limited to writer ID, enum names, numbers, durations, counts, provider name, exception type name and database error code. A logging failure never changes a receipt. | Awaiting confirmation |
+| Source-generated messages with explicit IDs: mirror 1000 to 1099, writers 2000 to 2999, reader 3000 to 3999, schema 4000 to 4999. | Awaiting confirmation |
+
+### Proposed packaging, interface, tests and CI
+
+| Proposal | Reason | Status |
+| --- | --- | --- |
+| Stay one package. | `Microsoft.Extensions.Logging.Abstractions` is already in every consumer's graph through EF Core, so referencing it directly downloads nothing new. | Awaiting confirmation |
+| No change to `IAuditWriter` or `AuditReceipt`. | A receipt is 80 B and a completed task 72 B. That is 0.2 per cent of an EF write, but essentially all a memory append (152 B) or JSONL append (153 B) allocates ([performance](../performance.md)), so `ValueTask<AuditReceipt>` would remove about 47 per cent of those writers' own allocation and a struct receipt could remove the rest. Building the event allocates 304 B from strings a host already holds and 1.1 KiB when every string is new, so for a host that builds each event `ValueTask` saves about 16 per cent of a memory append in the first case and under 6 in the second, and a struct receipt as well about 33 and 12 per cent. The change is free only before the first release. | Awaiting confirmation: blocking |
+| Light PostgreSQL tests (correctness, receipts, isolation, migrations on small tables, cancellation, pool health) in the default suite; large loads, plan assertions over a million rows and the soak only with `AUDITING_PG_HEAVY=1`, in one added `ci.yml` job, `postgres-heavy`, with its own `dotnet test` line and a 20 minute timeout. A missing Docker daemon fails on GitHub Actions and is inconclusive elsewhere. | The release gates would then need Docker and Docker Hub; without that they would prove nothing about PostgreSQL. | Awaiting confirmation |
+| Claim PostgreSQL 18 only (17 and 19 were not run). | What was run. | Awaiting confirmation |
+
+### Techniques measured
+
+| Technique | Figures (PostgreSQL unless said) | Proposed decision |
+| --- | --- | --- |
+| EF compiled queries | Point lookup 38 KiB against 53 to 54 KiB uncompiled and 36 KiB raw (fresh context); 5.6 KiB against 2.9 KiB raw with a pooled one. A 1,000-row page with a pooled context: 546 KiB against 4.3 KiB buffered. Inside this package a compiled query could use only the expanded keyset form, which filters the ties of a by-operation page. A static compiled delegate throws when it meets a second model (two providers in one process did it here), so any use is held per reader instance. | Not used for the reads, because a raw command measured better. **Awaiting confirmation: blocking** |
+| Raw reader | As above. | Adopt |
+| Context pooling by the host | Saves about 32 KiB (PostgreSQL) and 36 KiB (SQLite) a call. | Recommend to hosts |
+| Automatic preparation (`Max Auto Prepare` 20) | Point lookup p50 0.54 to 0.59 ms against 0.60 to 0.64, with 5.6 KiB more allocation per call. Cause of the allocation not investigated. | Leave to the host |
+| Pooled page buffers, returned cleared | No allocation per row. | Adopt |
+| `SequentialAccess` | About 48 B per row more. | Reject |
+| Compiled model | Not measured: generating one needs `Microsoft.EntityFrameworkCore.Design`. | [Question 2](#questions-for-the-maintainer) |
+
+EF Core translated both `string.Compare(a, b) > 0` and `a.CompareTo(b) > 0` to a plain `a > b` on both providers.
+
+### Dependencies added and proposed
+
+Added by this change, for the test and benchmark projects only, never distributed:
+
+| Package | Version | Licence |
+| --- | --- | --- |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` (needs EF Core `[10.0.15, 11.0.0)`) | 10.0.4 | PostgreSQL |
+| `Npgsql` (transitive) | 10.0.4 | PostgreSQL |
+| `Testcontainers.PostgreSql` and `Testcontainers` (transitive) | 4.17.0 | MIT |
+| `Docker.DotNet.Enhanced` and its six companions (transitive) | 4.3.3 | MIT |
+| `SSH.NET`, `SharpZipLib`, `BouncyCastle.Cryptography` (transitive) | 2026.0.0, 1.4.2, 2.7.0 | MIT |
+
+On 25 December 2026 `dotnet list package --vulnerable --include-transitive` reported nothing for the three projects. On nuget.org the Npgsql and Testcontainers packages are published by their projects under verified prefixes; `SSH.NET` and `SharpZipLib` have no verified prefix. Proposed for the shipping project, not yet added: `Microsoft.Extensions.Logging.Abstractions` 10.0.15 as a minimum with no upper bound (MIT, compatible with this package's GPL-3.0-only).
+
+### Breaking changes proposed
+
+None touches the canonical record, `schema_version`, the version number or a receipt rule on this branch.
+
+| Change | Reason |
+| --- | --- |
+| The by-operation index gains `event_id` and is renamed to match. A host with a migration adds one. | The key of a page is (item ordinal, event ID). Today's index read 25,001 rows and sorted them for the first page of a 50,000-event operation. |
+| A time index on (`scope`, `observed_at_ms`, `event_id`) is added. | Time pages need it: with only a BRIN index the page was a sequential scan. It costs about 200 B of WAL per row. |
+| On PostgreSQL the helper sets `COLLATE "C"` on three key columns. | Index order then does not depend on the C library's collation version. |
+| The package gains a third runtime dependency and new public types. | The maintainer asked for the `ILogger` adapter and reads; the dependency is already in every consumer's graph. |
+| On its own branch only: PostgreSQL may return COMMITTED. | Today a durable PostgreSQL route needs the host to assert what the writer could check. |
+
+This revisits the second increment's row "no read API, no migrations" and open decision 8 (the row type and schema): the proposal keeps every column and type.
+
+### Questions for the maintainer
+
+"Blocking" work waits for the answer; the rest proceeds on the recommendation, recorded as awaiting confirmation.
+
+1. **May one draft pull request be opened so that CI runs?** Recommended: yes. Trade-off: unfinished work is visible on the repository as a pull request; without one, checks run on one local machine only. Blocking for the pull request.
+2. **Approve `Microsoft.EntityFrameworkCore.Design` 10.0.15 as a test-only pin?** Recommended: yes, for the model snapshot the migration tests need and the compiled model. Trade-off: one more pin to keep current, against a hand-written snapshot and no compiled model.
+3. **Defer the `schema` parameter?** Recommended: yes. Trade-off: a host that needs another schema keeps the scaffolded `CreateTable` and does not get the helper's `COLLATE "C"`. Blocking.
+4. **`AssertDurableCommit` ignored on PostgreSQL once it has its own check?** Recommended: yes. Trade-off: a host that knows something the three settings do not cannot turn ACCEPTED into COMMITTED. Blocking for the rule branch.
+5. **Approve the [budgets](#proposed-budgets)** (with the workload model)? Recommended: yes. Trade-off: they come from one busy machine and short runs, so some may prove loose or tight on a quiet one; without approval the read path does not start (the maintainer's own rule). Blocking for the read path.
+6. **Pages of UTF-8 in a pooled buffer, or plain strings?** Recommended: the buffer, no allocation per row on PostgreSQL. Trade-off: a lifetime the host must respect (a reused buffer holds other reads' rows); strings are simple and cost about 250 B per row. Blocking.
+7. **Raw commands for the reads rather than compiled queries?** Recommended: raw. Trade-off: the package builds and tests its own SQL from the model's names, and this reads "compiled queries where possible" as "where nothing measured better"; compiled queries would allocate 546 KiB against 4.3 KiB for 1,000 rows and cannot express the row-value keyset inside this package. Blocking.
+8. **Implement the PostgreSQL COMMITTED rule, and in which shape?** Recommended: yes, the check before the save, on its own branch. Trade-off: it keeps EF Core's save and costs a round trip, but misses a pooler and a `SET LOCAL` during the save; `RETURNING` is cheaper and closes the pooler gap but replaces EF Core's save and misses `AFTER` and deferred triggers; a check inside a transaction closes the pooler gap at about 1.8 ms a write. Blocking.
+9. **The mirror writer reports `Volatile`?** Recommended: yes. Trade-off: it stretches the documented meaning of `Volatile`; `Unspecified` is truer but needs an exception in the writer capability test, and a new enum value changes the public contract. Blocking.
+10. **Keep `Task<AuditReceipt>` and the class receipt on `IAuditWriter`?** Recommended: yes. Trade-off: `ValueTask` would save 72 B of about 152 B on each memory or JSONL append and can only be changed freely now; it must be awaited exactly once, every implementer changes, and with the event counted the saving is about 16 per cent of a memory append when its strings are already held and under 6 when they are new. Blocking for that change.
+11. **Accept the remaining proposals** (queries, caps, indexes, collation, log tiers, test tiers) as written, or say which to change? Recommended: yes. Trade-off: the caps on rows and range are choices, not measurements, and changing a public limit is harder after release.
+
 ## Open decisions for the human
 
-No decision blocks work: everything below is built and tested on the feature branch. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).
+Items 1 to 16 block no work: everything they describe is built and tested. Item 17 does. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).
 
 1. **The version.** Decided on 25 December 2026: stay on 0.1.0. Earlier reasoning, kept short: nothing had shipped, so 0.1.0 carries the whole second increment (the writer members, the two writers, two runtime dependencies and the additive public API); the documents' "a minor increment" statement applies only if 0.1.0 is released first or from the release after it. No version input was touched. See the Version line of [R-1](roadmap.md#r-1-iauditwriter-capability-members-writer-identity-and-durability-level), [R-3](roadmap.md#r-3-jsonl-writer) and [R-2](roadmap.md#r-2-ef-core-writer) and the "Version statement" row in [audit corrections](#decided-during-implementation-second-increment-audit-corrections).
 2. **The Sqlite pin in the benchmark project.** The EF benchmark references `Microsoft.EntityFrameworkCore.Sqlite` (the approved 10.0.15 pin), which reads the maintainer's "test only" as "test-class code". Recommendation: allow it and keep the EF benchmark. If not, the EF benchmark moves out of the benchmark project. See the first row of [host flows](#decided-during-implementation-second-increment-host-flows-measurement-and-the-jsonl-first-pass).
@@ -313,6 +520,7 @@ No decision blocks work: everything below is built and tested on the feature bra
 14. **A provider that is not relational.** What the EF Core writer does on one (for example the in-memory provider) is documented but unverified: no such provider package is referenced. Recommendation: keep it as a stated limit until [R-31](roadmap.md#other-items) runs it.
 15. **The release workflow.** The `release: published` trigger instead of a tag push, the on-`main` guard, the tag-equals-props-version rule, no `--skip-duplicate`, the `production` environment, the publish job with no checkout and no SDK install, and the replacement of the old `BuildInputTests` workflow test by `WorkflowTests`. Recommendation: confirm. Before the first release, check that the nuget.org policy names this repository, `release.yml` and `production` and that its package scope allows a package id that does not exist yet, that the `NUGET_USER` secret holds the username of the policy's creator, and that the GitHub environment `production` has its protection set (selected deployment tags, required reviewers: required, not optional, because nothing else limits which ref can publish; it was empty on 25 December 2026). Choose one tag form, preferably `v0.1.0` with the `v*` rule: a `v*` rule blocks the unprefixed `0.1.0` that the workflow also accepts. Publish nothing until a dry run of `release.yml` (a manual run) has passed on GitHub; that is possible only after the merge to `main`, and it never runs the publish job, so the first publish is that job's first run. See the [CI and release workflows section](#decided-during-implementation-second-increment-ci-and-release-workflows) and [Releasing](change-checklist.md#releasing-through-releaseyml).
 16. **CI scope and platforms.** CI runs on Linux x64 only and passed its first run on GitHub (run 51766212123 on the pull request, 25 December 2026; `release.yml` has not run); Windows, macOS and arm64 are not covered, because the tests are unverified there ([R-21](roadmap.md#other-items)). Recommendation: accept the gap for 0.1.0 and add the jobs after R-21 ([R-35](roadmap.md#other-items)). Also confirm the pinned actions and the SDK band pin.
+17. **Reads, migrations, PostgreSQL verification and logging.** A proposal with measurements and eleven questions, some of which block work: [the proposal](#reads-migrations-postgresql-verification-and-logging-third-increment-proposal).
 
 ## Open follow-ups (what is left to build)
 

@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Docker.DotNet.Models;
+using DotNet.Testcontainers.Configurations;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
+
+/// <summary>
+/// A throwaway PostgreSQL server in a container, for tests and measurements only. <b>The Testcontainers module starts the server with
+/// <c>fsync</c>, <c>full_page_writes</c> and <c>synchronous_commit</c> off.</b> The durable form replaces those three arguments and
+/// proves the result with <c>SHOW</c>; the fast form keeps the module's defaults and must never be used for a figure or to test
+/// COMMITTED. The port is published on the loopback address only, the password is random per run and is never printed, and the
+/// resource reaper stays enabled. This file has no test framework dependency, so the benchmark project compiles it too.
+/// </summary>
+internal sealed class PostgresServer : IAsyncDisposable
+{
+    /// <summary>The image by tag and digest. Only the major named here is verified.</summary>
+    internal const string Image = "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579";
+
+    internal const int CpuLimit = 4;
+    internal const long MemoryLimitBytes = 4L * 1024 * 1024 * 1024;
+    internal const long SharedMemoryBytes = 1L * 1024 * 1024 * 1024;
+
+    private const string UserName = "audit";
+
+    private static readonly string[] RecordedSettings =
+    [
+        "server_version", "server_encoding", "fsync", "full_page_writes", "synchronous_commit", "synchronous_standby_names",
+        "shared_buffers", "max_connections", "max_wal_size", "wal_sync_method", "data_directory",
+    ];
+
+    private readonly PostgreSqlContainer _container;
+    private readonly string _password;
+
+    private PostgresServer(PostgreSqlContainer container, string password)
+    {
+        _container = container;
+        _password = password;
+    }
+
+    /// <summary>The settings read with <c>SHOW</c> at start, and the default database collation.</summary>
+    internal Dictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
+
+    internal string ContainerId => _container.Id;
+
+    internal static async Task<PostgresServer> StartAsync(bool durable, string? cpuSet, CancellationToken cancellationToken)
+    {
+        string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        PostgreSqlBuilder builder = new PostgreSqlBuilder(Image)
+            .WithUsername(UserName)
+            .WithPassword(password)
+            .WithCreateParameterModifier(parameters =>
+            {
+                HostConfig host = parameters.HostConfig ??= new HostConfig();
+
+                // The library's port binding publishes on every address. Replace it with one loopback binding and a free port.
+                host.PortBindings = new Dictionary<string, IList<PortBinding>>
+                {
+                    ["5432/tcp"] = [new PortBinding { HostIP = "127.0.0.1", HostPort = string.Empty }],
+                };
+                host.PublishAllPorts = false;
+                host.NanoCPUs = CpuLimit * 1_000_000_000L;
+                host.Memory = MemoryLimitBytes;
+                host.ShmSize = SharedMemoryBytes;
+                if (cpuSet is not null)
+                {
+                    host.CpusetCpus = cpuSet;
+                }
+            });
+
+        if (durable)
+        {
+            // Drop the module's three non-durable arguments (WithCommand appends otherwise), then state all three.
+            builder = builder
+                .WithCommand(new OverwriteEnumerable<string>(Array.Empty<string>()))
+                .WithCommand("-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on");
+        }
+
+        PostgreSqlContainer container = builder.Build();
+        PostgresServer server = new(container, password);
+        try
+        {
+            await container.StartAsync(cancellationToken).ConfigureAwait(false);
+            await server.VerifyLoopbackAsync(cancellationToken).ConfigureAwait(false);
+            await server.ReadSettingsAsync(cancellationToken).ConfigureAwait(false);
+            string expected = durable ? "on" : "off";
+            foreach (string name in new[] { "fsync", "full_page_writes", "synchronous_commit" })
+            {
+                if (!string.Equals(server.Settings[name], expected, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException($"The fixture expected {name}={expected} and the server reports {server.Settings[name]}.");
+                }
+            }
+
+            return server;
+        }
+        catch
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>A connection string for one database. Never write it to output, a log or a file.</summary>
+    internal string ConnectionString(string database = "postgres", Action<NpgsqlConnectionStringBuilder>? configure = null)
+    {
+        NpgsqlConnectionStringBuilder builder = new()
+        {
+            Host = "127.0.0.1",
+            Port = _container.GetMappedPublicPort(5432),
+            Username = UserName,
+            Password = _password,
+            Database = database,
+            SslMode = SslMode.Disable,
+        };
+        configure?.Invoke(builder);
+        return builder.ConnectionString;
+    }
+
+    internal async Task ExecuteAsync(string database, string sql, CancellationToken cancellationToken, int timeoutSeconds = 600)
+    {
+        await using NpgsqlConnection connection = new(ConnectionString(database, b => b.Pooling = false));
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using NpgsqlCommand command = new(sql, connection) { CommandTimeout = timeoutSeconds };
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<List<string>> QueryAsync(string database, string sql, CancellationToken cancellationToken)
+    {
+        await using NpgsqlConnection connection = new(ConnectionString(database, b => b.Pooling = false));
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using NpgsqlCommand command = new(sql, connection) { CommandTimeout = 600 };
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        List<string> rows = [];
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            string[] values = new string[reader.FieldCount];
+            for (int i = 0; i < values.Length; i++)
+            {
+                values[i] = reader.IsDBNull(i) ? "NULL" : Convert.ToString(reader.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)!;
+            }
+
+            rows.Add(string.Join(" | ", values));
+        }
+
+        return rows;
+    }
+
+    // Proves with the Docker CLI that the published port is bound to the loopback address and nothing else.
+    private async Task VerifyLoopbackAsync(CancellationToken cancellationToken)
+    {
+        ProcessStartInfo start = new("docker") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in new[] { "port", _container.Id, "5432/tcp" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(start)!;
+        string output = await process.StandardOutput.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        string[] lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (process.ExitCode != 0 || lines.Length == 0 || !lines.All(l => l.StartsWith("127.0.0.1:", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("The container's port is not bound to the loopback address only.");
+        }
+    }
+
+    private async Task ReadSettingsAsync(CancellationToken cancellationToken)
+    {
+        // A bounded retry instead of a fixed sleep: the module's wait strategy has already passed.
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                foreach (string name in RecordedSettings)
+                {
+                    Settings[name] = (await QueryAsync("postgres", "SHOW " + name, cancellationToken).ConfigureAwait(false))[0];
+                }
+
+                // lc_collate stopped being a server parameter in PostgreSQL 16: it is a property of each database.
+                Settings["datcollate"] = (await QueryAsync("postgres", "SELECT datcollate FROM pg_database WHERE datname = current_database()", cancellationToken).ConfigureAwait(false))[0];
+                return;
+            }
+            catch (NpgsqlException) when (attempt < 30)
+            {
+                await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    public ValueTask DisposeAsync() => _container.DisposeAsync();
+}

@@ -1,0 +1,31 @@
+# spike accessors 2026-12-25T20:00Z
+# load_before=9.55 13.40 14.94
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+accessor behaviour=SequentialAccess accessor=read_only rows=1000 bytes_min=50304 bytes_med=50342 us_p50=800.6 us_p99=1406.8 us_mean=868.6 n=150
+accessor behaviour=SequentialAccess accessor=GetString rows=1000 bytes_min=98233 bytes_med=98233 us_p50=1138.4 us_p99=2113.0 us_mean=1222.0 n=150
+accessor behaviour=SequentialAccess accessor=GetChars rows=1000 bytes_min=98233 bytes_med=98233 us_p50=1740.3 us_p99=3099.6 us_mean=1886.7 n=150
+accessor behaviour=SequentialAccess accessor=GetBytes rows=1000 bytes_min=50268 bytes_med=50287 us_p50=946.9 us_p99=1649.0 us_mean=984.6 n=150
+accessor behaviour=SequentialAccess accessor=GetFieldValue_bytes rows=1000 bytes_min=90240 bytes_med=90251 us_p50=1055.5 us_p99=2025.1 us_mean=1102.9 n=150
+accessor behaviour=SequentialAccess accessor=GetStream rows=1000 bytes_min=50233 bytes_med=50233 us_p50=1058.4 us_p99=1943.5 us_mean=1134.8 n=150
+accessor behaviour=Default accessor=read_only rows=1000 bytes_min=50278 bytes_med=50319 us_p50=965.4 us_p99=2879.0 us_mean=1076.8 n=150
+accessor behaviour=Default accessor=GetString rows=1000 bytes_min=98252 bytes_med=98258 us_p50=1477.3 us_p99=5502.7 us_mean=1673.1 n=150
+accessor behaviour=Default accessor=GetChars rows=1000 bytes_min=49637 bytes_med=50245 us_p50=2885.3 us_p99=5963.8 us_mean=2992.9 n=150
+accessor behaviour=Default accessor=GetBytes rows=1000 bytes_min=1696 bytes_med=1749 us_p50=964.4 us_p99=3709.3 us_mean=1058.8 n=150
+accessor behaviour=Default accessor=GetFieldValue_bytes rows=1000 bytes_min=41599 bytes_med=41617 us_p50=881.5 us_p99=3092.1 us_mean=986.6 n=150
+accessor behaviour=Default accessor=GetStream rows=1000 bytes_min=1611 bytes_med=1654 us_p50=942.3 us_p99=2463.4 us_mean=988.1 n=150
+# load_after=9.11 13.24 14.88
