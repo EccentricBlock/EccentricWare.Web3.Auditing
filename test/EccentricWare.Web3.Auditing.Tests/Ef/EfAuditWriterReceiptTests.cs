@@ -583,12 +583,22 @@ public sealed class EfAuditWriterReceiptTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public async Task AFailureWhileOpeningTheConnection_IsStorageUnavailable_AndNoInsertWasSent()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AFailureWhileOpeningTheConnection_IsStorageUnavailable_AndNoInsertWasSent(bool anotherProvider)
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
         CommandScript script = new();
         PragmaInterceptor open = new() { OnOpened = _ => throw new IOException("connection refused") };
-        TestContextFactory factory = file.NewFactory(b => b.AddInterceptors(script, open));
+        TestContextFactory factory = file.NewFactory(b =>
+        {
+            if (anotherProvider)
+            {
+                b.ReplaceService<IDatabaseProvider, RenamedProvider>();
+            }
+
+            b.AddInterceptors(script, open);
+        });
         EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
 
         AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
@@ -601,13 +611,23 @@ public sealed class EfAuditWriterReceiptTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public async Task ACancellationAfterTheChecksButBeforeTheSave_IsFailedAsCancelled_AndNoInsertWasSent()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ACancellationAfterTheChecksButBeforeTheSave_IsFailedAsCancelled_AndNoInsertWasSent(bool anotherProvider)
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
         using CancellationTokenSource cts = new();
         CommandScript script = new();
         PragmaInterceptor open = new() { OnOpened = _ => cts.Cancel() };
-        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(script, open)));
+        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b =>
+        {
+            if (anotherProvider)
+            {
+                b.ReplaceService<IDatabaseProvider, RenamedProvider>();
+            }
+
+            b.AddInterceptors(script, open);
+        }));
 
         AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), cts.Token);
 

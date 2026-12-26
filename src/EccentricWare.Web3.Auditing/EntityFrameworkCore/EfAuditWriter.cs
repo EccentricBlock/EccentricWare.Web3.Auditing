@@ -41,7 +41,10 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <b>Nothing stored.</b> A failure before the save began (the factory, the connection, the durability check) is FAILED with
 /// <see cref="AuditReceiptReason.StorageUnavailable"/>; a cancelled token before the save began is FAILED with
 /// <see cref="AuditReceiptReason.Cancelled"/>; a write beyond the admission limit is FAILED with
-/// <see cref="AuditReceiptReason.Saturated"/>, without touching the database.
+/// <see cref="AuditReceiptReason.Saturated"/>, without touching the database. So that a connection that cannot be opened is such a
+/// failure for every provider, the writer opens it before the save, with <c>Database.OpenConnectionAsync</c>, which EF Core runs
+/// through the context's execution strategy. It closes what it opened, so a pooled context carries no opening into its next use, and it
+/// disposes the save's context before any resolution read, so the read does not need a second connection from the pool.
 /// </para>
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
@@ -221,6 +224,9 @@ public sealed class EfAuditWriter<
             return NothingStored(entry, ct);
         }
 
+        // Both are set once the save is about to begin, and read after the context is released if the save then fails.
+        Web3AuditRecord row;
+        bool durable;
         try
         {
             if (context.Database.CurrentTransaction is not null)
@@ -235,11 +241,13 @@ public sealed class EfAuditWriter<
 
             // Everything up to the save is pre-dispatch: a failure here stored nothing. The row is built once; its record text is
             // what a resolution read compares against.
-            Web3AuditRecord row;
-            bool durable;
             try
             {
                 context.Database.SetCommandTimeout(_commandTimeoutSeconds);
+
+                // Opened here and not by the save, so that a connection that cannot be had stored nothing. EF Core runs this call
+                // through the context's execution strategy, so a host that retries keeps its retries of the opening.
+                await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
                 durable = await IsDurableAsync(context, ct).ConfigureAwait(false);
                 row = Web3AuditRecord.From(entry);
                 context.Set<Web3AuditRecord>().Add(row);
@@ -257,14 +265,21 @@ public sealed class EfAuditWriter<
             }
             catch (Exception)
             {
-                // The save began, so the row may or may not be stored. One portable rule resolves every exception.
-                return await ResolveAsync(entry, row.Record, durable).ConfigureAwait(false);
+                // The save began, so the row may or may not be stored: resolved below.
             }
         }
         finally
         {
+            // The opening above is matched by a closing. EF Core counts openings, and a pooled context returned asynchronously keeps the
+            // count, so an unmatched one would keep that context's connection open after every later query. Closing a connection that
+            // was never opened does nothing.
+            await CloseConnectionQuietlyAsync(context).ConfigureAwait(false);
             await DisposeQuietlyAsync(context).ConfigureAwait(false);
         }
+
+        // One portable rule resolves every exception from the save. The save's context and its connection are released by now, so the
+        // read does not need a second one.
+        return await ResolveAsync(entry, row.Record, durable).ConfigureAwait(false);
     }
 
     // One read of the stored record for this key, on a fresh context, bounded by its own timeout and not by the caller's token.
@@ -307,8 +322,8 @@ public sealed class EfAuditWriter<
         }
     }
 
-    // Whether a successful save is a durable commit. SQLite: verified on the connection the save will use. Another provider: only
-    // when the host asserted it.
+    // Whether a successful save is a durable commit. SQLite: verified on the open connection, which the save will use. Another
+    // provider: only when the host asserted it.
     private async ValueTask<bool> IsDurableAsync(TContext context, CancellationToken ct)
     {
         if (!string.Equals(context.Database.ProviderName, SqliteProviderName, StringComparison.Ordinal))
@@ -316,8 +331,7 @@ public sealed class EfAuditWriter<
             return _assertDurableCommit;
         }
 
-        // Open the connection now so the PRAGMAs and the save run on it. The provider package is not referenced: plain ADO.NET.
-        await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        // The provider package is not referenced: plain ADO.NET.
         DbConnection connection = context.Database.GetDbConnection();
         using DbCommand command = connection.CreateCommand();
 
@@ -367,7 +381,19 @@ public sealed class EfAuditWriter<
     private AuditReceipt Receipt(AuditReceiptStatus status, AuditReceiptReason reason, Web3AuditEvent entry) =>
         AuditReceipt.ForValidated(status, reason, WriterId, entry);
 
-    // The receipt is already decided. A failure to dispose a context must not change it or escape.
+    // The receipt is already decided. A failure to close or dispose must not change it or escape.
+    private static async ValueTask CloseConnectionQuietlyAsync(TContext context)
+    {
+        try
+        {
+            await context.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Deliberately ignored: see above.
+        }
+    }
+
     private static async ValueTask DisposeQuietlyAsync(TContext context)
     {
         try

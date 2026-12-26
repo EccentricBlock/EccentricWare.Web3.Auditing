@@ -547,6 +547,16 @@ One reading of these, **awaiting confirmation**, was stated to the maintainer: w
 | PostgreSQL 18.7, pinned by tag and digest, is the only version run and claimed. Test code creates the schema with `EnsureCreated` until the migration helper exists, so these results are provisional until they are repeated on the helper's table. | What was run. | Awaiting confirmation |
 | On PostgreSQL a connection that cannot be opened (no free pooled connection, no server, no database, a token cancelled while it opens) is UNKNOWN, not FAILED, though nothing is sent. The writer is unchanged; the tests pin what it does and [the EF page](../ef-writer.md#postgresql) says it. | The writer opens the connection before the save for SQLite only. The result claims nothing false, but differs from the page's former wording. Opening it before the save for every provider, as the in-transaction durability check would do on PostgreSQL, would give FAILED. | Awaiting confirmation: whether to change the writer |
 
+### Decided during implementation (third increment): opening the connection before the save
+
+This supersedes the third row of the section above: the writer now does what the EF page's receipt table says.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The EF writer opens the connection before the save for every provider, so a connection that cannot be opened is FAILED / `StorageUnavailable` (FAILED / `Cancelled` if the token was cancelled), with no resolution read. | The documented contract: a failure before the save begins stores nothing. It was so for SQLite only. | Awaiting confirmation |
+| It opens with `Database.OpenConnectionAsync` and adds no wrapper of its own: EF Core runs that call through the context's execution strategy, so hosts with a retrying strategy keep connection retries. | Tests with a custom strategy on SQLite and with `EnableRetryOnFailure` on PostgreSQL pass, and fail when the open bypasses the strategy. | Awaiting confirmation |
+| The writer closes what it opened, then disposes the save's context, both before the resolution read. | A pool with no second connection could not serve the read. EF Core counts openings, and a pooled context returned asynchronously keeps the count, so an unmatched opening would keep that context's connection open after every later query, also in a host's own use of the pool. SQLite did this before the change. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

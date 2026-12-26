@@ -1,7 +1,9 @@
 using System.Data.Common;
 using System.Globalization;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Npgsql;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
@@ -9,8 +11,8 @@ namespace EccentricWare.Web3.Auditing.Tests.Ef;
 /// <summary>
 /// What happens to a PostgreSQL save that does not end normally, on the durable fixture: cancelled, timed out or its backend terminated
 /// while the statement is in the server, and a connection that cannot be opened. A lock held by another connection keeps the statement
-/// in the server, so no test depends on what happens to finish first. Each test uses a pool of one connection and writes again
-/// afterwards, so a connection that was not returned, or was returned broken, fails it.
+/// in the server, so no test depends on what happens to finish first. The tests of a save that does not end normally use a pool of one
+/// connection and write again through the same writer, so a connection that was not returned, or was returned broken, fails them.
 /// </summary>
 [TestClass]
 [TestCategory(PostgresFixture.Category)]
@@ -115,6 +117,57 @@ public sealed class EfAuditWriterPostgresFailureTests
         await AssertTheWriterStillWorks(writer, pg);
     }
 
+    // A pooled context is reset and reused, not thrown away: the connection the writer opened must still go back to the pool.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    public async Task WithAPooledContextFactory_EachWriteReturnsItsConnection()
+    {
+        CancellationToken ct = TestContext!.CancellationToken;
+        await using PostgresScope pg = await ScopeAsync();
+        PooledDbContextFactory<AuditTestContext> factory = new(new DbContextOptionsBuilder<AuditTestContext>().UseNpgsql(pg.ConnectionString).Options);
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions());
+
+        AuditReceipt first = await writer.WriteAsync(pg.Event(1), CancellationToken.None).AsTask().WaitAsync(Long, ct);
+        AuditReceipt retry = await writer.WriteAsync(pg.Event(1), CancellationToken.None).AsTask().WaitAsync(Long, ct);
+        AuditReceipt next = await writer.WriteAsync(pg.Event(2), CancellationToken.None).AsTask().WaitAsync(Long, ct);
+
+        Assert.AreEqual(
+            (AuditReceiptReason.Retained, AuditReceiptReason.DuplicateRetry, AuditReceiptReason.Retained),
+            (first.Reason, retry.Reason, next.Reason));
+        Assert.HasCount(2, await pg.RecordsAsync(ct));
+    }
+
+    // Npgsql's retrying strategy, as a host turns it on. The connection opens through it, and the save still retries: on a new
+    // connection, when the one the writer opened turns out to be dead.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    public async Task WithARetryingExecutionStrategy_AFailedOpeningIsRetried_AndSoIsASaveOnADeadConnection()
+    {
+        CancellationToken ct = TestContext!.CancellationToken;
+        await using PostgresScope pg = await ScopeAsync();
+        FailFirstOpening opening = new();
+        TestContextFactory factory = new(b => b.UseNpgsql(pg.ConnectionString, npgsql => npgsql.EnableRetryOnFailure()).AddInterceptors(opening));
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions());
+
+        AuditReceipt first = await writer.WriteAsync(pg.Event(1), CancellationToken.None);
+        Assert.AreEqual((AuditReceiptReason.Retained, 2), (first.Reason, opening.Attempts), "one failed opening, then one that succeeded");
+        string pid = Assert.ContainsSingle(await pg.QueryAsync($"SELECT pid FROM pg_stat_activity WHERE application_name = '{pg.Scope}'", ct));
+        await pg.TerminateBackendAsync(int.Parse(pid, CultureInfo.InvariantCulture), ct);
+        AuditReceipt second = await writer.WriteAsync(pg.Event(2), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptReason.Retained, second.Reason);
+        Assert.AreEqual(2, factory.Creates, "no resolution read");
+        Assert.HasCount(2, await pg.RecordsAsync(ct));
+    }
+
+    private sealed class FailFirstOpening : DbConnectionInterceptor
+    {
+        public int Attempts { get; private set; }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            ++Attempts == 1 ? throw new TimeoutException("the first opening fails") : ValueTask.FromResult(result);
+    }
+
     // As after a server restart: the pool still holds the connection, and only using it shows that it is gone.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
@@ -134,22 +187,23 @@ public sealed class EfAuditWriterPostgresFailureTests
         await AssertTheWriterStillWorks(writer, pg);
     }
 
-    // For this provider the save itself opens the connection, so a connection that cannot be had is a failure after the save began: the
-    // receipt is UNKNOWN, not FAILED, although nothing was sent. On SQLite the writer opens the connection before the save.
+    // The writer opens the connection before the save begins, so one that cannot be had stored nothing and needs no resolution read.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
     [DataRow("the pool has no free connection")]
-    [DataRow("the server does not answer")]
+    [DataRow("the server refuses the connection")]
     [DataRow("the database does not exist")]
-    [DataRow("the caller cancels while the connection opens")]
-    public async Task AConnectionThatCannotBeOpened_IsUnknownAndStoresNothing_AndTheSameEventSucceedsLater(string cause)
+    [DataRow("the caller cancels while waiting for a free connection")]
+    public async Task AConnectionThatCannotBeOpened_IsFailedAndStoresNothing_AndTheSameEventSucceedsLater(string cause)
     {
         CancellationToken ct = TestContext!.CancellationToken;
         await using PostgresScope pg = await ScopeAsync();
 
-        // Timeout is how long Npgsql waits for a connection. It is part of the pool's identity, so a holder uses the same string.
-        NpgsqlConnectionStringBuilder settings = new(pg.ConnectionString) { Timeout = 1 };
-        if (cause == "the server does not answer")
+        // Timeout is how long Npgsql waits for a connection. It is part of the pool's identity, so a holder uses the same string. Where
+        // the caller cancels, it is far longer than the test waits, so only the caller's token can end the wait.
+        bool cancelled = cause == "the caller cancels while waiting for a free connection";
+        NpgsqlConnectionStringBuilder settings = new(pg.ConnectionString) { Timeout = cancelled ? 600 : 1 };
+        if (cause == "the server refuses the connection")
         {
             settings.Port = 1;
         }
@@ -159,29 +213,30 @@ public sealed class EfAuditWriterPostgresFailureTests
         }
 
         using CancellationTokenSource caller = new();
-        TestContextFactory factory = PostgresScope.NewFactory(settings.ConnectionString, b =>
-        {
-            if (cause == "the caller cancels while the connection opens")
-            {
-                b.AddInterceptors(new CancelOnOpening(caller));
-            }
-        });
+        TestContextFactory factory = PostgresScope.NewFactory(settings.ConnectionString);
         EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { AssertDurableCommit = true, ResolutionTimeout = TimeSpan.FromSeconds(1) });
         Web3AuditEvent entry = pg.Event(1);
         AuditReceipt receipt;
         await using (NpgsqlConnection held = new(pg.ConnectionString))
         {
-            if (cause == "the pool has no free connection")
+            if (cancelled || cause == "the pool has no free connection")
             {
                 held.ConnectionString = settings.ConnectionString;
                 await held.OpenAsync(ct);
             }
 
-            receipt = await writer.WriteAsync(entry, caller.Token);
+            if (cancelled)
+            {
+                // Long enough that the writer is usually waiting for the connection by then; an earlier cancellation gives the same receipt.
+                caller.CancelAfter(TimeSpan.FromMilliseconds(500));
+            }
+
+            receipt = await writer.WriteAsync(entry, caller.Token).AsTask().WaitAsync(Long, ct);
         }
 
-        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), (receipt.Status, receipt.Reason), cause);
-        Assert.AreEqual(2, factory.Creates, "the save and one resolution read");
+        AuditReceiptReason reason = cancelled ? AuditReceiptReason.Cancelled : AuditReceiptReason.StorageUnavailable;
+        Assert.AreEqual((AuditReceiptStatus.Failed, reason), (receipt.Status, receipt.Reason), cause);
+        Assert.AreEqual(1, factory.Creates, "nothing was sent, so there is nothing to read back");
         Assert.IsEmpty(await pg.RecordsAsync(ct));
         await using (NpgsqlConnection used = new(settings.ConnectionString))
         {
@@ -191,15 +246,6 @@ public sealed class EfAuditWriterPostgresFailureTests
         EfAuditWriter<AuditTestContext> later = new(pg.NewFactory(), new EfAuditWriterOptions());
         Assert.AreEqual(AuditReceiptReason.Retained, (await later.WriteAsync(entry, CancellationToken.None)).Reason);
         Assert.AreEqual(0, writer.InFlightWrites);
-    }
-
-    private sealed class CancelOnOpening(CancellationTokenSource caller) : DbConnectionInterceptor
-    {
-        public override async ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-        {
-            await caller.CancelAsync();
-            return result;
-        }
     }
 
     public TestContext? TestContext { get; set; }

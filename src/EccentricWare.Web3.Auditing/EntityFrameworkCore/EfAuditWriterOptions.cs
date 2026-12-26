@@ -42,7 +42,8 @@ public sealed class EfAuditWriterOptions
     /// The command timeout applied to the writer's contexts (<c>Database.SetCommandTimeout</c>). The writer rounds it up to whole
     /// seconds before it calls EF Core, which would truncate it (200 ms would become 0, which providers read as no timeout). For SQLite
     /// it also bounds how long each command waits for a database lock (each durability PRAGMA and the save), and because SQLite runs synchronously the calling thread is blocked
-    /// for that time. Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
+    /// for that time. It does not bound the wait for a connection, which the provider's connection timeout and the caller's token do.
+    /// Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
     /// </summary>
     public TimeSpan CommandTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 
