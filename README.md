@@ -26,7 +26,7 @@ The durability levels and the host gate are explained in [Requiring durable evid
 
 ## What the package does not do yet
 
-There is no query or read API (the JSONL page shows how to read its files), no migrations (the host owns its context and its schema), no PostgreSQL migrations or durability check (the EF Core writer is tested on SQLite and PostgreSQL 18), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
+There is no query or read API (the JSONL page shows how to read its files), no package-owned `DbContext` or migration (the host owns its context and history, and can use the [migration helper or SQL scripts](docs/migrations.md)), no PostgreSQL durability check (the EF Core writer is tested on SQLite and PostgreSQL 18), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
 
 ## Install
 
@@ -109,6 +109,7 @@ The [documentation index](docs/README.md) lists every page. The ones you will wa
 | [Event reference](docs/event-reference.md) | Every field, limit and rule |
 | [JSONL writer](docs/jsonl-writer.md) | Options, file format, rotation, quota and expiry, ownership, reading the files |
 | [EF Core writer](docs/ef-writer.md) | The schema, staging versus the independent writer, COMMITTED rules, SQLite, dependencies |
+| [Migrations](docs/migrations.md) | The helper and SQL scripts for the audit table, PostgreSQL schemas and collation |
 | [Memory writer](docs/memory-writer.md) | Limits, eviction, retries and counters |
 | [Requiring durable evidence](docs/durable-evidence.md) | Building a host gate and checking a writer at start-up |
 | [Errors and outcomes](docs/errors-and-outcomes.md) | Every exception and receipt outcome |

@@ -53,12 +53,16 @@ public sealed partial class DocumentationTests
         IEntityType entity = AuditEntity();
         StoreObjectIdentifier table = StoreObjectIdentifier.Table("web3_audit_events");
         IKey key = entity.FindPrimaryKey()!;
-        IIndex index = Assert.ContainsSingle(entity.GetIndexes());
+        IIndex[] indexes = [.. entity.GetIndexes()];
         string KeyColumns(IReadOnlyList<IProperty> properties) => "(" + string.Join(", ", properties.Select(p => "`" + p.GetColumnName(table) + "`")) + ")";
 
         Assert.Contains($"`{entity.GetTableName()}`", page);
         Assert.Contains($"**Primary key** `{key.GetName()}`: {KeyColumns(key.Properties)}", page);
-        Assert.Contains($"**One secondary index** `{index.GetDatabaseName()}`: {KeyColumns(index.Properties)}", page);
+        Assert.HasCount(2, indexes);
+        foreach (IIndex index in indexes)
+        {
+            Assert.Contains($"**Secondary index** `{index.GetDatabaseName()}`: {KeyColumns(index.Properties)}", page);
+        }
     }
 
     [TestMethod]
@@ -156,20 +160,21 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void TheEfPagesMigrationBlock_IsTheCompiledSampleInEfMigrationSample()
+    public void TheMigrationsPage_ShowsEveryMigrationSample_AndLinksBothScripts()
     {
-        string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
-        Match block = System.Text.RegularExpressions.Regex.Match(page, @"<!-- migration-sample: (?<name>\S+) -->\r?\n```cs\r?\n(?<body>.*?)```", System.Text.RegularExpressions.RegexOptions.Singleline);
-        Assert.IsTrue(block.Success, "the page must show the migration sample in a cs fence after its marker");
-        Assert.AreEqual("ef-migration", block.Groups["name"].Value);
-
+        // That each block is the compiled region is EveryCSharpBlock's check; this one is that the page shows them all.
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "migrations.md"));
         string source = File.ReadAllText(Path.Combine(Root, "test", "EccentricWare.Web3.Auditing.Tests", "Documentation", "EfMigrationSample.cs"));
-        Match region = System.Text.RegularExpressions.Regex.Match(source, @"#region sample:ef-migration\r?\n(?<body>.*?)#endregion", System.Text.RegularExpressions.RegexOptions.Singleline);
-        Assert.IsTrue(region.Success);
-        string expected = Dedent(TrimBlankEdges(region.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
-        string actual = Dedent(TrimBlankEdges(block.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
 
-        Assert.AreEqual(expected, actual, "the page's migration block differs from EfMigrationSample.cs. Edit the sample first, then copy it.");
+        string[] regions = [.. SampleRegion().Matches(source).Select(m => m.Groups["name"].Value)];
+        string[] shown = [.. Regex.Matches(page, @"<!-- migration-sample: (?<name>\S+) -->").Select(m => m.Groups["name"].Value)];
+
+        CollectionAssert.AreEqual(new[] { "ef-migration", "ef-migration-schema" }, regions);
+        CollectionAssert.AreEqual(regions, shown);
+        foreach (string script in new[] { AuditSqlScripts.SqlitePath, AuditSqlScripts.PostgresPath })
+        {
+            Assert.Contains($"]({script["docs/".Length..]})", page, "the page links the script");
+        }
     }
 
     [TestMethod]

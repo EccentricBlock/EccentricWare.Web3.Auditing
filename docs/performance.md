@@ -176,6 +176,8 @@ Every run gave the same counters: 1,725 files created (1,724 rotations), 1,721 f
 
 ### EF Core writer: one write to a SQLite file with `synchronous=FULL` (class `EfWriterBenchmarks`)
 
+**Measured with one secondary index.** The table has had two since 26 December 2026 ([the schema](ef-writer.md#the-schema)), and this benchmark was not run again, so a write may now cost more than shown. The server-side insert cost of the index sets is in the [decision log](agents/decision-log.md#proposed-indexes-and-write-cost).
+
 The verified-durable path: the writer reads `PRAGMA synchronous`, `PRAGMA journal_mode` and `PRAGMA database_list` on its own connection, saves one row and answers COMMITTED. The benchmark fails at cleanup if any measured receipt is not COMMITTED / `Retained`, and it did not: the tally line in every raw file counts 2,448 writes per journal mode, none other than COMMITTED / `Retained`. One thread, no contention, a table of about 2,400 rows at the end. Allocation is 67.83 to 67.88 KB per write in every row (BenchmarkDotNet's kilobyte of 1,024 bytes), against the JSONL writer's 153 bytes before `ValueTask`; where it goes was not profiled. One run [since `ValueTask`](#allocation-since-valuetask) read 67.78 KB (`delete`) and 67.77 KB (`wal`).
 
 | Run | Machine | Journal mode | Mean | Error | Std dev | Mean of all 15 | Fastest to slowest | Outliers removed |
@@ -219,7 +221,7 @@ The first 24 December 2026 files are kept as recorded and marked superseded: `wr
 
 ## Native AOT and trimming evidence
 
-The publish checks behind [Trimming and Native AOT](compatibility-and-versioning.md#trimming-and-native-aot) were run by hand on 24 December 2026 and are kept, with their command lines, versions and outputs, in `aot-lite-native.txt`, `aot-lite-trimmed.txt`, `aot-lite-framework-dependent.txt`, `aot-lite-rooted.txt`, `aot-ef-strict.txt` and `aot-ef-warnings-allowed.txt`. They were observed once, on this machine; they are not timing measurements.
+The publish checks behind [Trimming and Native AOT](compatibility-and-versioning.md#trimming-and-native-aot) were run by hand on 24 December 2026 and are kept, with their command lines, versions and outputs, in `aot-lite-native.txt`, `aot-lite-trimmed.txt`, `aot-lite-framework-dependent.txt`, `aot-lite-rooted.txt`, `aot-ef-strict.txt` and `aot-ef-warnings-allowed.txt`. The check of the migration helper, run on 26 December 2026, is in `aot-migration-helper.txt`. They were observed once, on this machine; they are not timing measurements.
 
 ## Repeating the measurements
 

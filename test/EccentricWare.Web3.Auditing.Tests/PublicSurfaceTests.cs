@@ -28,6 +28,7 @@ public sealed class PublicSurfaceTests
         "Web3AuditDbContextExtensions",
         "Web3AuditEvent",
         "Web3AuditEventKind",
+        "Web3AuditMigrationBuilderExtensions",
         "Web3AuditModelBuilderExtensions",
         "Web3AuditRecord",
     ];
@@ -36,7 +37,7 @@ public sealed class PublicSurfaceTests
     private const string EfNamespace = "EccentricWare.Web3.Auditing.EntityFrameworkCore";
 
     private static readonly string[] ExpectedEfPublicTypes =
-        ["EfAuditWriterOptions", "EfAuditWriter`1", "Web3AuditDbContextExtensions", "Web3AuditModelBuilderExtensions", "Web3AuditRecord"];
+        ["EfAuditWriterOptions", "EfAuditWriter`1", "Web3AuditDbContextExtensions", "Web3AuditMigrationBuilderExtensions", "Web3AuditModelBuilderExtensions", "Web3AuditRecord"];
 
     [TestMethod]
     public void PublicTypes_AreExactlyTheDocumentedSet()
@@ -66,7 +67,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
-    public void TheEfTypes_AreExactlyTheFivePublicOnesInTheEfNamespace_AndNoOtherNamespaceHoldsEfCode()
+    public void TheEfTypes_AreExactlyTheSixPublicOnesInTheEfNamespace_AndNoOtherNamespaceHoldsEfCode()
     {
         string[] efPublic = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace == EfNamespace).Select(t => t.Name).Order(StringComparer.Ordinal).ToArray();
         string[] others = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace != EfNamespace).Select(t => t.Namespace ?? string.Empty).Distinct().ToArray();

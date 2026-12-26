@@ -34,7 +34,7 @@ public sealed class EfAuditWriterPostgresTests
 
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    public async Task TheModel_CreatesTheTableWithItsColumnsKeyAndIndex_InAUtf8Database()
+    public async Task TheTableTheseTestsRunOn_IsTheScripts_WithTheModelsColumnsKeyAndIndexes_InAUtf8Database()
     {
         await using PostgresScope pg = await ScopeAsync();
         CancellationToken ct = TestContext!.CancellationToken;
@@ -42,8 +42,6 @@ public sealed class EfAuditWriterPostgresTests
         List<string> columns = await pg.QueryAsync(
             "SELECT column_name, data_type, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_name = 'web3_audit_events'",
             ct);
-        List<string> keyAndIndexes = await pg.QueryAsync("SELECT indexdef FROM pg_indexes WHERE tablename = 'web3_audit_events' ORDER BY indexname", ct);
-
         CollectionAssert.AreEquivalent(
             EfModelTests.ExpectedColumns.Select(c => string.Join(
                 " | ",
@@ -53,13 +51,7 @@ public sealed class EfAuditWriterPostgresTests
                 c.MaxLength?.ToString(CultureInfo.InvariantCulture) ?? "NULL",
                 c.Nullable ? "YES" : "NO")).ToList(),
             columns);
-        CollectionAssert.AreEqual(
-            new[]
-            {
-                "CREATE INDEX ix_web3_audit_events_scope_operation_item ON public.web3_audit_events USING btree (scope, operation_id, item_ordinal)",
-                "CREATE UNIQUE INDEX pk_web3_audit_events ON public.web3_audit_events USING btree (scope, event_id)",
-            },
-            keyAndIndexes);
+        CollectionAssert.AreEqual(AuditCatalogue.ExpectedPostgres(), await AuditCatalogue.PostgresAsync(pg, ct), "the keys, indexes and collations of the helper's table");
         CollectionAssert.AreEqual(new[] { "UTF8" }, await pg.QueryAsync("SHOW server_encoding", ct));
     }
 

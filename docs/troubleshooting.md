@@ -112,7 +112,7 @@ Something fails before the save: the factory throws, the connection cannot be op
 
 ### Why UNKNOWN from the EF Core writer?
 
-A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. Write the same event again: while the cause persists the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. In a WAL database a SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause (in a rollback-journal database the durability check times out first and the receipt is FAILED / `StorageUnavailable`, see above): find the long transaction, or raise `CommandTimeout`.
+A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. UNKNOWN on every write usually means the table is not where the model looks: the migration or script did not run, or on PostgreSQL the [model and the migration name different schemas](migrations.md#a-postgresql-schema-other-than-the-default). Write the same event again: while the cause persists the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. In a WAL database a SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause (in a rollback-journal database the durability check times out first and the receipt is FAILED / `StorageUnavailable`, see above): find the long transaction, or raise `CommandTimeout`.
 
 ### Why does `WriteAsync` block my thread on SQLite?
 

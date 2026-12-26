@@ -17,6 +17,7 @@ The short consumer contract is the [package README](../src/EccentricWare.Web3.Au
 | [Encoded-size model](encoded-size-model.md) | Reproduce the canonical record, its size and its fingerprint. |
 | [JSONL writer](jsonl-writer.md) | Write evidence to files: options, file format, rotation, quota and expiry, ownership, permissions, what ACCEPTED means, and how to read the files. |
 | [EF Core writer](ef-writer.md) | Store evidence in a database and obtain COMMITTED receipts: the schema for your migrations, staging versus the independent writer, options, the receipt and durability rules, SQLite, and the dependency and Native AOT position. |
+| [Migrations](migrations.md) | Create the audit table with your own EF Core migrations or a SQL script, on SQLite or PostgreSQL, in a chosen schema. |
 | [Memory writer](memory-writer.md) | Configure limits and understand eviction, retries, conflicts and counters. |
 | [Privacy and data handling](privacy-and-data-handling.md) | See what the package refuses to store and what the checks cannot catch. |
 | [Errors and outcomes](errors-and-outcomes.md) | Find every exception and receipt outcome and what to do about it. |

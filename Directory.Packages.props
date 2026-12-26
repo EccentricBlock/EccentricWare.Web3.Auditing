@@ -8,7 +8,8 @@
     The shipping project has exactly three runtime package dependencies, under the maintainer's approval of packages: Microsoft.EntityFrameworkCore,
     Microsoft.EntityFrameworkCore.Relational and Microsoft.Extensions.Logging.Abstractions, as minimum versions with no upper bound (the RPC
     package pins EF Core 10.0.15 too).
-    MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. The Sqlite and PostgreSQL providers and Testcontainers are test and benchmark pins.
+    MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. The Sqlite and PostgreSQL providers and Testcontainers are test and benchmark pins, and the
+    EF Core design package is a test pin.
   -->
   <ItemGroup>
     <!-- Runtime (shipping project). -->
@@ -25,6 +26,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
   </ItemGroup>
 
 </Project>

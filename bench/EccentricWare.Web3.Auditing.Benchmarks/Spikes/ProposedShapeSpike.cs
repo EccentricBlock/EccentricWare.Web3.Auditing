@@ -179,6 +179,7 @@ internal static class ProposedShape
     {
         SpikeContext db = factory.CreateDbContext();
         await db.Database.EnsureCreatedAsync();
+        await SpikeData.RestoreSpikeIndexesAsync(db);
         await db.Database.ExecuteSqlRawAsync("DROP INDEX ix_web3_audit_events_scope_operation_item");
         await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_op ON web3_audit_events (scope, operation_id, item_ordinal, event_id)");
         await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_time ON web3_audit_events (scope, observed_at_ms, event_id)");

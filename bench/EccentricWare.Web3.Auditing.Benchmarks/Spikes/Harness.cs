@@ -93,6 +93,17 @@ internal static class SpikeData
 {
     public static readonly DateTimeOffset Base = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// Puts back the one secondary index the table had when the spikes were written, after <c>EnsureCreated</c> has made the model's
+    /// two, so that each spike still measures what its figures describe and finds the index names it drops and creates.
+    /// </summary>
+    public static async Task RestoreSpikeIndexesAsync(SpikeContext db, CancellationToken cancellationToken = default)
+    {
+        await db.Database.ExecuteSqlRawAsync("DROP INDEX ix_web3_audit_events_scope_observed_event", cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("DROP INDEX ix_web3_audit_events_scope_operation_item_event", cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_web3_audit_events_scope_operation_item ON web3_audit_events (scope, operation_id, item_ordinal)", cancellationToken);
+    }
+
     public static DbContextOptions<SpikeContext> Sqlite(string path) =>
         new DbContextOptionsBuilder<SpikeContext>().UseSqlite("Data Source=" + path).Options;
 

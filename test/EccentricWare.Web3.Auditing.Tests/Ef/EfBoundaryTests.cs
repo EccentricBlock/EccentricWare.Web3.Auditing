@@ -240,12 +240,15 @@ public sealed class EfBoundaryTests
     public void TheEfEntryPoints_CarryBothTrimAndAotAnnotations_AndNoOtherMemberOfTheAssemblyDoes()
     {
         // The decision (docs/compatibility-and-versioning.md): IsAotCompatible stays on, the memory and JSONL types keep the claim,
-        // and the three EF entry points say that EF Core is not trim or Native AOT safe. No type may carry the attributes otherwise.
+        // and the four EF entry points say that EF Core is not trim or Native AOT safe: the three that need EF Core's model, and the
+        // migration helper's create, whose column names EF Core reads by reflection (a Native AOT publish loses them). Its drop needs
+        // no reflection. No type may carry the attributes otherwise.
         HashSet<string> expected =
         [
             "EfAuditWriter`1..ctor",
             "Web3AuditModelBuilderExtensions.AddWeb3Auditing",
             "Web3AuditDbContextExtensions.StageWeb3Audit",
+            "Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable",
         ];
         List<string> annotated = [];
         foreach (Type type in Shipped.GetTypes())

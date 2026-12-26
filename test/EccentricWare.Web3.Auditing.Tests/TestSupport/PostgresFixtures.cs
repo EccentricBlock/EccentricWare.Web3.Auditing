@@ -9,9 +9,9 @@ namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
 /// The two PostgreSQL fixtures of the tests, over <see cref="PostgresServer"/>. <see cref="Durable"/> is the only one a claim about
 /// receipts or durability may rest on; <see cref="Fast"/> keeps the module's non-durable settings. A container starts on the first use of
 /// its fixture, at most one per fixture per test run, and the assembly cleanup removes it. Each test class gets a database of its own,
-/// copied from a template that holds the schema (created by test code with <c>EnsureCreated</c>, which the package never calls), and each
-/// test a scope of its own (<see cref="PostgresScope"/>). A test that needs Docker fails without it on GitHub Actions and is
-/// inconclusive elsewhere.
+/// copied from a template whose audit table is the checked-in PostgreSQL script, so the writer is tested on the table the package's
+/// migration helper creates, and each test a scope of its own (<see cref="PostgresScope"/>). A test that needs Docker fails without it
+/// on GitHub Actions and is inconclusive elsewhere.
 /// </summary>
 internal sealed class PostgresFixture
 {
@@ -92,6 +92,15 @@ internal sealed class PostgresFixture
         return new PostgresScope(server, database, maxPoolSize);
     }
 
+    /// <summary>A scope in a new database that holds no table, for a test that creates the schema itself.</summary>
+    public async Task<PostgresScope> EmptyScopeAsync(CancellationToken cancellationToken)
+    {
+        PostgresServer server = await ServerAsync(cancellationToken);
+        string name = "empty_" + Guid.NewGuid().ToString("N")[..16];
+        await server.ExecuteAsync("postgres", "CREATE DATABASE " + name, cancellationToken);
+        return new PostgresScope(server, name, maxPoolSize: 20);
+    }
+
     /// <summary>Removes the containers that were started. Called once, by the assembly cleanup.</summary>
     public static async Task DisposeStartedAsync()
     {
@@ -110,11 +119,14 @@ internal sealed class PostgresFixture
     {
         PostgresServer server = await _server.Value;
         await server.ExecuteAsync("postgres", "CREATE DATABASE " + Template, CancellationToken.None);
-        DbContextOptions<AuditTestContext> options = new DbContextOptionsBuilder<AuditTestContext>()
-            .UseNpgsql(server.ConnectionString(Template, b => b.Pooling = false))
-            .Options;
+        string connectionString = server.ConnectionString(Template, b => b.Pooling = false);
+        DbContextOptions<AuditTestContext> options = new DbContextOptionsBuilder<AuditTestContext>().UseNpgsql(connectionString).Options;
         await using AuditTestContext context = new(options);
+
+        // EnsureCreated makes the host's business table. The audit table it makes too is replaced by the checked-in script's.
         await context.Database.EnsureCreatedAsync();
+        await server.ExecuteAsync(Template, "DROP TABLE web3_audit_events", CancellationToken.None);
+        await AuditSqlScripts.ApplyToPostgresAsync(connectionString, AuditSqlScripts.Read(AuditSqlScripts.PostgresPath), CancellationToken.None);
     }
 
     private async Task<string> CreateDatabaseAsync(Type testClass)
@@ -204,6 +216,9 @@ internal sealed class PostgresScope : IAsyncDisposable
 
     /// <summary>The rows of a catalogue query on this scope's database, one string per row.</summary>
     public Task<List<string>> QueryAsync(string sql, CancellationToken cancellationToken) => _server.QueryAsync(_database, sql, cancellationToken);
+
+    /// <summary>Runs a script on this scope's database with the container's own <c>psql</c> and returns the exit code.</summary>
+    public Task<long> PsqlAsync(string script, CancellationToken cancellationToken) => _server.PsqlAsync(_database, script, cancellationToken);
 
     /// <summary>
     /// Locks the audit table in a transaction of another connection until the result is disposed. <c>EXCLUSIVE</c> makes an INSERT wait

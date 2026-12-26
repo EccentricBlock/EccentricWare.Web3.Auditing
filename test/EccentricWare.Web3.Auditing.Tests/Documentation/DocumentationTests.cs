@@ -609,6 +609,7 @@ public sealed partial class DocumentationTests
             "docs/memory-writer.md",
             "docs/jsonl-writer.md",
             "docs/ef-writer.md",
+            "docs/migrations.md",
             "docs/implementing-a-writer.md",
             "docs/privacy-and-data-handling.md",
             "docs/errors-and-outcomes.md",

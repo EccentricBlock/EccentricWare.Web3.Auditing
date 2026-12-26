@@ -79,6 +79,7 @@ EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.ResolutionT
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.WriterId.get -> string?
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.WriterId.init -> void
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions
+EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord.ActionWithheld.get -> bool
@@ -247,3 +248,5 @@ override EccentricWare.Web3.Auditing.Web3AuditEvent.Equals(object? obj) -> bool
 override EccentricWare.Web3.Auditing.Web3AuditEvent.GetHashCode() -> int
 static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions.StageWeb3Audit(this Microsoft.EntityFrameworkCore.DbContext! context, EccentricWare.Web3.Auditing.Web3AuditEvent! entry) -> void
 static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions.AddWeb3Auditing(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string? schema = null) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!
+static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.DropWeb3AuditTable(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string? schema = null) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!

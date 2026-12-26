@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Docker.DotNet.Models;
 using DotNet.Testcontainers.Configurations;
+using DotNet.Testcontainers.Containers;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -156,6 +157,20 @@ internal sealed class PostgresServer : IAsyncDisposable
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using NpgsqlCommand command = new(sql, connection) { CommandTimeout = timeoutSeconds };
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs a script with <c>psql</c> inside the container, in one transaction and stopping at the first error, over the local socket
+    /// (no password). Returns the exit code.
+    /// </summary>
+    internal async Task<long> PsqlAsync(string database, string script, CancellationToken cancellationToken)
+    {
+        string path = "/tmp/script-" + Guid.NewGuid().ToString("N") + ".sql";
+        await _container.CopyAsync(System.Text.Encoding.UTF8.GetBytes(script), path, ct: cancellationToken).ConfigureAwait(false);
+        ExecResult result = await _container.ExecAsync(
+            ["psql", "--username", UserName, "--dbname", database, "--single-transaction", "--set", "ON_ERROR_STOP=1", "--file", path],
+            cancellationToken).ConfigureAwait(false);
+        return result.ExitCode ?? -1;
     }
 
     internal async Task<List<string>> QueryAsync(string database, string sql, CancellationToken cancellationToken)

@@ -55,6 +55,7 @@ internal static class SpikeProgram
                     await using (SpikeContext db = fresh.CreateDbContext())
                     {
                         await db.Database.EnsureCreatedAsync(ct);
+                        await SpikeData.RestoreSpikeIndexesAsync(db, ct);
                         await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_time ON web3_audit_events (scope, observed_at_ms, event_id)", ct);
                     }
 
@@ -97,6 +98,7 @@ internal static class SpikeProgram
                     await using (SpikeContext db = fresh.CreateDbContext())
                     {
                         await db.Database.EnsureCreatedAsync(ct);
+                        await SpikeData.RestoreSpikeIndexesAsync(db, ct);
                     }
 
                     await RoundTripAsync(output, server, ct);
@@ -111,6 +113,7 @@ internal static class SpikeProgram
                     await using (SpikeContext db = fresh.CreateDbContext())
                     {
                         await db.Database.EnsureCreatedAsync(ct);
+                        await SpikeData.RestoreSpikeIndexesAsync(db, ct);
                     }
 
                     await RoundTripAsync(output, server, ct);
@@ -144,6 +147,7 @@ internal static class SpikeProgram
                     await using (SpikeContext db = fresh.CreateDbContext())
                     {
                         await db.Database.EnsureCreatedAsync(ct);
+                        await SpikeData.RestoreSpikeIndexesAsync(db, ct);
                         await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_time ON web3_audit_events (scope, observed_at_ms, event_id)", ct);
                     }
 
@@ -189,6 +193,7 @@ internal static class SpikeProgram
                     await using (SpikeContext db = fresh.CreateDbContext())
                     {
                         await db.Database.EnsureCreatedAsync(ct);
+                        await SpikeData.RestoreSpikeIndexesAsync(db, ct);
                         await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_time ON web3_audit_events (scope, observed_at_ms, event_id)", ct);
                     }
 
@@ -265,6 +270,7 @@ internal static class SpikeProgram
     {
         await using SpikeContext db = factory.CreateDbContext();
         await db.Database.EnsureCreatedAsync();
+        await SpikeData.RestoreSpikeIndexesAsync(db);
         await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_time ON web3_audit_events (scope, observed_at_ms, event_id)");
     }
 

@@ -82,6 +82,7 @@ internal static class PlanSpike
         await using (SpikeContext db = new(options))
         {
             await db.Database.EnsureCreatedAsync(ct);
+            await SpikeData.RestoreSpikeIndexesAsync(db, ct);
             string id = "evt-1";
             output.Line("provider=postgres ef_sql string.Compare: " + Flat(db.Set<EntityFrameworkCore.Web3AuditRecord>().Where(r => r.Scope == "hot" && string.Compare(r.EventId, id) > 0).Select(r => r.EventId).ToQueryString()));
             output.Line("provider=postgres ef_sql CompareTo: " + Flat(db.Set<EntityFrameworkCore.Web3AuditRecord>().Where(r => r.Scope == "hot" && r.EventId.CompareTo(id) > 0).Select(r => r.EventId).ToQueryString()));
@@ -262,6 +263,7 @@ internal static class PlanSpike
         await using (SpikeContext db = new(SpikeData.Postgres(server.ConnectionString("cost"))))
         {
             await db.Database.EnsureCreatedAsync(ct);
+            await SpikeData.RestoreSpikeIndexesAsync(db, ct);
         }
 
         await server.ExecuteAsync("cost", "DROP INDEX ix_web3_audit_events_scope_operation_item", ct);
@@ -323,6 +325,7 @@ internal static class PlanSpike
         await using (SpikeContext db = new(options))
         {
             await db.Database.EnsureCreatedAsync();
+            await SpikeData.RestoreSpikeIndexesAsync(db);
             string id = "evt-1";
             output.Line("provider=sqlite ef_sql string.Compare: " + Flat(db.Set<EntityFrameworkCore.Web3AuditRecord>().Where(r => r.Scope == "hot" && string.Compare(r.EventId, id) > 0).Select(r => r.EventId).ToQueryString()));
             output.Line("provider=sqlite ef_sql CompareTo: " + Flat(db.Set<EntityFrameworkCore.Web3AuditRecord>().Where(r => r.Scope == "hot" && r.EventId.CompareTo(id) > 0).Select(r => r.EventId).ToQueryString()));
@@ -444,6 +447,7 @@ internal static class PlanSpike
                 await using (SpikeContext db = new(SpikeData.Sqlite(path)))
                 {
                     await db.Database.EnsureCreatedAsync();
+                    await SpikeData.RestoreSpikeIndexesAsync(db);
                 }
 
                 await using (SqliteConnection connection = new($"Data Source={path};Pooling=False"))

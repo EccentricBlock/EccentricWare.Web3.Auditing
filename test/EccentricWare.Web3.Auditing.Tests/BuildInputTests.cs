@@ -72,7 +72,7 @@ public sealed class BuildInputTests
         string[] pins = [.. XDocument.Load(props).Descendants().Where(e => e.Name.LocalName == "PackageVersion").Select(e => $"{e.Attribute("Include")!.Value} {e.Attribute("Version")!.Value}")];
 
         // Runtime (shipping): the two EF Core packages and the logging abstractions, the approved set. Tests and benchmarks only:
-        // the Sqlite and PostgreSQL providers and the PostgreSQL container module. Nothing else.
+        // the Sqlite and PostgreSQL providers and the PostgreSQL container module. Tests only: the EF Core design package. Nothing else.
         CollectionAssert.AreEquivalent(
             new[]
             {
@@ -80,6 +80,7 @@ public sealed class BuildInputTests
                 "Microsoft.EntityFrameworkCore 10.0.15", "Microsoft.EntityFrameworkCore.Relational 10.0.15", "Microsoft.EntityFrameworkCore.Sqlite 10.0.15",
                 "Microsoft.Extensions.Logging.Abstractions 10.0.15",
                 "Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4", "Testcontainers.PostgreSql 4.17.0",
+                "Microsoft.EntityFrameworkCore.Design 10.0.15",
             },
             pins);
     }
@@ -164,6 +165,19 @@ public sealed class BuildInputTests
                 project.StartsWith("test/", StringComparison.Ordinal) || project.StartsWith("bench/", StringComparison.Ordinal),
                 $"{project} references {package}; only the test and benchmark projects may");
         }
+    }
+
+    [TestMethod]
+    public void TheEfCoreDesignPackage_IsATestDependencyOnly()
+    {
+        string[] references =
+        [
+            .. BuildFiles()
+                .Where(file => XDocument.Load(file).Descendants().Any(e => e.Name.LocalName == "PackageReference" && e.Attribute("Include")?.Value == "Microsoft.EntityFrameworkCore.Design"))
+                .Select(file => Relative(file).Replace('\\', '/')),
+        ];
+
+        CollectionAssert.AreEqual(new[] { "test/EccentricWare.Web3.Auditing.Tests/EccentricWare.Web3.Auditing.Tests.csproj" }, references);
     }
 
     [TestMethod]
