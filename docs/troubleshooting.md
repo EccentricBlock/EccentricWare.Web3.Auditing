@@ -124,7 +124,7 @@ The database column compares case-insensitively, so the two keys collided and th
 
 ### Why does JSONL-only code pull in EF Core?
 
-One package, one assembly: the EF code is in the same package, so its two packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
+One package, one assembly: the EF code is in the same package, so the EF Core packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
 
 ## Why is `a == b` false for two equal events?
 

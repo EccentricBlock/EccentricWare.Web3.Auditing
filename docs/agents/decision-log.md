@@ -557,6 +557,27 @@ This supersedes the third row of the section above: the writer now does what the
 | It opens with `Database.OpenConnectionAsync` and adds no wrapper of its own: EF Core runs that call through the context's execution strategy, so hosts with a retrying strategy keep connection retries. | Tests with a custom strategy on SQLite and with `EnableRetryOnFailure` on PostgreSQL pass, and fail when the open bypasses the strategy. | Awaiting confirmation |
 | The writer closes what it opened, then disposes the save's context, both before the resolution read. | A pool with no second connection could not serve the read. EF Core counts openings, and a pooled context returned asynchronously keeps the count, so an unmatched opening would keep that context's connection open after every later query, also in a host's own use of the pool. SQLite did this before the change. | Awaiting confirmation |
 
+### Decided during implementation (third increment): the third runtime dependency
+
+The maintainer pre-approved packages for this increment, with the exact versions recorded. That the runtime package is this one is the implementing agent's [reading](#decided-by-the-maintainer-third-increment) of that, the `ILogger` request and the rule that the shipping project references no provider. It was [proposed](#dependencies-added-and-proposed) with the design, and the maintainer answered "yes" to accepting the remaining proposals ([question 11](#questions-for-the-maintainer)), whose list of topics does not name packaging.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| `Microsoft.Extensions.Logging.Abstractions` is the third runtime dependency of the shipping package: 10.0.15 as a minimum, with no upper bound. The second increment's "Approved pins" row no longer lists every runtime dependency. | The mirror writer and the diagnostics need `ILogger`. The package now references it directly, so every consumer receives it, including one that uses only the JSONL or memory writer; it was already in the graph through EF Core. | Awaiting confirmation |
+| The reference is added before any type uses it. The mirror writer and the diagnostics are not built, so the package has no logging support and no page claims it. The compiler records the assembly reference only when code uses it, so `TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages` allows it and does not require it. | The dependency changes the build inputs, the package checks and many pages together; it is one unit, apart from the types that will use it. | Awaiting confirmation |
+| The invariant `runtime-dependencies-are-the-two-approved-ef-packages` is renamed `runtime-dependencies-are-the-three-approved-packages`. | The old name would now be false. | Awaiting confirmation |
+| The package description names the third dependency, and its test now compares the whole set of `Microsoft.` package ids the description names. `scripts/check-package.sh` requires exactly the three, each at 10.0.15. | Looking for `Microsoft.EntityFrameworkCore` alone was also satisfied by the Relational id. | Awaiting confirmation |
+
+### Resolved dependency graph (26 December 2026)
+
+This supersedes the shipping project's part of the [graph of 23 December](#resolved-dependency-graph-23-december-2026). `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive`, before and after the reference was added:
+
+- **Shipping project, top level:** `Microsoft.EntityFrameworkCore` 10.0.15, `Microsoft.EntityFrameworkCore.Relational` 10.0.15 and, new here, `Microsoft.Extensions.Logging.Abstractions` 10.0.15; privately, `Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.6.0 and `Microsoft.NET.ILLink.Tasks` 10.0.16.
+- **Change:** `Microsoft.Extensions.Logging.Abstractions` moved from the transitive packages to the top level. No package was added or removed and no version changed, in any of the three projects.
+- **Licence and publisher,** from the package's own nuspec: licence expression `MIT`, authors `Microsoft`. MIT permits use in a `GPL-3.0-only` work. `dotnet nuget verify` on the restored package showed an author signature by Microsoft Corporation and, in nuget.org's countersignature, the owners `aspnet`, `dotnetframework` and `Microsoft`.
+- **Advisories:** `dotnet list package --vulnerable --include-transitive` reported no vulnerable package for the three projects.
+- **Nuspec dependency group** (scratch `dotnet pack`, deleted afterwards): exactly the three packages above, each `version="10.0.15"` with `exclude="Build,Analyzers"`.
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

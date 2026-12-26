@@ -134,12 +134,20 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void TheEfPage_ListsTheTwoRuntimePackages_AndTheRoadmapItemsItLinksTo()
+    public void TheEfPage_ListsTheThreeRuntimePackages_AndTheRoadmapItemsItLinksTo()
     {
         string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
         string roadmap = File.ReadAllText(Path.Combine(Root, "docs", "agents", "roadmap.md"));
 
-        Assert.Contains("`Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational`", page);
+        int start = page.IndexOf("## Dependencies and Native AOT", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start, "the page must have its dependencies section");
+        int end = page.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
+        string dependencies = end < 0 ? page[start..] : page[start..end];
+        foreach (string package in new[] { "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational", "Microsoft.Extensions.Logging.Abstractions" })
+        {
+            Assert.Contains($"`{package}`", dependencies);
+        }
+
         Assert.Contains("minimum versions (10.0.15) with no upper bound", page);
         foreach (string item in new[] { "R-15", "R-16", "R-17", "R-18", "R-19", "R-20" })
         {

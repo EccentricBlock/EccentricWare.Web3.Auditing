@@ -38,7 +38,7 @@ dotnet add reference path/to/EccentricWare.Web3.Auditing/src/EccentricWare.Web3.
 
 Once published, it will install from nuget.org with `dotnet add package EccentricWare.Web3.Auditing`.
 
-Requires .NET 10. **The package depends on EF Core.** It has two runtime package dependencies, `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (minimum 10.0.15, no upper bound), and they arrive even if you use only the JSONL or memory writer, because the EF Core writer is in the same package and assembly. Check their versions against your application's. The [EF Core writer page](docs/ef-writer.md#dependencies-and-native-aot) has the details.
+Requires .NET 10. **The package depends on EF Core.** It has three runtime package dependencies, `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` (minimum 10.0.15, no upper bound), and they arrive even if you use only the JSONL or memory writer, because this is one package and assembly, the EF Core writer included. Check their versions against your application's. The [EF Core writer page](docs/ef-writer.md#dependencies-and-native-aot) has the details.
 
 ## Quick start
 

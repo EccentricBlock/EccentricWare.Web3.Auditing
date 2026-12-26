@@ -47,12 +47,14 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
-    public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheTwoApprovedEfCorePackages()
+    public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages()
     {
-        // EF Core is a hard runtime dependency (maintainer decision, second increment): exactly the two approved packages, and their
-        // assemblies are the only references beyond the base class library. The Sqlite provider is not among them.
+        // The package has three approved runtime packages, and their assemblies are the only references allowed beyond the base class
+        // library. The Sqlite provider is not among them. The EF Core assemblies must be referenced; the compiler records the logging
+        // abstractions only when code uses them, so that one is allowed and not required.
         string[] references = typeof(Web3AuditEvent).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
-        string[] approved = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational"];
+        string[] efCore = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational"];
+        string[] approved = [.. efCore, "Microsoft.Extensions.Logging.Abstractions"];
 
         Assert.IsNotEmpty(references);
         foreach (string name in references)
@@ -60,7 +62,7 @@ public sealed class PublicSurfaceTests
             Assert.IsTrue(name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard" or "mscorlib" || approved.Contains(name), $"unexpected reference {name}");
         }
 
-        CollectionAssert.IsSubsetOf(approved, references);
+        CollectionAssert.IsSubsetOf(efCore, references);
     }
 
     [TestMethod]

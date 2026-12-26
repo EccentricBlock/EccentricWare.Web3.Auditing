@@ -21,7 +21,10 @@ public sealed class CheckPackageScriptTests
 
         public string NuspecVersion { get; set; } = "0.1.0";
 
-        public List<string> Dependencies { get; } = ["Microsoft.EntityFrameworkCore 10.0.15", "Microsoft.EntityFrameworkCore.Relational 10.0.15"];
+        public List<string> Dependencies { get; } = ["Microsoft.EntityFrameworkCore 10.0.15", "Microsoft.EntityFrameworkCore.Relational 10.0.15", "Microsoft.Extensions.Logging.Abstractions 10.0.15"];
+
+        // A further dependency tag written as given, for a shape that NuGet does not write.
+        public string? ExtraDependencyTag { get; set; }
 
         public List<string> NupkgEntries { get; } = [$"lib/net10.0/{Id}.dll", $"lib/net10.0/{Id}.xml", "README.md"];
 
@@ -61,8 +64,12 @@ public sealed class CheckPackageScriptTests
     [DataRow("FileNamedForAnotherVersion", "is not EccentricWare.Web3.Auditing.0.1.0.nupkg")]
     [DataRow("NuspecVersionDiffers", "the nuspec version is not 0.1.0")]
     [DataRow("EfCoreAboveThePin", "not exactly Microsoft.EntityFrameworkCore")]
-    [DataRow("ThirdDependency", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("FourthDependency", "not exactly Microsoft.EntityFrameworkCore")]
     [DataRow("RelationalMissing", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("LoggingAbstractionsMissing", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("LoggingAbstractionsAboveThePin", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("AnotherPackageInPlaceOfLoggingAbstractions", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("DependencyTagInAnotherShape", "not exactly Microsoft.EntityFrameworkCore")]
     [DataRow("TwoDependencyGroups", "exactly one dependency group")]
     [DataRow("ExtraLibrary", "does not hold exactly the expected files")]
     [DataRow("SymbolsInsideThePackage", "does not hold exactly the expected files")]
@@ -86,8 +93,12 @@ public sealed class CheckPackageScriptTests
             case "FileNamedForAnotherVersion": spec.FileVersion = "0.1.1"; break;
             case "NuspecVersionDiffers": spec.NuspecVersion = "0.1.1"; break;
             case "EfCoreAboveThePin": spec.Dependencies[0] = "Microsoft.EntityFrameworkCore 10.0.16"; break;
-            case "ThirdDependency": spec.Dependencies.Add("Newtonsoft.Json 13.0.3"); break;
+            case "FourthDependency": spec.Dependencies.Add("Newtonsoft.Json 13.0.3"); break;
             case "RelationalMissing": spec.Dependencies.RemoveAt(1); break;
+            case "LoggingAbstractionsMissing": spec.Dependencies.RemoveAt(2); break;
+            case "LoggingAbstractionsAboveThePin": spec.Dependencies[2] = "Microsoft.Extensions.Logging.Abstractions 10.0.16"; break;
+            case "AnotherPackageInPlaceOfLoggingAbstractions": spec.Dependencies[2] = "Newtonsoft.Json 10.0.15"; break;
+            case "DependencyTagInAnotherShape": spec.ExtraDependencyTag = "<dependency version=\"13.0.3\" id=\"Newtonsoft.Json\" />"; break;
             case "TwoDependencyGroups": spec.AddSecondGroup = true; break;
             case "ExtraLibrary": spec.NupkgEntries.Add("lib/net10.0/Extra.dll"); break;
             case "SymbolsInsideThePackage": spec.NupkgEntries.Add($"lib/net10.0/{Id}.pdb"); break;
@@ -224,6 +235,11 @@ public sealed class CheckPackageScriptTests
             {
                 string[] parts = dependency.Split(' ');
                 builder.AppendLine(CultureInfo.InvariantCulture, $"        <dependency id=\"{parts[0]}\" version=\"{parts[1]}\" exclude=\"Build,Analyzers\" />");
+            }
+
+            if (spec.ExtraDependencyTag is not null)
+            {
+                builder.AppendLine(CultureInfo.InvariantCulture, $"        {spec.ExtraDependencyTag}");
             }
 
             builder.AppendLine("      </group>");

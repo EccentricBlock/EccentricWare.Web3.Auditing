@@ -71,13 +71,14 @@ public sealed class BuildInputTests
         string props = Path.Combine(Root, "Directory.Packages.props");
         string[] pins = [.. XDocument.Load(props).Descendants().Where(e => e.Name.LocalName == "PackageVersion").Select(e => $"{e.Attribute("Include")!.Value} {e.Attribute("Version")!.Value}")];
 
-        // Runtime (shipping): the two EF Core packages the maintainer approved. Tests and benchmarks only: the Sqlite and PostgreSQL
-        // providers and the PostgreSQL container module. Nothing else.
+        // Runtime (shipping): the two EF Core packages and the logging abstractions, the approved set. Tests and benchmarks only:
+        // the Sqlite and PostgreSQL providers and the PostgreSQL container module. Nothing else.
         CollectionAssert.AreEquivalent(
             new[]
             {
                 "Microsoft.CodeAnalysis.PublicApiAnalyzers 5.6.0", "MSTest 4.0.1", "BenchmarkDotNet 0.15.8",
                 "Microsoft.EntityFrameworkCore 10.0.15", "Microsoft.EntityFrameworkCore.Relational 10.0.15", "Microsoft.EntityFrameworkCore.Sqlite 10.0.15",
+                "Microsoft.Extensions.Logging.Abstractions 10.0.15",
                 "Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4", "Testcontainers.PostgreSql 4.17.0",
             },
             pins);
@@ -166,13 +167,13 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
-    public void TheShippingProject_HasExactlyTheTwoApprovedRuntimeDependencies_AndThePrivateAnalyser()
+    public void TheShippingProject_HasExactlyTheThreeApprovedRuntimeDependencies_AndThePrivateAnalyser()
     {
         XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
         List<XElement> references = [.. doc.Descendants().Where(e => e.Name.LocalName == "PackageReference")];
 
         CollectionAssert.AreEquivalent(
-            new[] { "Microsoft.CodeAnalysis.PublicApiAnalyzers", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational" },
+            new[] { "Microsoft.CodeAnalysis.PublicApiAnalyzers", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational", "Microsoft.Extensions.Logging.Abstractions" },
             references.Select(r => r.Attribute("Include")!.Value).ToArray());
         foreach (XElement reference in references)
         {
@@ -193,14 +194,16 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
-    public void ThePackageDescription_LeadsWithTheJsonlWriter_ThenEfCore_ThenMemory_AndNamesTheEfPackages()
+    public void ThePackageDescription_LeadsWithTheJsonlWriter_ThenEfCore_ThenMemory_AndNamesTheRuntimeDependencies()
     {
         XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
         string description = Assert.ContainsSingle(doc.Descendants().Where(e => e.Name.LocalName == "Description").Select(e => e.Value));
 
         Assert.DoesNotContain("No runtime package dependencies", description);
-        Assert.Contains("Microsoft.EntityFrameworkCore", description);
-        Assert.Contains("Microsoft.EntityFrameworkCore.Relational", description);
+
+        // Whole package ids, so that naming only the Relational package does not also count as naming EF Core.
+        string[] named = [.. System.Text.RegularExpressions.Regex.Matches(description, @"Microsoft(?:\.[A-Za-z]+)+").Select(m => m.Value)];
+        CollectionAssert.AreEquivalent(new[] { "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational", "Microsoft.Extensions.Logging.Abstractions" }, named);
 
         // The maintainer decided that JSONL is the default writer, so the description names it first, the EF Core writer second and the
         // memory writer last.
@@ -214,11 +217,11 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
-    public void TheResolvedPackageGraph_GivesTheNuspecExactlyTheTwoEfPackages_AsMinimumVersionsWithNoUpperBound()
+    public void TheResolvedPackageGraph_GivesTheNuspecExactlyTheThreeApprovedPackages_AsMinimumVersionsWithNoUpperBound()
     {
         // The nuspec dependency group is the project's direct package references minus those hidden from consumers (PrivateAssets=all,
         // which covers the analyser and the implicit ILLink task). NuGet records exactly that in the restore's assets file, so this
-        // reads it instead of running a pack. A scratch `dotnet pack` was inspected by hand and showed the same two entries, each with
+        // reads it instead of running a pack. A scratch `dotnet pack` was inspected by hand and showed the same three entries, each with
         // version="10.0.15" (a minimum, no upper bound) and exclude="Build,Analyzers".
         string assets = Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "obj", "project.assets.json");
         Assert.IsTrue(File.Exists(assets), "the restore's assets file is missing; build the solution first");
@@ -236,7 +239,7 @@ public sealed class BuildInputTests
         }
 
         CollectionAssert.AreEquivalent(
-            new[] { ("Microsoft.EntityFrameworkCore", "[10.0.15, )"), ("Microsoft.EntityFrameworkCore.Relational", "[10.0.15, )") },
+            new[] { ("Microsoft.EntityFrameworkCore", "[10.0.15, )"), ("Microsoft.EntityFrameworkCore.Relational", "[10.0.15, )"), ("Microsoft.Extensions.Logging.Abstractions", "[10.0.15, )") },
             flowing.OrderBy(f => f.Id, StringComparer.Ordinal).ToArray(),
             "a minimum version, written [x, ), has no upper bound");
     }

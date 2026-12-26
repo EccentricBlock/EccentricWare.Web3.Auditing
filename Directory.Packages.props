@@ -5,14 +5,16 @@
   </PropertyGroup>
 
   <!--
-    The shipping project has exactly two runtime package dependencies, both approved by the maintainer: Microsoft.EntityFrameworkCore and
-    Microsoft.EntityFrameworkCore.Relational, as minimum versions with no upper bound (the RPC package pins EF Core 10.0.15 too).
+    The shipping project has exactly three runtime package dependencies, under the maintainer's approval of packages: Microsoft.EntityFrameworkCore,
+    Microsoft.EntityFrameworkCore.Relational and Microsoft.Extensions.Logging.Abstractions, as minimum versions with no upper bound (the RPC
+    package pins EF Core 10.0.15 too).
     MSTest and BenchmarkDotNet reuse the sibling RPC package's pins. The Sqlite and PostgreSQL providers and Testcontainers are test and benchmark pins.
   -->
   <ItemGroup>
     <!-- Runtime (shipping project). -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
 
     <!-- Build-time only (private asset). 5.6.0 was approved by the maintainer; the RPC package pins 5.0.0. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
