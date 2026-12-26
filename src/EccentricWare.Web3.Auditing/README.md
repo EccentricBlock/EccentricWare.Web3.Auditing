@@ -56,7 +56,7 @@ AuditWriterDurability IAuditWriter.Durability       // default interface member,
 
 One event in, one receipt out. Await the returned `ValueTask` exactly once; call `AsTask()` once to keep it or to combine it with other work. Cancellation, conflicts, oversize, a full writer (`Saturated`) and unusable storage (`StorageUnavailable`) come back as receipts, not exceptions. `WriterId` and `Durability` say who a writer is and what it can promise, so a host can reject an unsuitable writer when it starts. The four levels and what each allows are defined once, in [Requiring durable evidence](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/durable-evidence.md#choosing-and-checking-the-authoritative-writer). They are claims, not proof: gate every action on `IsCommittedFor`.
 
-Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `JsonlAuditWriter`, `JsonlAuditWriterOptions`, `JsonlAuditWriterStatistics`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`, and, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`, `EfAuditWriter<TContext>`, `EfAuditWriterOptions`, `Web3AuditRecord`, `Web3AuditModelBuilderExtensions`, `Web3AuditMigrationBuilderExtensions` and `Web3AuditDbContextExtensions`.
+Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `JsonlAuditWriter`, `JsonlAuditWriterOptions`, `JsonlAuditWriterStatistics`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`, and, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`, `EfAuditWriter<TContext>`, `EfAuditWriterOptions`, `EfAuditReader<TContext>`, `EfAuditReaderOptions`, `AuditRowPage`, `AuditRow`, `AuditEventPage`, `AuditReadStatus`, `Web3AuditRecord`, `Web3AuditModelBuilderExtensions`, `Web3AuditMigrationBuilderExtensions` and `Web3AuditDbContextExtensions`.
 
 ## Delivery semantics
 
@@ -70,6 +70,10 @@ Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `Audit
 - **Receipts bind to the exact event.** Gate on `receipt.IsCommittedFor(writerId, entry)`, not on the status alone. A receipt can be created by any code in the process, so take receipts only from the writer instance you hold and configured as authoritative. [Concepts](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/concepts.md) explains the trust model.
 - **The audit key is scope plus a host-minted event ID.** A client JSON-RPC ID is never the key and is not a field.
 - **A retry must be the same event.** Keep the event object. A rebuilt event with a new `ObservedAt` is different content and conflicts. See [Memory writer](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/memory-writer.md#retrying-safely).
+
+## Reading the table
+
+`EfAuditReader<TContext>` reads the EF table on SQLite and PostgreSQL, for one scope at a time: an event by ID, an operation's events by item, or a scope's events by time, in cursor pages. A read returns rows without the canonical record (a disposable `AuditRowPage`) or validated events, and a status in place of exceptions for failures at run time. **The host decides the scope**: derive it from the authenticated principal. A read is not a receipt. See [Reading the audit table](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/reads.md).
 
 ## Limits
 
@@ -113,7 +117,7 @@ The table is checked against the constants in code. The writer defaults are tria
 
 ## Deferred
 
-An `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters, host integration, EF Core statistics, a PostgreSQL durability check, a package-owned `DbContext` or applied migration, and a read API are not in this package. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
+An `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters, host integration, EF Core statistics, a PostgreSQL durability check, a package-owned `DbContext` or applied migration, and a read API for the JSONL files are not in this package. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
 
 ## More documentation
 

@@ -1,0 +1,350 @@
+Allocation per read on PostgreSQL, measured against the approved budgets
+Date: 26 December 2026, by hand, three runs of three rounds each, on the code that reads the validated point lookup with the reader's own command. Not an automated test and not a BenchmarkDotNet result.
+The validated point lookup was an EF Core compiled query before that and took 9,368 bytes a call, measured the same way on the same machine.
+Machine: a shared virtual machine that was not quiet (load average 4 to 10), 16 virtual CPUs; .NET 10.0.16; Release; workstation GC.
+Server: PostgreSQL 18.7 in a container (postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579), loopback, the durable fixture of the tests.
+Figure: the smallest difference of GC.GetTotalAllocatedBytes(precise: true) across one call in 200, after 3,000 warm-up calls, in the otherwise idle test process.
+It includes about 100 bytes of the measuring lambda itself, which is not subtracted.
+
+Program (a temporary MSTest class in the test project, which gives it the test fixtures and internal members; not kept):
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+
+namespace EccentricWare.Web3.Auditing.Tests.Ef;
+
+[TestClass]
+public sealed class ZzMeasureTests
+{
+    public TestContext TestContext { get; set; } = null!;
+
+    private async Task MeasureAsync(string label, Func<Task> call)
+    {
+        for (int i = 0; i < 3000; i++)
+        {
+            await call();
+        }
+
+        for (int round = 0; round < 3; round++)
+        {
+            long smallest = long.MaxValue;
+            for (int i = 0; i < 200; i++)
+            {
+                long before = GC.GetTotalAllocatedBytes(precise: true);
+                await call();
+                smallest = Math.Min(smallest, GC.GetTotalAllocatedBytes(precise: true) - before);
+            }
+
+            TestContext.WriteLine($"measured {label} round={round} bytes_min={smallest}");
+        }
+    }
+
+    [TestMethod]
+    public async Task Measure()
+    {
+        CancellationToken token = TestContext.CancellationToken;
+        await using PostgresReadHost host = await PostgresReadHost.CreateAsync(typeof(ZzMeasureTests), token, 20);
+        List<Web3AuditEvent> events = [.. Enumerable.Range(0, 1100).Select(i => (EventSpec.Decision() with
+        {
+            Scope = host.Scope, EventId = ReadEvents.Id(i), OperationId = "op-1", ObservedAt = ReadEvents.At(i), FindingCodes = ["AMOUNT_MISMATCH"],
+            GapCodes = ["PRIOR_ALLOWANCE_MISSING"], EvidenceReferences = ["evidence:capture-17"], ParentEventId = "evt-parent",
+        }).Build())];
+        await host.SeedAsync(events, token);
+        DbContextOptions<AuditTestContext> options = new DbContextOptionsBuilder<AuditTestContext>().UseNpgsql(host.Pg.ConnectionString).Options;
+        PooledDbContextFactory<AuditTestContext> pooled = new(options);
+        EfAuditReader<AuditTestContext> reader = ReadHost.Reader(pooled);
+        EfAuditReader<AuditTestContext> fresh = ReadHost.Reader(new Reusing(options));
+        DateTimeOffset from = ReadEvents.At(0), to = ReadEvents.At(100000);
+        byte[] record = new byte[events[50].GetCanonicalEncodedSize()];
+        AuditCanonicalEncoder.Write(events[50], record);
+        TestContext.WriteLine($"measured event_bytes={record.Length}");
+
+        await MeasureAsync("reader point_row", async () => { using AuditRowPage p = await reader.ReadRowAsync(host.Scope, "evt-000050", token); Assert.AreEqual(1, p.Count); });
+        await MeasureAsync("reader point_row_token_that_cannot_be_cancelled", async () => { using AuditRowPage p = await reader.ReadRowAsync(host.Scope, "evt-000050", default); Assert.AreEqual(1, p.Count); });
+        await MeasureAsync("reader point_event", async () => { AuditEventPage p = await reader.ReadEventAsync(host.Scope, "evt-000050", token); Assert.HasCount(1, p.Events); });
+        foreach (int size in new[] { 1, 50, 1000 })
+        {
+            await MeasureAsync($"reader operation_rows size={size}", async () => { using AuditRowPage p = await reader.ReadRowsByOperationAsync(host.Scope, "op-1", size, null, cancellationToken: token); Assert.AreEqual(size, p.Count); });
+            await MeasureAsync($"reader time_rows size={size}", async () => { using AuditRowPage p = await reader.ReadRowsByTimeAsync(host.Scope, from, to, size, null, token); Assert.AreEqual(size, p.Count); });
+        }
+
+        foreach (int size in new[] { 1, 50, 200 })
+        {
+            await MeasureAsync($"reader time_events size={size}", async () => { AuditEventPage p = await reader.ReadEventsByTimeAsync(host.Scope, from, to, size, null, token); Assert.HasCount(size, p.Events); });
+        }
+
+        foreach ((string name, EfAuditReader<AuditTestContext> each) in new[] { ("unpooled_factory ", fresh), ("pooled_again ", reader) })
+        {
+            await MeasureAsync($"reader {name}point_row", async () => { using AuditRowPage p = await each.ReadRowAsync(host.Scope, "evt-000050", token); Assert.AreEqual(1, p.Count); });
+            await MeasureAsync($"reader {name}point_event", async () => { AuditEventPage p = await each.ReadEventAsync(host.Scope, "evt-000050", token); Assert.HasCount(1, p.Events); });
+            await MeasureAsync($"reader {name}operation_rows size=50", async () => { using AuditRowPage p = await each.ReadRowsByOperationAsync(host.Scope, "op-1", 50, null, cancellationToken: token); Assert.AreEqual(50, p.Count); });
+            await MeasureAsync($"reader {name}time_rows size=50", async () => { using AuditRowPage p = await each.ReadRowsByTimeAsync(host.Scope, from, to, 50, null, token); Assert.AreEqual(50, p.Count); });
+            await MeasureAsync($"reader {name}time_events size=50", async () => { AuditEventPage p = await each.ReadEventsByTimeAsync(host.Scope, from, to, 50, null, token); Assert.HasCount(50, p.Events); });
+        }
+
+        await MeasureAsync("no_reader unpooled_context open close", async () =>
+        {
+            await using AuditTestContext context = new(options);
+            await context.Database.OpenConnectionAsync(token);
+            await context.Database.CloseConnectionAsync();
+        });
+        await MeasureAsync("no_reader parse_record", () =>
+        {
+            Assert.AreEqual(AuditRecordParseResult.Parsed, AuditCanonicalParser.Parse(record, out _));
+            return Task.CompletedTask;
+        });
+    }
+
+    private sealed class Reusing(DbContextOptions<AuditTestContext> options) : IDbContextFactory<AuditTestContext>
+    {
+        public AuditTestContext CreateDbContext() => new(options);
+    }
+}
+
+Output, run 1:
+measured event_bytes=543
+measured reader point_row round=0 bytes_min=2976
+measured reader point_row round=1 bytes_min=2976
+measured reader point_row round=2 bytes_min=2976
+measured reader point_row_token_that_cannot_be_cancelled round=0 bytes_min=2960
+measured reader point_row_token_that_cannot_be_cancelled round=1 bytes_min=2960
+measured reader point_row_token_that_cannot_be_cancelled round=2 bytes_min=2960
+measured reader point_event round=0 bytes_min=4192
+measured reader point_event round=1 bytes_min=4192
+measured reader point_event round=2 bytes_min=4192
+measured reader operation_rows size=1 round=0 bytes_min=3744
+measured reader operation_rows size=1 round=1 bytes_min=3744
+measured reader operation_rows size=1 round=2 bytes_min=3744
+measured reader time_rows size=1 round=0 bytes_min=3560
+measured reader time_rows size=1 round=1 bytes_min=3560
+measured reader time_rows size=1 round=2 bytes_min=3560
+measured reader operation_rows size=50 round=0 bytes_min=3744
+measured reader operation_rows size=50 round=1 bytes_min=3744
+measured reader operation_rows size=50 round=2 bytes_min=3744
+measured reader time_rows size=50 round=0 bytes_min=3560
+measured reader time_rows size=50 round=1 bytes_min=3560
+measured reader time_rows size=50 round=2 bytes_min=3560
+measured reader operation_rows size=1000 round=0 bytes_min=3744
+measured reader operation_rows size=1000 round=1 bytes_min=3744
+measured reader operation_rows size=1000 round=2 bytes_min=3744
+measured reader time_rows size=1000 round=0 bytes_min=3560
+measured reader time_rows size=1000 round=1 bytes_min=3560
+measured reader time_rows size=1000 round=2 bytes_min=3560
+measured reader time_events size=1 round=0 bytes_min=4728
+measured reader time_events size=1 round=1 bytes_min=4728
+measured reader time_events size=1 round=2 bytes_min=4728
+measured reader time_events size=50 round=0 bytes_min=56472
+measured reader time_events size=50 round=1 bytes_min=56472
+measured reader time_events size=50 round=2 bytes_min=56472
+measured reader time_events size=200 round=0 bytes_min=214872
+measured reader time_events size=200 round=1 bytes_min=214872
+measured reader time_events size=200 round=2 bytes_min=214872
+measured reader unpooled_factory point_row round=0 bytes_min=43600
+measured reader unpooled_factory point_row round=1 bytes_min=43600
+measured reader unpooled_factory point_row round=2 bytes_min=43600
+measured reader unpooled_factory point_event round=0 bytes_min=44816
+measured reader unpooled_factory point_event round=1 bytes_min=44816
+measured reader unpooled_factory point_event round=2 bytes_min=44816
+measured reader unpooled_factory operation_rows size=50 round=0 bytes_min=44368
+measured reader unpooled_factory operation_rows size=50 round=1 bytes_min=44368
+measured reader unpooled_factory operation_rows size=50 round=2 bytes_min=44368
+measured reader unpooled_factory time_rows size=50 round=0 bytes_min=44184
+measured reader unpooled_factory time_rows size=50 round=1 bytes_min=44184
+measured reader unpooled_factory time_rows size=50 round=2 bytes_min=44184
+measured reader unpooled_factory time_events size=50 round=0 bytes_min=97096
+measured reader unpooled_factory time_events size=50 round=1 bytes_min=97096
+measured reader unpooled_factory time_events size=50 round=2 bytes_min=97096
+measured reader pooled_again point_row round=0 bytes_min=2976
+measured reader pooled_again point_row round=1 bytes_min=2976
+measured reader pooled_again point_row round=2 bytes_min=2976
+measured reader pooled_again point_event round=0 bytes_min=4192
+measured reader pooled_again point_event round=1 bytes_min=4192
+measured reader pooled_again point_event round=2 bytes_min=4192
+measured reader pooled_again operation_rows size=50 round=0 bytes_min=3744
+measured reader pooled_again operation_rows size=50 round=1 bytes_min=2480
+measured reader pooled_again operation_rows size=50 round=2 bytes_min=3744
+measured reader pooled_again time_rows size=50 round=0 bytes_min=3560
+measured reader pooled_again time_rows size=50 round=1 bytes_min=3560
+measured reader pooled_again time_rows size=50 round=2 bytes_min=3560
+measured reader pooled_again time_events size=50 round=0 bytes_min=56472
+measured reader pooled_again time_events size=50 round=1 bytes_min=56472
+measured reader pooled_again time_events size=50 round=2 bytes_min=56472
+measured no_reader unpooled_context open close round=0 bytes_min=40192
+measured no_reader unpooled_context open close round=1 bytes_min=40192
+measured no_reader unpooled_context open close round=2 bytes_min=40192
+measured no_reader parse_record round=0 bytes_min=1048
+measured no_reader parse_record round=1 bytes_min=1048
+measured no_reader parse_record round=2 bytes_min=1048
+
+Output, run 2:
+measured event_bytes=543
+measured reader point_row round=0 bytes_min=2976
+measured reader point_row round=1 bytes_min=2976
+measured reader point_row round=2 bytes_min=2976
+measured reader point_row_token_that_cannot_be_cancelled round=0 bytes_min=2960
+measured reader point_row_token_that_cannot_be_cancelled round=1 bytes_min=2960
+measured reader point_row_token_that_cannot_be_cancelled round=2 bytes_min=2960
+measured reader point_event round=0 bytes_min=4192
+measured reader point_event round=1 bytes_min=4192
+measured reader point_event round=2 bytes_min=4192
+measured reader operation_rows size=1 round=0 bytes_min=3744
+measured reader operation_rows size=1 round=1 bytes_min=3744
+measured reader operation_rows size=1 round=2 bytes_min=3744
+measured reader time_rows size=1 round=0 bytes_min=3560
+measured reader time_rows size=1 round=1 bytes_min=3560
+measured reader time_rows size=1 round=2 bytes_min=3560
+measured reader operation_rows size=50 round=0 bytes_min=3744
+measured reader operation_rows size=50 round=1 bytes_min=3744
+measured reader operation_rows size=50 round=2 bytes_min=3744
+measured reader time_rows size=50 round=0 bytes_min=3560
+measured reader time_rows size=50 round=1 bytes_min=3560
+measured reader time_rows size=50 round=2 bytes_min=3560
+measured reader operation_rows size=1000 round=0 bytes_min=2480
+measured reader operation_rows size=1000 round=1 bytes_min=3744
+measured reader operation_rows size=1000 round=2 bytes_min=3744
+measured reader time_rows size=1000 round=0 bytes_min=3560
+measured reader time_rows size=1000 round=1 bytes_min=3560
+measured reader time_rows size=1000 round=2 bytes_min=3560
+measured reader time_events size=1 round=0 bytes_min=4728
+measured reader time_events size=1 round=1 bytes_min=4728
+measured reader time_events size=1 round=2 bytes_min=4728
+measured reader time_events size=50 round=0 bytes_min=56472
+measured reader time_events size=50 round=1 bytes_min=56472
+measured reader time_events size=50 round=2 bytes_min=56472
+measured reader time_events size=200 round=0 bytes_min=214872
+measured reader time_events size=200 round=1 bytes_min=214872
+measured reader time_events size=200 round=2 bytes_min=214872
+measured reader unpooled_factory point_row round=0 bytes_min=43600
+measured reader unpooled_factory point_row round=1 bytes_min=43600
+measured reader unpooled_factory point_row round=2 bytes_min=43600
+measured reader unpooled_factory point_event round=0 bytes_min=44816
+measured reader unpooled_factory point_event round=1 bytes_min=44816
+measured reader unpooled_factory point_event round=2 bytes_min=44816
+measured reader unpooled_factory operation_rows size=50 round=0 bytes_min=44368
+measured reader unpooled_factory operation_rows size=50 round=1 bytes_min=44368
+measured reader unpooled_factory operation_rows size=50 round=2 bytes_min=44368
+measured reader unpooled_factory time_rows size=50 round=0 bytes_min=44184
+measured reader unpooled_factory time_rows size=50 round=1 bytes_min=44184
+measured reader unpooled_factory time_rows size=50 round=2 bytes_min=44184
+measured reader unpooled_factory time_events size=50 round=0 bytes_min=97096
+measured reader unpooled_factory time_events size=50 round=1 bytes_min=97096
+measured reader unpooled_factory time_events size=50 round=2 bytes_min=97096
+measured reader pooled_again point_row round=0 bytes_min=2976
+measured reader pooled_again point_row round=1 bytes_min=2976
+measured reader pooled_again point_row round=2 bytes_min=2976
+measured reader pooled_again point_event round=0 bytes_min=4192
+measured reader pooled_again point_event round=1 bytes_min=4192
+measured reader pooled_again point_event round=2 bytes_min=4192
+measured reader pooled_again operation_rows size=50 round=0 bytes_min=3744
+measured reader pooled_again operation_rows size=50 round=1 bytes_min=3744
+measured reader pooled_again operation_rows size=50 round=2 bytes_min=3744
+measured reader pooled_again time_rows size=50 round=0 bytes_min=3560
+measured reader pooled_again time_rows size=50 round=1 bytes_min=3560
+measured reader pooled_again time_rows size=50 round=2 bytes_min=3560
+measured reader pooled_again time_events size=50 round=0 bytes_min=56472
+measured reader pooled_again time_events size=50 round=1 bytes_min=56472
+measured reader pooled_again time_events size=50 round=2 bytes_min=56472
+measured no_reader unpooled_context open close round=0 bytes_min=40192
+measured no_reader unpooled_context open close round=1 bytes_min=40192
+measured no_reader unpooled_context open close round=2 bytes_min=40192
+measured no_reader parse_record round=0 bytes_min=1048
+measured no_reader parse_record round=1 bytes_min=1048
+measured no_reader parse_record round=2 bytes_min=1048
+
+Output, run 3:
+measured event_bytes=543
+measured reader point_row round=0 bytes_min=3312
+measured reader point_row round=1 bytes_min=3312
+measured reader point_row round=2 bytes_min=3120
+measured reader point_row_token_that_cannot_be_cancelled round=0 bytes_min=2960
+measured reader point_row_token_that_cannot_be_cancelled round=1 bytes_min=2960
+measured reader point_row_token_that_cannot_be_cancelled round=2 bytes_min=2960
+measured reader point_event round=0 bytes_min=4192
+measured reader point_event round=1 bytes_min=4192
+measured reader point_event round=2 bytes_min=4192
+measured reader operation_rows size=1 round=0 bytes_min=3744
+measured reader operation_rows size=1 round=1 bytes_min=3744
+measured reader operation_rows size=1 round=2 bytes_min=3744
+measured reader time_rows size=1 round=0 bytes_min=3560
+measured reader time_rows size=1 round=1 bytes_min=3560
+measured reader time_rows size=1 round=2 bytes_min=3560
+measured reader operation_rows size=50 round=0 bytes_min=3744
+measured reader operation_rows size=50 round=1 bytes_min=3744
+measured reader operation_rows size=50 round=2 bytes_min=3744
+measured reader time_rows size=50 round=0 bytes_min=3560
+measured reader time_rows size=50 round=1 bytes_min=3560
+measured reader time_rows size=50 round=2 bytes_min=3560
+measured reader operation_rows size=1000 round=0 bytes_min=3744
+measured reader operation_rows size=1000 round=1 bytes_min=3744
+measured reader operation_rows size=1000 round=2 bytes_min=3744
+measured reader time_rows size=1000 round=0 bytes_min=3560
+measured reader time_rows size=1000 round=1 bytes_min=3560
+measured reader time_rows size=1000 round=2 bytes_min=3560
+measured reader time_events size=1 round=0 bytes_min=4728
+measured reader time_events size=1 round=1 bytes_min=4728
+measured reader time_events size=1 round=2 bytes_min=4728
+measured reader time_events size=50 round=0 bytes_min=56472
+measured reader time_events size=50 round=1 bytes_min=56472
+measured reader time_events size=50 round=2 bytes_min=56472
+measured reader time_events size=200 round=0 bytes_min=214872
+measured reader time_events size=200 round=1 bytes_min=214872
+measured reader time_events size=200 round=2 bytes_min=214872
+measured reader unpooled_factory point_row round=0 bytes_min=43600
+measured reader unpooled_factory point_row round=1 bytes_min=43600
+measured reader unpooled_factory point_row round=2 bytes_min=43600
+measured reader unpooled_factory point_event round=0 bytes_min=44816
+measured reader unpooled_factory point_event round=1 bytes_min=44816
+measured reader unpooled_factory point_event round=2 bytes_min=44816
+measured reader unpooled_factory operation_rows size=50 round=0 bytes_min=44368
+measured reader unpooled_factory operation_rows size=50 round=1 bytes_min=44368
+measured reader unpooled_factory operation_rows size=50 round=2 bytes_min=44368
+measured reader unpooled_factory time_rows size=50 round=0 bytes_min=44184
+measured reader unpooled_factory time_rows size=50 round=1 bytes_min=44184
+measured reader unpooled_factory time_rows size=50 round=2 bytes_min=44184
+measured reader unpooled_factory time_events size=50 round=0 bytes_min=97096
+measured reader unpooled_factory time_events size=50 round=1 bytes_min=97096
+measured reader unpooled_factory time_events size=50 round=2 bytes_min=97096
+measured reader pooled_again point_row round=0 bytes_min=2976
+measured reader pooled_again point_row round=1 bytes_min=2976
+measured reader pooled_again point_row round=2 bytes_min=2976
+measured reader pooled_again point_event round=0 bytes_min=4192
+measured reader pooled_again point_event round=1 bytes_min=4192
+measured reader pooled_again point_event round=2 bytes_min=4192
+measured reader pooled_again operation_rows size=50 round=0 bytes_min=3744
+measured reader pooled_again operation_rows size=50 round=1 bytes_min=3744
+measured reader pooled_again operation_rows size=50 round=2 bytes_min=3744
+measured reader pooled_again time_rows size=50 round=0 bytes_min=3560
+measured reader pooled_again time_rows size=50 round=1 bytes_min=3560
+measured reader pooled_again time_rows size=50 round=2 bytes_min=3560
+measured reader pooled_again time_events size=50 round=0 bytes_min=56472
+measured reader pooled_again time_events size=50 round=1 bytes_min=56472
+measured reader pooled_again time_events size=50 round=2 bytes_min=56472
+measured no_reader unpooled_context open close round=0 bytes_min=40192
+measured no_reader unpooled_context open close round=1 bytes_min=40192
+measured no_reader unpooled_context open close round=2 bytes_min=40192
+measured no_reader parse_record round=0 bytes_min=1048
+measured no_reader parse_record round=1 bytes_min=1048
+measured no_reader parse_record round=2 bytes_min=1048
+
+Earlier runs on the same day and machine, before this change (the validated point lookup an EF Core compiled query; the reader's row read unchanged since): their point_row and point_event lines, run by run.
+Output, run 1:
+measured reader point_row round=0 bytes_min=3120
+measured reader point_row round=1 bytes_min=3120
+measured reader point_row round=2 bytes_min=3120
+measured reader point_event round=0 bytes_min=9368
+measured reader point_event round=1 bytes_min=9368
+measured reader point_event round=2 bytes_min=9368
+Output, run 2:
+measured reader point_row round=0 bytes_min=3936
+measured reader point_row round=1 bytes_min=3936
+measured reader point_row round=2 bytes_min=3264
+measured reader point_event round=0 bytes_min=9368
+measured reader point_event round=1 bytes_min=9368
+measured reader point_event round=2 bytes_min=9368
+Output, run 3:
+measured reader point_row round=0 bytes_min=3936
+measured reader point_row round=1 bytes_min=3936
+measured reader point_row round=2 bytes_min=3936
+measured reader point_event round=0 bytes_min=9368
+measured reader point_event round=1 bytes_min=9368
+measured reader point_event round=2 bytes_min=9368

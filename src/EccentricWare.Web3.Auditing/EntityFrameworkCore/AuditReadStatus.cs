@@ -1,0 +1,38 @@
+namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
+
+/// <summary>
+/// How a read by <see cref="EfAuditReader{TContext}"/> ended. Only <see cref="Success"/> returns rows or events: every other value
+/// returns an empty page, which says nothing about what is stored. A status is never a receipt.
+/// </summary>
+public enum AuditReadStatus
+{
+    /// <summary>No outcome. No read returns it.</summary>
+    Unspecified = 0,
+
+    /// <summary>The read ran. A page with nothing in it means that no row matched.</summary>
+    Success = 1,
+
+    /// <summary>The reader's admission limit was reached. No context was created.</summary>
+    Saturated = 2,
+
+    /// <summary>The read's own timeout expired.</summary>
+    Timeout = 3,
+
+    /// <summary>The caller's token was cancelled.</summary>
+    Cancelled = 4,
+
+    /// <summary>The cursor is not one this package produced for this kind of query.</summary>
+    InvalidCursor = 5,
+
+    /// <summary>A stored row is not one this package writes. Nothing of the page is returned.</summary>
+    CorruptRecord = 6,
+
+    /// <summary>A stored row names a later schema version. It was not interpreted.</summary>
+    UnsupportedSchemaVersion = 7,
+
+    /// <summary>The database returned a row that does not match the request exactly, for example through a case-insensitive column. Nothing of the page is returned.</summary>
+    IntegrityViolation = 8,
+
+    /// <summary>The factory, the connection or the query failed.</summary>
+    StorageUnavailable = 9,
+}

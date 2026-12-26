@@ -314,7 +314,7 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
 }
 ```
 
-The sample needs `using System.Text.Json;`. This package has no read API: a host reads the files itself.
+The sample needs `using System.Text.Json;`. This package has no read API for these files: a host reads them itself.
 
 ## Counters
 

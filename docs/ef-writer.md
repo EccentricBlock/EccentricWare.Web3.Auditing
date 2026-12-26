@@ -101,7 +101,7 @@ Staging the same scope and event ID twice on one context throws `InvalidOperatio
 
 - **Primary key** `pk_web3_audit_events`: (`scope`, `event_id`), in that order. This is the audit key.
 - **Secondary index** `ix_web3_audit_events_scope_observed_event`: (`scope`, `observed_at_ms`, `event_id`), not unique, for a scope's events in time order.
-- **Secondary index** `ix_web3_audit_events_scope_operation_item_event`: (`scope`, `operation_id`, `item_ordinal`, `event_id`), not unique, for reconstructing an operation. The package has no read API that uses these indexes: they serve the host's own queries. `observed_at_ms` is the host's own statement, so do not derive causal order from it.
+- **Secondary index** `ix_web3_audit_events_scope_operation_item_event`: (`scope`, `operation_id`, `item_ordinal`, `event_id`), not unique, for reconstructing an operation. [The reader](reads.md) pages by these two orders. `observed_at_ms` is the host's own statement, so do not derive causal order from it.
 - **Identifiers** are at most 64 UTF-8 bytes, so never more than 64 characters. **`kind`, `disposition` and `outcome`** hold the canonical lower-camel names the record uses (`verification`, `decision`, `outcome`; `allow`, `deny`, `review`, `unknown`, `notRun`; `notDispatched`, `succeeded`, `failed`, `unknown`). `disposition` and `outcome` are null when the event has none.
 - **`observed_at_ms`** is UTC epoch milliseconds. **`content_fingerprint`** is the event's `ContentFingerprint` as 16 lower-case hexadecimal characters, zero padded. It is a guard against mix-ups, never proof of identical content.
 - **`record`** is the canonical record, exactly the text a JSONL line would carry ([the encoded-size model](encoded-size-model.md)), UTF-8 JSON without the newline. Identity is decided on this column, not on the fingerprint.
@@ -113,7 +113,7 @@ Staging the same scope and event ID twice on one context throws `InvalidOperatio
 
 Call `modelBuilder.AddWeb3Auditing()`, generate a migration with your own tooling, and replace its operations for this table with `migrationBuilder.CreateWeb3AuditTable()` and `DropWeb3AuditTable()` (on PostgreSQL passing the model's schema, if it gives the table one), or run the SQL script for your provider. [Migrations](migrations.md) owns both routes, the PostgreSQL schema option, the collation and what `Down` destroys. The writer never runs a migration: the host applies it **before the first write**. Without the table every write is UNKNOWN ([the resolution rule](#the-one-resolution-rule)), and so it is when the model names a schema the table is not in.
 
-Privacy: the row holds the same fields as the event and nothing more ([Privacy and data handling](privacy-and-data-handling.md#the-ef-core-table)). The database is not encrypted by this package, and anyone who can update the table can change evidence.
+Privacy: the row holds the same fields as the event and nothing more ([Privacy and data handling](privacy-and-data-handling.md#the-ef-core-table)). Do not turn on EF Core's sensitive data logging on the audit context: the parameter values it would log include the whole record. The database is not encrypted by this package, and anyone who can update the table can change evidence.
 
 ## Options and limits
 
@@ -187,7 +187,7 @@ The SQLite check reads the three PRAGMAs through plain `DbConnection` commands o
 
 ### The one resolution rule
 
-When the save throws anything, the writer cannot tell whether the row landed. It closes the connection, disposes the save's context and then makes **one** read, on a **fresh** context from the factory, with its own cancellation token that expires after `ResolutionTimeout` (never the caller's token, which may be the reason for the failure) and the same value as its command timeout. The read is `AsNoTracking` and projects only the `record` text for the key (`scope`, `event_id`). Then:
+When the save throws anything, the writer cannot tell whether the row landed. It closes the connection, disposes the save's context and then makes **one** read, on a **fresh** context from the factory, with its own cancellation token that expires after `ResolutionTimeout` (never the caller's token, which may be the reason for the failure) and the same value as its command timeout. The read is `AsNoTracking`, is compiled once for each model the factory's contexts have, and projects only the `record` text for the key (`scope`, `event_id`). Then:
 
 | The read finds | Receipt |
 | --- | --- |
@@ -250,7 +250,7 @@ Only SQLite and [PostgreSQL 18](#postgresql) are tested. The code recognises SQL
 ## Dependencies and Native AOT
 
 - **Packages.** The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`, all as minimum versions (10.0.15) with no upper bound, and on nothing else at run time. EF Core already brings the third, and no type in the package uses it. **A host that only uses the JSONL and memory writers still receives all three packages and their dependencies**, because one package and one assembly were decided ([decision log](agents/decision-log.md#decided-by-the-maintainer-second-increment)); splitting the EF code into its own package is [roadmap R-16](agents/roadmap.md#other-items). The SQLite provider is test-only: a host that wants SQLite references `Microsoft.EntityFrameworkCore.Sqlite` itself.
-- **Trimming and Native AOT.** EF Core is not trim or Native AOT safe, and this package says so rather than claiming otherwise. The four annotated EF entry points (the `EfAuditWriter<TContext>` constructor, `AddWeb3Auditing`, `StageWeb3Audit` and `CreateWeb3AuditTable`) carry `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a consumer of them gets a warning. The JSONL and memory writers and the event types are not annotated, and the package still builds with `IsAotCompatible` and warnings as errors. What was verified by publishing, and its limits, is in [Compatibility and versioning](compatibility-and-versioning.md#trimming-and-native-aot).
+- **Trimming and Native AOT.** EF Core is not trim or Native AOT safe, and this package says so rather than claiming otherwise. The five annotated EF entry points (the `EfAuditWriter<TContext>` and `EfAuditReader<TContext>` constructors, `AddWeb3Auditing`, `StageWeb3Audit` and `CreateWeb3AuditTable`) carry `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a consumer of them gets a warning. The JSONL and memory writers and the event types are not annotated, and the package still builds with `IsAotCompatible` and warnings as errors. What was verified by publishing, and its limits, is in [Compatibility and versioning](compatibility-and-versioning.md#trimming-and-native-aot).
 
 ## Known limits
 
@@ -261,7 +261,7 @@ Only SQLite and [PostgreSQL 18](#postgresql) are tested. The code recognises SQL
 - **A missing audit table is UNKNOWN on every write, not a loud error.** The save fails, and so does the one resolution read (it needs the same table), so the receipt is UNKNOWN each time and nothing says why. The host must create the table before the first write ([migration](#creating-the-table-with-a-migration)). A test pins it. A model that maps the table to another PostgreSQL schema than the one it was created in behaves the same way ([Migrations](migrations.md#a-postgresql-schema-other-than-the-default)).
 - **Cost is measured on SQLite only.** A COMMITTED write on a SQLite file with `synchronous=FULL` was measured on one shared virtual machine, with noisy results: see [performance](performance.md#the-jsonl-and-ef-core-writers). Nothing is claimed for another provider, disk or operating system. PostgreSQL was timed only in exploratory runs ([decision log](agents/decision-log.md#reads-migrations-postgresql-verification-and-logging-third-increment-proposal)).
 - **No statistics type yet.** The writer counts nothing for a host. An EF statistics type is [roadmap R-18](agents/roadmap.md#other-items).
-- **No read or query API.** A host reads the table itself, and scopes every read through its own authorisation.
+- **The writer reads nothing back for a host.** [Reading the audit table](reads.md) is a separate class, which the host scopes through its own authorisation.
 
 ## What it does not do
 

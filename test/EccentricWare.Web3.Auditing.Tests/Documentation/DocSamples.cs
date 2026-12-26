@@ -1,6 +1,7 @@
 using System.Text.Json;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
@@ -268,6 +269,63 @@ internal static class DocSamples
 
         // The audit row commits or rolls back with the business changes. This is not independent, durable evidence.
         await db.SaveChangesAsync();
+    }
+    #endregion
+
+    #region sample:ef-read-rows
+    public static async Task<List<string>> ListAnOperationAsync(EfAuditReader<HostDbContext> reader, string trustedScope, string operationId)
+    {
+        List<string> lines = [];
+        string? cursor = null;
+        do
+        {
+            // The scope comes from the authenticated principal, never from the request. Dispose every page.
+            using AuditRowPage page = await reader.ReadRowsByOperationAsync(trustedScope, operationId, cursor: cursor);
+            if (page.Status != AuditReadStatus.Success)
+            {
+                // A failed read says nothing about what is stored. It is not an empty result.
+                throw new InvalidOperationException("The audit read failed: " + page.Status);
+            }
+
+            for (int i = 0; i < page.Count; i++)
+            {
+                AuditRow row = page[i];
+
+                // GetEventId allocates a string. row.EventIdUtf8 costs nothing and is valid until the page is disposed.
+                lines.Add($"{row.ItemOrdinal} {row.Kind} {row.Disposition} {row.GetEventId()}");
+            }
+
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        return lines;
+    }
+    #endregion
+
+    #region sample:ef-read-event
+    public static async Task<Web3AuditEvent?> FindAsync(EfAuditReader<HostDbContext> reader, string trustedScope, string eventId, CancellationToken cancellationToken)
+    {
+        // Every column of the row is checked against its canonical record before the event is returned.
+        AuditEventPage page = await reader.ReadEventAsync(trustedScope, eventId, cancellationToken);
+        if (page.Status != AuditReadStatus.Success)
+        {
+            throw new InvalidOperationException("The audit read failed: " + page.Status);
+        }
+
+        return page.Events.IsEmpty ? null : page.Events[0];
+    }
+    #endregion
+
+    #region sample:ef-reader
+    public static EfAuditReader<HostDbContext> CreateReader(string readConnectionString)
+    {
+        // Create the reader once and share it. A pooled factory saves a new context on every read, and one of its own, beside the
+        // writer's, keeps the two apart. Disposal of the factory is the host's.
+        PooledDbContextFactory<HostDbContext> factory = new(
+            new DbContextOptionsBuilder<HostDbContext>().UseSqlite(readConnectionString).Options);
+
+        return new EfAuditReader<HostDbContext>(factory, new EfAuditReaderOptions { MaxConcurrentReads = 8, ReadTimeout = TimeSpan.FromSeconds(5) });
     }
     #endregion
 

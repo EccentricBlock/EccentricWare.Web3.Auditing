@@ -8,6 +8,7 @@
 - `JsonlAuditWriter`, its options and its statistics: the default writer, a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
 - `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. SQLite and [PostgreSQL 18](ef-writer.md#postgresql) are tested.
 - `CreateWeb3AuditTable` and `DropWeb3AuditTable` for a host's own migrations, and SQL scripts in the repository, for SQLite and PostgreSQL ([Migrations](migrations.md)).
+- `EfAuditReader<TContext>`: reads of the audit table on SQLite and PostgreSQL, by event ID, operation or time, as rows or validated events ([Reading the audit table](reads.md)).
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - The canonical encoded-size model and the content fingerprint.
 
@@ -20,7 +21,9 @@ These are deliberately not in this package. Each row says whether it is planned 
 | EF Core writer statistics | The writer counts nothing for a host yet. | [Roadmap R-18](agents/roadmap.md#other-items). |
 | A durability check for PostgreSQL, and providers other than SQLite and PostgreSQL | The writer's receipts are tested on [PostgreSQL 18](ef-writer.md#postgresql), where it reads no server setting and returns ACCEPTED unless the host asserts durable commit. No other provider is tested. | [Roadmap R-15](agents/roadmap.md#other-items). |
 | Retention and purge of the audit table | Deleting evidence is a policy decision of the host, and a table partitioned by time would break the writer's duplicate and conflict detection ([growth and retention](migrations.md#growth-and-retention)). | Not planned. |
-| A read or query API over the table | The host reads its own table and scopes every read. | Not planned. |
+| Other queries over the table: by parent, in descending order, by any other column, or a total count | No requirement; a by-parent query needs an index of its own, and a total count costs a scan. | A host can query the table itself, and scopes every such query. |
+| Following new rows of the table (tailing) | `observed_at_ms` is the host's statement and can be older than the insert, so a walk cannot promise to see new rows ([paging](reads.md#paging)). | Not planned. |
+| Statistics and logging for the reader | Nothing counts or reports reads yet. | With the writer's, [roadmap R-18](agents/roadmap.md#other-items). |
 | A read, tail or archive API over the JSONL files | The host reads its own files; the data file is opened so that readers may read it on Unix. | [Roadmap R-24](agents/roadmap.md#other-items). |
 | A `DbContext`, a migrations history and applying a migration | The host owns its context and its history. The package never calls `EnsureCreated` or `Migrate`. | Use the helper or a script ([Migrations](migrations.md)); for another provider, the migration your tooling generates from the model. |
 | The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |

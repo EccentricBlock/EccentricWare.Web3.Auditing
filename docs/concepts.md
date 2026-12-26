@@ -128,7 +128,7 @@ One list, one line each. The page named in each bullet owns the detail.
 - **The JSONL directory lock is advisory**, so it does not stop a program that ignores it ([JSONL writer: ownership](jsonl-writer.md#ownership)).
 - **There is no tamper evidence.** Anyone who can write to the directory or the table can change evidence, and the fingerprint is not a signature ([privacy and data handling](privacy-and-data-handling.md#the-jsonl-file), [receipts and trust](#receipts-are-only-as-trustworthy-as-their-source)).
 - **A receipt is a claim bound to a writer identity.** Any code in the process can create one ([receipts and trust](#receipts-are-only-as-trustworthy-as-their-source)).
-- **There is no read or query API.** A host reads its own files or table ([deferred features](deferred-and-compatibility.md)).
+- **A read proves nothing about durability or order**, and a walk over pages is not a snapshot ([Reading the audit table](reads.md)). There is no read API for the JSONL files or the memory writer.
 - **Retention deletes evidence.** The JSONL writer deletes files by age and quota, which is not secure erasure ([JSONL writer: rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry)). The EF writer deletes nothing.
 - **The content checks are a typo guard, not a security control.** They miss encoded secrets, and they accept some letters that render blank ([privacy and data handling](privacy-and-data-handling.md#the-sensitive-input-backstop), [event reference: identifiers](event-reference.md#identifiers)).
 - **A parent or an evidence reference is not checked to exist** ([event reference](event-reference.md#fields)).

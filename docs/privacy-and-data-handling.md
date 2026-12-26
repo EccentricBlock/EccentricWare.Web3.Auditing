@@ -54,7 +54,9 @@ The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, w
 The [EF Core writer](ef-writer.md) and `StageWeb3Audit` store the same allowlisted data in the table `web3_audit_events`, one row per event: the identity columns, the kind, disposition and outcome names, the time in epoch milliseconds, the withheld flag, the fingerprint, the schema version and one `record` column that holds the canonical record, which repeats the references and codes. Nothing is added: no host name, no process information, no exception text. A row therefore holds whatever the host put into its event, and the host is responsible for it.
 
 - **Access, encryption and retention belong to the database and the host.** This package grants nothing, encrypts nothing, deletes nothing and signs nothing. Anyone who can update the table can change evidence. Restrict who can read, update and delete the table; consider an append-only role for the writer.
-- **Reads are the host's.** There is no read API. Scope every read through trusted host authorisation and use bounded projections (the `record` column can be up to a few kilobytes).
+- **Reads are scoped by the host.** [The reader](reads.md#scope-isolation) returns rows of the one scope it is asked for, compared byte for byte, but it authorises no one: derive the scope from the authenticated principal, never from request input. A host's own queries need the same care, and a comparison that does not depend on the column's collation.
+- **Stored text is untrusted.** Whoever can update the table chooses what a row holds. A validated read checks a row against its record; a row read otherwise is checked only in the columns the query filtered on. Do not log or render its values as if they were checked.
+- **A page of rows holds pooled memory.** It is cleared when the page is disposed; a span kept beyond that can show another read's data ([lifetime](reads.md#a-page-of-rows-and-its-lifetime)).
 - **The record column repeats the other columns**, so a redaction or deletion has to cover both.
 - **Do not put personal data in identifiers**, for the same reason as above: the rows keep them until the host deletes them.
 

@@ -1,0 +1,199 @@
+# Reading the audit table
+
+`EfAuditReader<TContext>` reads the table `web3_audit_events` for one scope at a time, through the host's `IDbContextFactory<TContext>`, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`. The table is the one the [EF Core writer](ef-writer.md#the-schema) writes and [the migration helper](migrations.md) creates. The providers are SQLite and [PostgreSQL 18](ef-writer.md#postgresql); any other provider is refused. There is no read API for the JSONL files or the memory writer.
+
+## Quick start
+
+<!-- sample: ef-reader -->
+```csharp
+public static EfAuditReader<HostDbContext> CreateReader(string readConnectionString)
+{
+    // Create the reader once and share it. A pooled factory saves a new context on every read, and one of its own, beside the
+    // writer's, keeps the two apart. Disposal of the factory is the host's.
+    PooledDbContextFactory<HostDbContext> factory = new(
+        new DbContextOptionsBuilder<HostDbContext>().UseSqlite(readConnectionString).Options);
+
+    return new EfAuditReader<HostDbContext>(factory, new EfAuditReaderOptions { MaxConcurrentReads = 8, ReadTimeout = TimeSpan.FromSeconds(5) });
+}
+```
+
+`HostDbContext` is the host's context with `AddWeb3Auditing`, as in [the writer's quick start](ef-writer.md#quick-start). The sample needs `using Microsoft.EntityFrameworkCore.Infrastructure;`.
+
+<!-- sample: ef-read-rows -->
+```csharp
+public static async Task<List<string>> ListAnOperationAsync(EfAuditReader<HostDbContext> reader, string trustedScope, string operationId)
+{
+    List<string> lines = [];
+    string? cursor = null;
+    do
+    {
+        // The scope comes from the authenticated principal, never from the request. Dispose every page.
+        using AuditRowPage page = await reader.ReadRowsByOperationAsync(trustedScope, operationId, cursor: cursor);
+        if (page.Status != AuditReadStatus.Success)
+        {
+            // A failed read says nothing about what is stored. It is not an empty result.
+            throw new InvalidOperationException("The audit read failed: " + page.Status);
+        }
+
+        for (int i = 0; i < page.Count; i++)
+        {
+            AuditRow row = page[i];
+
+            // GetEventId allocates a string. row.EventIdUtf8 costs nothing and is valid until the page is disposed.
+            lines.Add($"{row.ItemOrdinal} {row.Kind} {row.Disposition} {row.GetEventId()}");
+        }
+
+        cursor = page.NextCursor;
+    }
+    while (cursor is not null);
+
+    return lines;
+}
+```
+
+<!-- sample: ef-read-event -->
+```csharp
+public static async Task<Web3AuditEvent?> FindAsync(EfAuditReader<HostDbContext> reader, string trustedScope, string eventId, CancellationToken cancellationToken)
+{
+    // Every column of the row is checked against its canonical record before the event is returned.
+    AuditEventPage page = await reader.ReadEventAsync(trustedScope, eventId, cancellationToken);
+    if (page.Status != AuditReadStatus.Success)
+    {
+        throw new InvalidOperationException("The audit read failed: " + page.Status);
+    }
+
+    return page.Events.IsEmpty ? null : page.Events[0];
+}
+```
+
+## The queries
+
+There are three, each with two kinds of result. Every query takes the scope first and a `CancellationToken` last. All orders are ascending.
+
+| Query | Rows | Validated events | Order |
+| --- | --- | --- | --- |
+| One event by scope and event ID | `ReadRowAsync` | `ReadEventAsync` | n/a |
+| An operation's events, optionally from one item ordinal to another, both included | `ReadRowsByOperationAsync` | `ReadEventsByOperationAsync` | item ordinal, then event ID |
+| A scope's events from a time (included) to a later time (excluded) | `ReadRowsByTimeAsync` | `ReadEventsByTimeAsync` | observation time, then event ID |
+
+A point lookup returns a page with one item or none. "None" means that the scope holds no such event: an event of another scope looks the same, and the package authorises no one.
+
+Each query has an index: the primary key, (`scope`, `operation_id`, `item_ordinal`, `event_id`) or (`scope`, `observed_at_ms`, `event_id`). Tests assert, on both providers, the plan of every command the reader sends.
+
+The paged methods take `pageSize` and `cursor` first among their optional arguments; the item ordinal bounds of a by-operation read come after them.
+
+## Rows and validated events
+
+**Rows** (`AuditRowPage`) carry every column except `record`. Use them to list and filter. The page compares the scope, and the event ID or operation ID asked for, with each stored row. **It does not validate the other values**: they are stored text, and whoever can update the table chooses them. A value that no row of this package can hold (a NULL where the table forbids one, a name outside its vocabulary, a number out of range, an identifier over 64 UTF-8 bytes, a fingerprint that is not 16 lower-case hexadecimal digits, a BLOB or `bytea` where text belongs, and on SQLite anything but an integer in a number column) fails the read as `CorruptRecord`.
+
+**Validated events** (`AuditEventPage`) are `Web3AuditEvent` objects rebuilt from `record`. The record must be exactly the bytes the package writes for that event, and every column, the fingerprint and the schema version included, must agree with it; otherwise the read is `CorruptRecord`. This detects damage, not tampering: a person who can update a row can write a consistent one. A record is about 130 to 3,300 bytes per row, so these pages are smaller.
+
+### A page of rows and its lifetime
+
+A page keeps the identifiers as UTF-8 in one buffer from a shared pool, so that on PostgreSQL a further row allocates nothing. That has a cost the host must respect.
+
+- **Dispose every page.** Disposal clears the buffer and returns it to the pool. A second disposal does nothing.
+- **Do not keep a span.** Reading a row after disposal throws `ObjectDisposedException`, but a `ReadOnlySpan<byte>` taken before is not revoked, and the buffer then holds other data, possibly another scope's. Copy what you keep, or call the methods that return strings.
+- **Do not dispose a page while another thread reads it.**
+
+On SQLite the provider materialises every text value as a string, so a row costs its strings there.
+
+### What a damaged or hostile table can cost
+
+Whoever can update the table can also store very large values. Every read of `EfAuditReader<TContext>` takes no more of a value than it needs to refuse it: on SQLite, which types no column strictly, the query replaces a text column that is longer than twice what the package writes, in bytes of the database's encoding (`record` over 8,192, an identifier over 128, a name or the fingerprint over 32), so that a UTF-16 database is still read; a value between the limit and that bound is loaded and then refused. On PostgreSQL, whose column types bound the other text, `record` is cut to one character over its limit. What stays unbounded:
+
+- **A host that widens a PostgreSQL column** beyond the package's types loses that column's bound.
+- **The database still reads the whole value** to measure or cut it.
+- **The writer's resolution read** is not a read of this class: it is an EF Core query that takes `record` whole ([EF Core writer](ef-writer.md)).
+
+## Paging
+
+A page with `HasMore` carries `NextCursor`. Pass it to the same query with the same arguments to read the next page.
+
+A complete walk returns, **exactly once and in order, every row of the range that was committed before the walk's first page began**. That is all it promises:
+
+- Each page is a separate statement, so a walk is not a snapshot. A row committed during the walk appears only if it sorts after the cursor.
+- A row committed later whose position sorts before the cursor is not returned by that walk. A new walk returns it.
+- **This is not a way to follow new rows.** `observed_at_ms` is the host's own statement: it can be far older than the insert, and it is not a causal order.
+
+The order is the database's, with each column's collation. On a table made by the helper or the script the order of identifiers is by bytes (SQLite's default, and the collation `C` on PostgreSQL). Do not compare it with .NET's ordinal order: the two differ for some characters outside the Basic Multilingual Plane.
+
+A cursor holds a position only: a version, the kind of query and the last row's time or item ordinal and event ID. **It carries no scope**, so a cursor from one scope used with another selects a position inside the other. A cursor of the other kind of paged query, a changed one, or any text this package did not write gives `InvalidCursor`. It is not signed: `shortcut: the package holds no key material, so a tampered cursor can only move the position inside the caller's own scope, which the caller can already read; upgrade if a host must stop a client skipping rows.`
+
+A stored event ID that is not a valid identifier cannot be put in a cursor: the page that would need one is `CorruptRecord`. A cursor is for reading on, not for keeping: a later release may answer an older one with `InvalidCursor`.
+
+## Limits and settings
+
+| Limit | Value | Constant |
+| --- | ---: | --- |
+| Default rows in a page | 100 | `EfAuditReaderOptions.DefaultPageSize` |
+| Most rows in a page | 1,000 | `EfAuditReaderOptions.LargestPageSize` |
+| Default events in a validated page | 50 | `EfAuditReaderOptions.DefaultEventPageSize` |
+| Most events in a validated page | 200 | `EfAuditReaderOptions.LargestEventPageSize` |
+| Longest time range, in days | 31 | `EfAuditReaderOptions.LargestTimeRangeDays` |
+| Longest cursor, in characters | 128 | `EfAuditReaderOptions.LargestCursorLength` |
+| Most reads using the database at once | 64 | `EfAuditReaderOptions.LargestMaxConcurrentReads` |
+| Most reads waiting | 1,024 | `EfAuditReaderOptions.LargestMaxWaitingReads` |
+| Longest read timeout, in seconds | 60 | `EfAuditReaderOptions.LargestTimeoutSeconds` |
+
+A number outside its bounds throws `ArgumentOutOfRangeException` before any context exists. It is never adjusted.
+
+| Setting | Type | Default | Rule |
+| --- | --- | --- | --- |
+| `MaxConcurrentReads` | `int` | `DefaultMaxConcurrentReads` (8) | 1 to the largest. |
+| `MaxWaitingReads` | `int` | `DefaultMaxWaitingReads` (64) | 0 to the largest. A read beyond both is `Saturated`, having created no context. |
+| `ReadTimeout` | `TimeSpan` | `DefaultTimeoutSeconds` (5 seconds) | Positive, at most the largest. It covers the whole call, waiting included, and is, rounded up to whole seconds, the command timeout. |
+
+## Outcomes and errors
+
+A failure at run time is a value on an empty page, never an exception. Check `Status` before reading anything: **a failed read says nothing about what is stored.**
+
+| Status | Meaning |
+| --- | --- |
+| `Success` | The read ran. An empty page means that nothing matched. |
+| `Saturated` | The reader already holds its limit of reads. Retry later with backoff. |
+| `Timeout` | The reader's own timeout expired. |
+| `Cancelled` | The caller's token was cancelled. |
+| `InvalidCursor` | The cursor is not one this package wrote for this kind of query. |
+| `CorruptRecord` | A stored row is not one this package writes. |
+| `UnsupportedSchemaVersion` | A stored row names a later schema version; it was not interpreted. |
+| `IntegrityViolation` | The database returned a row that does not match the request exactly ([isolation](#scope-isolation)). |
+| `StorageUnavailable` | The factory, the connection or the query failed. |
+
+A caller's mistake throws before any context exists: `ArgumentNullException`; `ArgumentException` naming the parameter and rule, never the value, for an identifier the [event's rules](event-reference.md#identifiers) reject; and `ArgumentOutOfRangeException` for a number or a range outside its bounds. A misconfiguration throws `InvalidOperationException`: an ambient `System.Transactions` transaction synchronously; through the returned task, a context that already has a transaction, a provider other than the two, a model without `Web3AuditRecord`, or one that gives it a query filter or a value converter (the reader's own commands would apply neither). No message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
+
+A read returns no receipt. It shows what its statement saw. It proves neither durability nor that a decision was made; a row staged with `StageWeb3Audit` is there only if the host's transaction committed, and a read cannot tell it from the writer's. On a replica a row can lag, so a host that has just seen COMMITTED must not expect it there.
+
+## Scope isolation
+
+**The scope is the host's authorisation decision.** Derive it from the authenticated principal. Never take it from request input.
+
+The reader does not trust the database's string comparison. A case-insensitive column (SQLite `NOCASE`, a PostgreSQL non-deterministic collation) can equate `acme` with `Acme` or with fullwidth letters. The writer fails closed there ([collation](ef-writer.md#the-schema)), but a `WHERE scope = ...` would return another tenant's rows. So the reader compares the scope of every returned row, and the event ID or operation ID the query filtered on, byte for byte with the requested value, and checks that time and item ordinal lie in the requested range. A row that differs is never returned: the whole read is `IntegrityViolation`. An absent event under such a column can therefore show as `IntegrityViolation` when another scope or key has an equated one.
+
+Every value goes to the database as a parameter. A command's text is built from constants and from the table and column names of the host's EF model, delimited by the provider, so a model that puts the table in a PostgreSQL schema (with `HasDefaultSchema`, or `ToTable`) is followed. A factory may hand out contexts with different models, for example one schema per tenant: each model has its own texts.
+
+**Stored text is untrusted.** Do not log, render or forward a row's values as if they were checked; a stored string can contain control characters written to forge a log line. Do not turn on EF Core's sensitive data logging on the audit context: the parameter values are identifiers and, for the writer, the whole record.
+
+## Behaviour by provider
+
+- **PostgreSQL** honours cancellation and the read timeout while a statement is in the server (tested with a locked table).
+- **SQLite** runs the async calls synchronously: a read blocks its calling thread, the token is checked when a command starts, and the command timeout bounds only the wait for a lock. A token cancelled before the call returns `Cancelled` without a context. Use it for development, tests and single-process hosts.
+
+## Running it under load
+
+- **Use a pooled context factory**, such as `PooledDbContextFactory<TContext>` or the pooled registration of EF Core's dependency injection extensions. A new context costs tens of kilobytes on every read. The reader leaves nothing on a context: no tracked entity, no command timeout, no open connection (tested).
+- **Give reads their own factory** (its own connection pool or data source, or a replica), and keep `MaxConcurrentReads` plus the writer's `MaxConcurrentWrites` below the connection pool's size (Npgsql's `Maximum Pool Size` is 100 by default). A read flood that exhausts a shared pool makes writes fail with `StorageUnavailable`.
+- **Rate-limit per scope.** The admission limit is per reader, so one tenant can fill every slot.
+- **What the package does not set:** it holds no connection-string option. Npgsql's `Max Auto Prepare` is the host's choice.
+- **What EF Core does not see.** Every read, of rows or of validated events, is the reader's own command on the context's connection. EF Core's command interceptors, command logging and execution-strategy retries do not apply to it; connection interceptors do.
+- **No statistics, tracing or logging** of reads is built yet.
+
+The reader keeps no thread, timer or queue of its own, apart from the runtime's timer behind the read timeout.
+
+## Compiled models, trimming and Native AOT
+
+A compiled model (`dotnet ef dbcontext optimize`) makes a host's first use of its context faster. It is the host's to generate, from the host's context, and to regenerate whenever the model changes; a context with its own `IModelCacheKeyFactory` cannot have one. The writer and reader work with one (tested on SQLite). It does not make a read faster after start-up.
+
+EF Core is not trim or Native AOT safe, so the reader's constructor carries `RequiresUnreferencedCode` and `RequiresDynamicCode`. A publish by hand on linux-x64 with SQLite showed that with a compiled model every read of the reader works when trimmed or compiled ahead of time, the validated point lookup included. The writer's resolution read, an EF Core query, fails under Native AOT, where it needs EF Core's query precompilation (not tried). Without a compiled model every call fails there. Details are in [compatibility](compatibility-and-versioning.md#trimming-and-native-aot). Nothing is claimed for PostgreSQL there.
+
+Next: [EF Core writer](ef-writer.md), [Migrations](migrations.md), [Privacy and data handling](privacy-and-data-handling.md#the-ef-core-table).

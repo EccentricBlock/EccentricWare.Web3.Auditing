@@ -126,6 +126,20 @@ The database column compares case-insensitively, so the two keys collided and th
 
 One package, one assembly: the EF code is in the same package, so the EF Core packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
 
+## Reading the table
+
+### Why `IntegrityViolation`?
+
+The database returned a row that does not match the request byte for byte. The usual cause is a column of the table with a case-insensitive or non-deterministic collation, which equates two scopes or two IDs. Nothing of the page is returned. Give `scope`, `event_id` and `operation_id` a collation that compares ordinally ([isolation](reads.md#scope-isolation)).
+
+### Why `CorruptRecord` for a row the writer stored?
+
+A validated read requires the record and every column to be exactly what the package writes; a row changed by hand, or a column converted or truncated by the database, fails. A process in .NET invariant globalization mode cannot validate a record with non-ASCII identifiers. A record from a later release with a new enum value and the same schema version also reads as corrupt.
+
+### Why does the reader throw, or the writer fail, in a trimmed or Native AOT application?
+
+EF Core needs a compiled model there. Without one every read throws (`InvalidOperationException` under Native AOT, `MissingMethodException` in a trimmed application), and either kind of compiled model is enough for reads. The writer needs more under Native AOT: with a model generated for Native AOT its resolution read fails, because it needs EF Core's precompiled queries, so a retry is UNKNOWN; with a default compiled model a write is FAILED / `StorageUnavailable` before the save ([compatibility](compatibility-and-versioning.md#trimming-and-native-aot)).
+
 ## Why is `a == b` false for two equal events?
 
 `==` on events is reference equality. Use `a.Equals(b)`. See [Event reference](event-reference.md#equality-and-immutability).

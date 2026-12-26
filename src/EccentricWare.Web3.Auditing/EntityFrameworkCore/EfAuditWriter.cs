@@ -1,7 +1,9 @@
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 // Every catch (Exception) below classifies a failure by where it happened: before the save began (nothing stored), after it began
 // (one resolution read), or while cleaning up (ignored, because the receipt is already decided). None hides a failure from the caller:
@@ -79,6 +81,9 @@ public sealed class EfAuditWriter<
     private readonly int _resolutionTimeoutSeconds;
     private readonly TimeSpan _resolutionTimeout;
     private readonly bool _assertDurableCommit;
+
+    // The resolution read, compiled once for each model the factory's contexts have had.
+    private readonly ConditionalWeakTable<IModel, Func<TContext, string, string, CancellationToken, Task<string?>>> _recordQueries = [];
 
     private int _inFlight;
 
@@ -293,13 +298,8 @@ public sealed class EfAuditWriter<
             try
             {
                 read.Database.SetCommandTimeout(_resolutionTimeoutSeconds);
-                string scope = entry.Scope;
-                string eventId = entry.EventId;
-                stored = await read.Set<Web3AuditRecord>()
-                    .AsNoTracking()
-                    .Where(r => r.Scope == scope && r.EventId == eventId)
-                    .Select(r => r.Record)
-                    .FirstOrDefaultAsync(timeout.Token)
+                stored = await _recordQueries
+                    .GetValue(read.Model, static _ => AuditCompiledQueries<TContext>.Record())(read, entry.Scope, entry.EventId, timeout.Token)
                     .ConfigureAwait(false);
             }
             finally

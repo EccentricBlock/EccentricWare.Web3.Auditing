@@ -199,6 +199,43 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void TheReadStatusTable_ListsEveryStatusAReadCanReturn()
+    {
+        string[] documented = [.. TableRows("docs/reads.md", "| Status | Meaning |").Select(r => r[0].Trim('`'))];
+
+        CollectionAssert.AreEqual(
+            Enum.GetNames<AuditReadStatus>().Where(n => n != nameof(AuditReadStatus.Unspecified)).ToArray(), documented);
+    }
+
+    [TestMethod]
+    public void TheReadSettingsTable_ListsEveryOptionWithItsDefaultAndBounds()
+    {
+        List<string[]> rows = TableRows("docs/reads.md", "| Setting | Type | Default | Rule |");
+        PropertyInfo[] properties = typeof(EfAuditReaderOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        EfAuditReaderOptions defaults = new();
+
+        CollectionAssert.AreEquivalent(properties.Select(p => p.Name).ToArray(), rows.Select(r => r[0].Trim('`')).ToArray());
+        foreach (string[] row in rows)
+        {
+            PropertyInfo property = typeof(EfAuditReaderOptions).GetProperty(row[0].Trim('`'))!;
+            Assert.AreEqual(property.PropertyType == typeof(int) ? "int" : property.PropertyType.Name, row[1].Trim('`'), property.Name);
+            object value = property.GetValue(defaults)!;
+            string constant = row[2].Trim('`').Split(' ')[0].Trim('`');
+            long documented = ReadConstant("EfAuditReaderOptions." + constant);
+            Assert.AreEqual(value is TimeSpan time ? (long)time.TotalSeconds : (int)value, documented, property.Name);
+        }
+    }
+
+    [TestMethod]
+    public void TheReadsPage_NamesEveryQueryTheReaderHas_AndNoOther()
+    {
+        string[] documented = [.. TableRows("docs/reads.md", "| Query | Rows | Validated events | Order |").SelectMany(r => new[] { r[1].Trim('`'), r[2].Trim('`') }).Order(StringComparer.Ordinal)];
+        string[] actual = [.. typeof(EfAuditReader<>).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal)];
+
+        CollectionAssert.AreEqual(actual, documented);
+    }
+
+    [TestMethod]
     public void TheEfPage_DoesNotCallNormalDurable_AndDoesNotPromiseThatARetryAlwaysResolves()
     {
         string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
