@@ -30,14 +30,14 @@ The defaults are trial values, not measured requirements, and they are per proce
 
 `WriteAsync(entry, cancellationToken)`, in order:
 
-1. A null `entry` throws `ArgumentNullException` before a task is returned.
+1. A null `entry` throws `ArgumentNullException` before anything is returned.
 2. A token that is already cancelled is counted and answered with `Failed` / `Cancelled`. Nothing is retained, deduplicated or evicted. A token cancelled after retention cannot unretain the event.
 3. The event's canonical size is read. It is computed once, with the fingerprint, and cached on the event, so a retry or a rewrite never measures again.
 4. Under one lock:
    1. If an event with the same scope and event ID is retained: identical content returns `Accepted` / `DuplicateRetry` and adds nothing. Different content returns `Failed` / `Conflict`. The original stays.
    2. If the size exceeds `MaxEventBytes`: `Failed` / `EventTooLarge`. Nothing is evicted.
    3. Otherwise the oldest events are evicted until the count and byte limits hold for the new event, the event is added and the answer is `Accepted` / `Retained`.
-5. The returned task is already completed. The writer never waits and never does I/O.
+5. The returned `ValueTask` is already completed. The writer never waits and never does I/O.
 
 The receipt is built from the event (see [Concepts](concepts.md#receipts)). What `Failed` does and does not say is defined there.
 
@@ -87,7 +87,7 @@ writes == Appended + DuplicateRetries + RejectedConflicts + RejectedOversized + 
 
 ## Concurrency
 
-All state changes happen under one lock, so concurrent producers and readers always see consistent bounds and counters. The lock is held for a hash lookup, a few queue operations and counter updates. There is no queue of pending writes, no background thread, no per-event `Task.Run` and no waiting. Under contention the single lock limits throughput and throughput does not scale with threads: see [Performance](performance.md) for measured figures. Each call allocates one `AuditReceipt` and one completed `Task<AuditReceipt>`.
+All state changes happen under one lock, so concurrent producers and readers always see consistent bounds and counters. The lock is held for a hash lookup, a few queue operations and counter updates. There is no queue of pending writes, no background thread, no per-event `Task.Run` and no waiting. Under contention the single lock limits throughput and throughput does not scale with threads: see [Performance](performance.md) for measured figures. Each call allocates one `AuditReceipt` and no task.
 
 ## What it does not do
 

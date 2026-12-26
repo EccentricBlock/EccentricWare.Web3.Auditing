@@ -13,14 +13,14 @@ public sealed class WriterCapabilityTests
     // An implementer written against the one-method interface, implicit and explicit. Neither mentions the new members.
     private sealed class OneMethodWriter : IAuditWriter
     {
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "one-method", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "one-method", entry));
     }
 
     private sealed class ExplicitOneMethodWriter : IAuditWriter
     {
-        Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "explicit-one-method", entry));
+        ValueTask<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "explicit-one-method", entry));
     }
 
     // Same names, wrong types: the interface members are NOT implemented, so the defaults stay in force (roadmap R-1 caveat).
@@ -30,8 +30,8 @@ public sealed class WriterCapabilityTests
 
         public int Durability => level;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "other-types", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "other-types", entry));
     }
 
     // Same names and types, declared on the class: implicitly implements the interface members once compiled against them.
@@ -41,8 +41,8 @@ public sealed class WriterCapabilityTests
 
         public AuditWriterDurability Durability => AuditWriterDurability.BestEffortPersistent;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, "implicit-writer", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, "implicit-writer", entry));
     }
 
     // Explicit implementation of a default member has to name the interface.
@@ -52,8 +52,8 @@ public sealed class WriterCapabilityTests
 
         AuditWriterDurability IAuditWriter.Durability => AuditWriterDurability.Durable;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "explicit-writer", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "explicit-writer", entry));
     }
 
     // A writer that reports a non-durable level and returns COMMITTED anyway: the invariant test must catch it.
@@ -63,8 +63,8 @@ public sealed class WriterCapabilityTests
 
         public AuditWriterDurability Durability => AuditWriterDurability.Volatile;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(
                 cancellationToken.IsCancellationRequested ? AuditReceiptStatus.Failed : AuditReceiptStatus.Committed,
                 cancellationToken.IsCancellationRequested ? AuditReceiptReason.Cancelled : AuditReceiptReason.Retained,
                 "liar",
@@ -74,8 +74,8 @@ public sealed class WriterCapabilityTests
     // A writer that is not in the registry.
     private sealed class UnlistedWriter : IAuditWriter
     {
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "unlisted", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, "unlisted", entry));
     }
 
     [TestMethod]
@@ -276,7 +276,7 @@ public sealed class WriterCapabilityTests
 
     private sealed class SyntheticCommittingOldStyleWriter : IAuditWriter
     {
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "old-style", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "old-style", entry));
     }
 }

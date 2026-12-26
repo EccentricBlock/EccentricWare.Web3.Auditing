@@ -60,7 +60,7 @@ EccentricWare.Web3.Auditing.AuditWriterDurability.Volatile = 1 -> EccentricWare.
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.EfAuditWriter(Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contextFactory, EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions! options) -> void
-EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter<TContext>.WriterId.get -> string!
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.AssertDurableCommit.get -> bool
@@ -79,6 +79,7 @@ EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.ResolutionT
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.WriterId.get -> string?
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.WriterId.init -> void
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions
+EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord.ActionWithheld.get -> bool
@@ -114,14 +115,14 @@ EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord.Scope.init -> vo
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditRecord.Web3AuditRecord() -> void
 EccentricWare.Web3.Auditing.IAuditWriter
 EccentricWare.Web3.Auditing.IAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
-EccentricWare.Web3.Auditing.IAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.IAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.IAuditWriter.WriterId.get -> string?
 EccentricWare.Web3.Auditing.JsonlAuditWriter
 EccentricWare.Web3.Auditing.JsonlAuditWriter.Dispose() -> void
 EccentricWare.Web3.Auditing.JsonlAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
 EccentricWare.Web3.Auditing.JsonlAuditWriter.GetStatistics() -> EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics!
 EccentricWare.Web3.Auditing.JsonlAuditWriter.JsonlAuditWriter(EccentricWare.Web3.Auditing.JsonlAuditWriterOptions! options) -> void
-EccentricWare.Web3.Auditing.JsonlAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.JsonlAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.JsonlAuditWriter.WriterId.get -> string!
 EccentricWare.Web3.Auditing.JsonlAuditWriterOptions
 EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.DirectoryPath.get -> string!
@@ -167,7 +168,7 @@ EccentricWare.Web3.Auditing.MemoryAuditWriter.GetRetainedEvents() -> System.Coll
 EccentricWare.Web3.Auditing.MemoryAuditWriter.GetStatistics() -> EccentricWare.Web3.Auditing.MemoryAuditWriterStatistics!
 EccentricWare.Web3.Auditing.MemoryAuditWriter.MemoryAuditWriter() -> void
 EccentricWare.Web3.Auditing.MemoryAuditWriter.MemoryAuditWriter(EccentricWare.Web3.Auditing.MemoryAuditWriterOptions! options) -> void
-EccentricWare.Web3.Auditing.MemoryAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EccentricWare.Web3.Auditing.AuditReceipt!>!
+EccentricWare.Web3.Auditing.MemoryAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
 EccentricWare.Web3.Auditing.MemoryAuditWriter.WriterId.get -> string!
 EccentricWare.Web3.Auditing.MemoryAuditWriterOptions
 EccentricWare.Web3.Auditing.MemoryAuditWriterOptions.MaxEventBytes.get -> int
@@ -247,3 +248,77 @@ override EccentricWare.Web3.Auditing.Web3AuditEvent.Equals(object? obj) -> bool
 override EccentricWare.Web3.Auditing.Web3AuditEvent.GetHashCode() -> int
 static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions.StageWeb3Audit(this Microsoft.EntityFrameworkCore.DbContext! context, EccentricWare.Web3.Auditing.Web3AuditEvent! entry) -> void
 static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditModelBuilderExtensions.AddWeb3Auditing(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string? schema = null) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!
+static EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.DropWeb3AuditTable(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string? schema = null) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.DefaultEventPageSize = 50 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.DefaultMaxConcurrentReads = 8 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.DefaultMaxWaitingReads = 64 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.DefaultPageSize = 100 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.DefaultTimeoutSeconds = 5 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestCursorLength = 128 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestEventPageSize = 200 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestMaxConcurrentReads = 64 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestMaxWaitingReads = 1024 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestPageSize = 1000 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestTimeoutSeconds = 60 -> int
+const EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.LargestTimeRangeDays = 31 -> int
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage.Events.get -> System.Collections.Immutable.ImmutableArray<EccentricWare.Web3.Auditing.Web3AuditEvent!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage.HasMore.get -> bool
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage.NextCursor.get -> string?
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage.Status.get -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.Cancelled = 4 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.CorruptRecord = 6 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.IntegrityViolation = 8 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.InvalidCursor = 5 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.Saturated = 2 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.StorageUnavailable = 9 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.Success = 1 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.Timeout = 3 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.Unspecified = 0 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus.UnsupportedSchemaVersion = 7 -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ActionWithheld.get -> bool
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.AttemptIdUtf8.get -> System.ReadOnlySpan<byte>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.AuditRow() -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ContentFingerprint.get -> ulong
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.Disposition.get -> EccentricWare.Web3.Auditing.AuditDisposition
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.EventIdUtf8.get -> System.ReadOnlySpan<byte>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.GetAttemptId() -> string!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.GetEventId() -> string!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.GetOperationId() -> string!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.GetParentEventId() -> string?
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.GetProducer() -> string!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ItemOrdinal.get -> int
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.Kind.get -> EccentricWare.Web3.Auditing.Web3AuditEventKind
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ObservedAt.get -> System.DateTimeOffset
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ObservedOutcome.get -> EccentricWare.Web3.Auditing.AuditObservedOutcome
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.OperationIdUtf8.get -> System.ReadOnlySpan<byte>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage.Count.get -> int
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage.Dispose() -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage.HasMore.get -> bool
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage.NextCursor.get -> string?
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage.Status.get -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditReadStatus
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage.this[int index].get -> EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ParentEventIdUtf8.get -> System.ReadOnlySpan<byte>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.ProducerUtf8.get -> System.ReadOnlySpan<byte>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.SchemaVersion.get -> int
+EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRow.Scope.get -> string!
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.EfAuditReader(Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contextFactory, EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions! options) -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.ReadEventAsync(string! scope, string! eventId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.ReadEventsByOperationAsync(string! scope, string! operationId, int pageSize = 50, string? cursor = null, int minItemOrdinal = 0, int maxItemOrdinal = 2147483647, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.ReadEventsByTimeAsync(string! scope, System.DateTimeOffset from, System.DateTimeOffset to, int pageSize = 50, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditEventPage!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.ReadRowAsync(string! scope, string! eventId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.ReadRowsByOperationAsync(string! scope, string! operationId, int pageSize = 100, string? cursor = null, int minItemOrdinal = 0, int maxItemOrdinal = 2147483647, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.ReadRowsByTimeAsync(string! scope, System.DateTimeOffset from, System.DateTimeOffset to, int pageSize = 100, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.EntityFrameworkCore.AuditRowPage!>
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.EfAuditReaderOptions() -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.MaxConcurrentReads.get -> int
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.MaxConcurrentReads.init -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.MaxWaitingReads.get -> int
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.MaxWaitingReads.init -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.ReadTimeout.get -> System.TimeSpan
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.ReadTimeout.init -> void

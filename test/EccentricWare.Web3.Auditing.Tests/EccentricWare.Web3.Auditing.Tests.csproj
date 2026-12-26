@@ -4,6 +4,11 @@
     <PackageReference Include="MSTest" />
     <!-- Test only: the real SQLite files the EF writer tests use. The shipping project never references the provider. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- Test and benchmark only: PostgreSQL in a throwaway container. The shipping project never references either. -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <!-- Test only: scaffolds the model snapshots the migration tests compare. The shipping project never references it. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
   </ItemGroup>
 
   <ItemGroup>

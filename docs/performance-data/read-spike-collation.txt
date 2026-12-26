@@ -1,0 +1,47 @@
+# spike collation 2026-12-25T19:53Z
+# load_before=19.68 20.35 17.14
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+collation provider=postgres icu_collations=871
+collation provider=postgres default_collation=en_US.utf8 c
+collation provider=postgres collation=nd_level1 locale=und-u-ks-level1 pair=ascii_case equated=True
+collation provider=postgres collation=nd_level1 locale=und-u-ks-level1 pair=fullwidth equated=True
+collation provider=postgres collation=nd_level1 locale=und-u-ks-level1 pair=dotted_capital_i equated=True
+collation provider=postgres collation=nd_level1 locale=und-u-ks-level1 pair=prefix equated=False
+collation provider=postgres collation=nd_level2 locale=und-u-ks-level2 pair=ascii_case equated=True
+collation provider=postgres collation=nd_level2 locale=und-u-ks-level2 pair=fullwidth equated=True
+collation provider=postgres collation=nd_level2 locale=und-u-ks-level2 pair=dotted_capital_i equated=False
+collation provider=postgres collation=nd_level2 locale=und-u-ks-level2 pair=prefix equated=False
+collation provider=postgres collation=nd_default locale=und pair=ascii_case equated=False
+collation provider=postgres collation=nd_default locale=und pair=fullwidth equated=False
+collation provider=postgres collation=nd_default locale=und pair=dotted_capital_i equated=False
+collation provider=postgres collation=nd_default locale=und pair=prefix equated=False
+collation provider=postgres order collation="default" result=10,9,a1,B1,_x
+collation provider=postgres collation="default" pair=ascii_case equated=False
+collation provider=postgres collation="default" pair=fullwidth equated=False
+collation provider=postgres collation="default" pair=dotted_capital_i equated=False
+collation provider=postgres collation="default" pair=prefix equated=False
+collation provider=postgres order collation="C" result=10,9,B1,_x,a1
+collation provider=postgres collation="C" pair=ascii_case equated=False
+collation provider=postgres collation="C" pair=fullwidth equated=False
+collation provider=postgres collation="C" pair=dotted_capital_i equated=False
+collation provider=postgres collation="C" pair=prefix equated=False
+collation provider=sqlite collation=NOCASE pair=ascii_case equated=1
+collation provider=sqlite collation=NOCASE pair=fullwidth equated=0
+collation provider=sqlite collation=NOCASE pair=dotted_capital_i equated=0
+collation provider=sqlite collation=NOCASE pair=prefix equated=0
+# load_after=18.98 20.19 17.10

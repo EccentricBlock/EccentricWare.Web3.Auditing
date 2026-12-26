@@ -1,0 +1,28 @@
+# spike plans-sqlite 2026-12-25T20:04Z
+# load_before=8.09 11.47 13.94
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+provider=sqlite ef_sql string.Compare: .param set @id 'evt-1' SELECT "w"."event_id" FROM "web3_audit_events" AS "w" WHERE "w"."scope" = 'hot' AND "w"."event_id" > @id
+provider=sqlite ef_sql CompareTo: .param set @id 'evt-1' SELECT "w"."event_id" FROM "web3_audit_events" AS "w" WHERE "w"."scope" = 'hot' AND "w"."event_id" > @id
+provider=sqlite version=3.53.3 loaded_rows=1200000 hot_scope_rows=1000000
+provider=sqlite explain by_operation index=today form=0 position=first: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=?) ; USE TEMP B-TREE FOR LAST TERM OF ORDER BY | us_p50=22792.8
+provider=sqlite explain time index=extended form=1 position=first: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=64.3
+provider=sqlite explain time index=extended form=1 position=middle: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=50.9
+provider=sqlite explain time index=extended form=1 position=near_end: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=43.3
+provider=sqlite explain by_operation index=extended form=1 position=middle: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=? AND item_ordinal>?) | us_p50=1216.7
+provider=sqlite explain by_operation index=extended form=1 position=near_end: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=? AND item_ordinal>?) | us_p50=2428.9
+provider=sqlite explain time index=extended form=2 position=first: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=78.2
+provider=sqlite explain time index=extended form=2 position=middle: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=57.5
+provider=sqlite explain time index=extended form=2 position=near_end: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=49.4
+provider=sqlite explain by_operation index=extended form=2 position=middle: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=? AND item_ordinal>?) | us_p50=1301.9
+provider=sqlite explain by_operation index=extended form=2 position=near_end: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=? AND item_ordinal>?) | us_p50=2338.8
+provider=sqlite explain time index=extended form=3 position=first: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=81.6
+provider=sqlite explain time index=extended form=3 position=middle: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=45148.3
+provider=sqlite explain time index=extended form=3 position=near_end: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=87101.4
+provider=sqlite explain by_operation index=extended form=3 position=middle: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=? AND (item_ordinal,event_id)>(?,?)) | us_p50=41.0
+provider=sqlite explain by_operation index=extended form=3 position=near_end: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=? AND (item_ordinal,event_id)>(?,?)) | us_p50=39.5
+provider=sqlite explain time index=extended form=3_raised_lower_bound position=middle: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=37.7
+provider=sqlite explain time index=extended form=3_raised_lower_bound position=near_end: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=28.7
+provider=sqlite explain time form=0 position=first: SEARCH web3_audit_events USING INDEX ix_time (scope=? AND observed_at_ms>? AND observed_at_ms<?) | us_p50=44.0
+provider=sqlite explain by_operation form=0 position=first: SEARCH web3_audit_events USING INDEX ix_op (scope=? AND operation_id=?) | us_p50=32.2
+provider=sqlite explain point: SEARCH web3_audit_events USING INDEX sqlite_autoindex_web3_audit_events_1 (scope=? AND event_id=?) | us_p50=15.0
+# load_after=7.69 11.27 13.85

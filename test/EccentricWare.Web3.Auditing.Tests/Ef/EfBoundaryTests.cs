@@ -168,6 +168,54 @@ public sealed class EfBoundaryTests
         Assert.IsEmpty(contexts, string.Join(", ", contexts.Select(t => t.FullName)));
     }
 
+    // A task, a thread or a timer of the package's own. The read timeout is a CancellationTokenSource constructed with a delay, whose
+    // timer is the runtime's: constructing it is allowed, and CancelAfter, which would add a second way, is not.
+    private static bool StartsWork(MemberInfo used)
+    {
+        string name = used.Name;
+        string owner = used.DeclaringType?.FullName ?? string.Empty;
+        return (owner == typeof(Task).FullName && name is "Run" or "get_Factory" or "Delay")
+            || (owner == typeof(TaskFactory).FullName && name is "StartNew")
+            || owner == typeof(ThreadPool).FullName
+            || (owner == typeof(Thread).FullName && name == ".ctor")
+            || owner == typeof(Parallel).FullName
+            || owner == typeof(System.Threading.Timer).FullName
+            || owner == "System.Timers.Timer"
+            || owner == typeof(PeriodicTimer).FullName
+            || (owner == typeof(TimeProvider).FullName && name == "CreateTimer")
+            || (owner == typeof(CancellationTokenSource).FullName && name == "CancelAfter");
+    }
+
+    private sealed class TimerCanary
+    {
+        public static void Start(CancellationTokenSource source, TimeProvider time)
+        {
+            source.CancelAfter(1);
+            _ = Task.Delay(1);
+            _ = Task.Run(() => { });
+            using System.Threading.Timer timer = new(_ => { });
+            using PeriodicTimer periodic = new(TimeSpan.FromSeconds(1));
+            using ITimer other = time.CreateTimer(_ => { }, null, TimeSpan.Zero, TimeSpan.Zero);
+            using System.Timers.Timer old = new();
+        }
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void TheWorkScan_FlagsATaskAndEveryKindOfTimer()
+    {
+        string[] found = [.. ReferenceScanner.UsedMembers(typeof(TimerCanary)).Where(StartsWork).Select(m => m.DeclaringType!.Name + "." + m.Name).Distinct()];
+
+        foreach (string expected in new[] { "CancellationTokenSource.CancelAfter", "Task.Delay", "Task.Run", "Timer..ctor", "PeriodicTimer..ctor", "TimeProvider.CreateTimer" })
+        {
+            Assert.Contains(expected, found);
+        }
+
+        Assert.IsTrue(
+            ReferenceScanner.UsedMembers(typeof(TimerCanary)).Any(m => m.DeclaringType == typeof(System.Timers.Timer) && StartsWork(m)),
+            "the scan missed System.Timers.Timer");
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public void TheEfCode_NeverCreatesAMigratesOrDeletesASchema_AndNeverStartsATaskOrThread()
@@ -185,15 +233,9 @@ public sealed class EfBoundaryTests
                     offenders.Add($"{type.FullName} calls {owner}.{name}");
                 }
 
-                bool startsWork =
-                    (owner == typeof(Task).FullName && name is "Run" or "get_Factory")
-                    || (owner == typeof(TaskFactory).FullName && name is "StartNew")
-                    || (owner == typeof(ThreadPool).FullName)
-                    || (owner == typeof(Thread).FullName && name == ".ctor")
-                    || (owner == typeof(Parallel).FullName);
-                if (startsWork)
+                if (StartsWork(used))
                 {
-                    offenders.Add($"{type.FullName} starts work with {owner}.{name}");
+                    offenders.Add($"{type.FullName} starts work or a timer with {owner}.{name}");
                 }
             }
         }
@@ -240,12 +282,16 @@ public sealed class EfBoundaryTests
     public void TheEfEntryPoints_CarryBothTrimAndAotAnnotations_AndNoOtherMemberOfTheAssemblyDoes()
     {
         // The decision (docs/compatibility-and-versioning.md): IsAotCompatible stays on, the memory and JSONL types keep the claim,
-        // and the three EF entry points say that EF Core is not trim or Native AOT safe. No type may carry the attributes otherwise.
+        // and the five EF entry points say that EF Core is not trim or Native AOT safe: the four that need EF Core's model, and the
+        // migration helper's create, whose column names EF Core reads by reflection (a Native AOT publish loses them). Its drop needs
+        // no reflection. No type may carry the attributes otherwise.
         HashSet<string> expected =
         [
+            "EfAuditReader`1..ctor",
             "EfAuditWriter`1..ctor",
             "Web3AuditModelBuilderExtensions.AddWeb3Auditing",
             "Web3AuditDbContextExtensions.StageWeb3Audit",
+            "Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable",
         ];
         List<string> annotated = [];
         foreach (Type type in Shipped.GetTypes())
@@ -281,16 +327,17 @@ public sealed class EfBoundaryTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public void TheEfWritersTypeParameter_DeclaresWhatTheContextFactoryRequires()
+    public void TheEfWritersAndReadersTypeParameters_DeclareWhatTheContextFactoryRequires()
     {
         // ILC reports IL2091 at the field of type IDbContextFactory<TContext> when TContext lacks these (the Roslyn analyser does not).
-        Type parameter = typeof(EfAuditWriter<>).GetGenericArguments()[0];
-
-        DynamicallyAccessedMembersAttribute attribute = parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()!;
-
-        Assert.IsNotNull(attribute);
         DynamicallyAccessedMemberTypes needed = DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties;
-        Assert.AreEqual(needed, attribute.MemberTypes & needed);
+        foreach (Type type in new[] { typeof(EfAuditWriter<>), typeof(EfAuditReader<>) })
+        {
+            DynamicallyAccessedMembersAttribute attribute = type.GetGenericArguments()[0].GetCustomAttribute<DynamicallyAccessedMembersAttribute>()!;
+
+            Assert.IsNotNull(attribute, type.Name);
+            Assert.AreEqual(needed, attribute.MemberTypes & needed, type.Name);
+        }
     }
 
     [TestMethod]

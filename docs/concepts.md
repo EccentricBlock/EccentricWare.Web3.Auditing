@@ -20,7 +20,7 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 
 ## Receipts
 
-`IAuditWriter.WriteAsync` returns one `AuditReceipt` per append. It carries a status, a reason, the writer ID and a copy of the identity and fingerprint of the event it is for.
+`IAuditWriter.WriteAsync` returns one `AuditReceipt` per append, as a `ValueTask<AuditReceipt>` that the caller awaits exactly once (`AsTask()` to keep or combine it). The receipt carries a status, a reason, the writer ID and a copy of the identity and fingerprint of the event it is for.
 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ It can claim that it wrote the line and flushed it to the operating system (ACCE
 
 ## What the EF Core writer can and cannot claim
 
-It can claim COMMITTED when a save succeeded **and** it has checked, on every write, the settings that make that commit durable. For SQLite that is: `PRAGMA synchronous` is 2 (FULL) or 3 (EXTRA) on the connection it saved with, the journal mode is DELETE, TRUNCATE, PERSIST or WAL (MEMORY and OFF give ACCEPTED), and the main database is a file. For any other provider it is only the host's assertion (`AssertDurableCommit`). It claims ACCEPTED when the row is stored but durability is not verified, FAILED when this append stored nothing, and UNKNOWN when a save failed and one read of the stored row could not settle it. It reports `Durable` as a capability, not as a promise about one write, so a host still gates every action on `IsCommittedFor`. It cannot check the file system, a network file system or the disk's write cache, so COMMITTED means the checked settings were right, not that the bytes reached the platter. It cannot claim durability it did not verify: an in-memory SQLite database, a `synchronous` setting of OFF or NORMAL, a journal mode of MEMORY or OFF and any unasserted provider give ACCEPTED. Only SQLite is tested. Details: [EF Core writer](ef-writer.md).
+It can claim COMMITTED when a save succeeded **and** it has checked, on every write, the settings that make that commit durable. For SQLite that is: `PRAGMA synchronous` is 2 (FULL) or 3 (EXTRA) on the connection it saved with, the journal mode is DELETE, TRUNCATE, PERSIST or WAL (MEMORY and OFF give ACCEPTED), and the main database is a file. For any other provider it is only the host's assertion (`AssertDurableCommit`). It claims ACCEPTED when the row is stored but durability is not verified, FAILED when this append stored nothing, and UNKNOWN when a save failed and one read of the stored row could not settle it. It reports `Durable` as a capability, not as a promise about one write, so a host still gates every action on `IsCommittedFor`. It cannot check the file system, a network file system or the disk's write cache, so COMMITTED means the checked settings were right, not that the bytes reached the platter. It cannot claim durability it did not verify: an in-memory SQLite database, a `synchronous` setting of OFF or NORMAL, a journal mode of MEMORY or OFF and any unasserted provider give ACCEPTED. SQLite and PostgreSQL 18 are tested. Details: [EF Core writer](ef-writer.md).
 
 ## What the memory writer can and cannot claim
 
@@ -84,7 +84,7 @@ The three writers keep the same receipt contract, but they do not behave the sam
 | --- | --- |
 | `MemoryAuditWriter` | Cancelled token, then the key (identical event, or a different one under the same key), then the size, then retention. It has no admission limit. |
 | `JsonlAuditWriter` | Admission limit, then cancelled token, then the key in the recent-key window, then the size, then the file. |
-| `EfAuditWriter<TContext>` | An ambient `TransactionScope` (an exception, before a task is returned), then cancelled token, then the size, then admission, then the database (the key is decided by the save and one read). |
+| `EfAuditWriter<TContext>` | An ambient `TransactionScope` (an exception, before anything is returned), then cancelled token, then the size, then admission, then the database (the key is decided by the save and one read). |
 
 **What that changes for the same call.**
 
@@ -124,11 +124,11 @@ One list, one line each. The page named in each bullet owns the detail.
 - **The memory writer loses data by design**, and eviction ends its deduplication ([Memory writer](memory-writer.md#eviction-ends-local-deduplication)).
 - **Exactly-once is not promised across a restart or past a window.** The JSONL files can hold an event twice ([JSONL writer: deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits)).
 - **Nothing is carried between writers**: no shared deduplication, no import of JSONL files ([Switching writers](#switching-writers)).
-- **Only SQLite is tested and PostgreSQL is not claimed** ([EF Core writer: other providers](ef-writer.md#other-providers)). Windows is untested ([JSONL writer: ownership](jsonl-writer.md#ownership)). EF Core versions other than 10.0.15 are unverified ([compatibility](compatibility-and-versioning.md#compatibility-with-the-other-packages)), and the EF types are not trim or Native AOT safe ([trimming and Native AOT](compatibility-and-versioning.md#trimming-and-native-aot)).
+- **SQLite and PostgreSQL 18 are tested** ([EF Core writer: PostgreSQL](ef-writer.md#postgresql)), and the writer verifies durability on SQLite only. Windows is untested ([JSONL writer: ownership](jsonl-writer.md#ownership)). EF Core versions other than 10.0.15 are unverified ([compatibility](compatibility-and-versioning.md#compatibility-with-the-other-packages)), and the EF types are not trim or Native AOT safe ([trimming and Native AOT](compatibility-and-versioning.md#trimming-and-native-aot)).
 - **The JSONL directory lock is advisory**, so it does not stop a program that ignores it ([JSONL writer: ownership](jsonl-writer.md#ownership)).
 - **There is no tamper evidence.** Anyone who can write to the directory or the table can change evidence, and the fingerprint is not a signature ([privacy and data handling](privacy-and-data-handling.md#the-jsonl-file), [receipts and trust](#receipts-are-only-as-trustworthy-as-their-source)).
 - **A receipt is a claim bound to a writer identity.** Any code in the process can create one ([receipts and trust](#receipts-are-only-as-trustworthy-as-their-source)).
-- **There is no read or query API.** A host reads its own files or table ([deferred features](deferred-and-compatibility.md)).
+- **A read proves nothing about durability or order**, and a walk over pages is not a snapshot ([Reading the audit table](reads.md)). There is no read API for the JSONL files or the memory writer.
 - **Retention deletes evidence.** The JSONL writer deletes files by age and quota, which is not secure erasure ([JSONL writer: rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry)). The EF writer deletes nothing.
 - **The content checks are a typo guard, not a security control.** They miss encoded secrets, and they accept some letters that render blank ([privacy and data handling](privacy-and-data-handling.md#the-sensitive-input-backstop), [event reference: identifiers](event-reference.md#identifiers)).
 - **A parent or an evidence reference is not checked to exist** ([event reference](event-reference.md#fields)).

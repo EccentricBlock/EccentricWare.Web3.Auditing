@@ -1,0 +1,18 @@
+# Environment of the read and PostgreSQL spikes (files read-spike-*.txt), 25 December 2026.
+# The machine is shared with other users and was never quiet: the load before and after each run is in each file.
+cpu: Intel(R) Core(TM) Ultra 9 185H
+logical_cpus: 16
+memory: 49 GiB
+os: Ubuntu 26.04.1 LTS kernel 7.0.0-56-generic
+dotnet_sdk: 10.0.116
+runtime: .NET 10.0.16
+docker_engine: 29.10.2
+postgres_image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+container: Privileged=false NetworkMode=bridge NanoCpus=4000000000 Memory=4294967296 ShmSize=1073741824 PublishAll=false Binds=<no value> Mounts=volume:/var/lib/postgresql:local ports=5432/tcp published on the loopback address only
+data_directory: an anonymous volume under the Docker root, on ext4 (checked with docker inspect), not tmpfs
+sqlite_files: a scratch directory on ext4, not the RAM-backed temporary directory
+network_hop: loopback through Docker's published port; see the round_trip select_1 lines
+cpu_pinning: none (the machine is shared, so a CPU set would not have isolated the container)
+figures: bytes are the process-wide allocation counter per call (smallest and median of the batches); times are closed-loop
+service times of single calls, so no percentile here is a latency claim under a fixed arrival rate.
+harness: bench/EccentricWare.Web3.Auditing.Benchmarks/Spikes (-- spike <name> <directory>), not BenchmarkDotNet

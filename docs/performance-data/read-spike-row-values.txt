@@ -1,0 +1,5 @@
+# spike row-values 2026-12-25T20:29Z
+# load_before=5.59 10.03 12.35
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+provider=postgres npgsql_row_value_linq sql: -- @time='1' -- @id='evt-1' SELECT w.event_id FROM web3_audit_events AS w WHERE w.scope = 'hot' AND (w.observed_at_ms, w.event_id) > (@time, @id)
+# load_after=5.54 9.94 12.31

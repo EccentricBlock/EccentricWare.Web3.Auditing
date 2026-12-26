@@ -1,0 +1,31 @@
+# spike collation-read 2026-12-25T20:12Z
+# load_before=22.13 14.46 13.72
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+collation_read round=0 collation=default query=page server_exec_ms_median=0.161
+collation_read round=0 collation=default query=sort_ties server_exec_ms_median=2.904
+collation_read round=0 collation=C query=page server_exec_ms_median=0.130
+collation_read round=0 collation=C query=sort_ties server_exec_ms_median=2.877
+collation_read round=1 collation=C query=page server_exec_ms_median=0.136
+collation_read round=1 collation=C query=sort_ties server_exec_ms_median=3.003
+collation_read round=1 collation=default query=page server_exec_ms_median=0.131
+collation_read round=1 collation=default query=sort_ties server_exec_ms_median=3.033
+collation_read round=2 collation=default query=page server_exec_ms_median=0.145
+collation_read round=2 collation=default query=sort_ties server_exec_ms_median=3.087
+collation_read round=2 collation=C query=page server_exec_ms_median=0.197
+collation_read round=2 collation=C query=sort_ties server_exec_ms_median=2.663
+# load_after=20.45 14.36 13.70

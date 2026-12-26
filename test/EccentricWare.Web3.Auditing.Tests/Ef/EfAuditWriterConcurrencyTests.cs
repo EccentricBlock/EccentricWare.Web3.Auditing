@@ -77,9 +77,9 @@ public sealed class EfAuditWriterConcurrencyTests
         List<Task<AuditReceipt>> admitted = [];
         try
         {
-            admitted.Add(writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None)); // running, held inside its INSERT
+            admitted.Add(writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask()); // running, held inside its INSERT
             Assert.IsTrue(await gate.Entered.WaitAsync(WaitLimit), "the first write never reached its INSERT");
-            admitted.Add(writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None)); // the one waiting write
+            admitted.Add(writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None).AsTask()); // the one waiting write
             await WaitUntilAsync(() => writer.InFlightWrites == 2, "the second write to be admitted");
             int createdBefore = factory.Creates;
             Web3AuditEvent refused = TestEvents.Numbered(3);
@@ -114,7 +114,7 @@ public sealed class EfAuditWriterConcurrencyTests
         Task<AuditReceipt>? first = null;
         try
         {
-            first = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+            first = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask();
             Assert.IsTrue(await gate.Entered.WaitAsync(WaitLimit));
 
             AuditReceipt second = await writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
@@ -145,11 +145,11 @@ public sealed class EfAuditWriterConcurrencyTests
         List<Task<AuditReceipt>> all = [];
         try
         {
-            all.Add(writer.WriteAsync(TestEvents.Numbered(0), CancellationToken.None));
+            all.Add(writer.WriteAsync(TestEvents.Numbered(0), CancellationToken.None).AsTask());
             Assert.IsTrue(await gate.Entered.WaitAsync(WaitLimit));
             for (int i = 1; i < Callers; i++)
             {
-                all.Add(writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None));
+                all.Add(writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None).AsTask());
             }
 
             await WaitUntilAsync(() => all.Count(t => t.IsCompleted) == Callers - 1 - Waiting, "the surplus writes to be refused");
@@ -180,7 +180,7 @@ public sealed class EfAuditWriterConcurrencyTests
         {
             foreach (Web3AuditEvent entry in Enumerable.Range(0, 3).Select(i => TestEvents.Numbered(i)))
             {
-                all.Add(Task.Run(() => writer.WriteAsync(entry, CancellationToken.None)));
+                all.Add(Task.Run(() => writer.WriteAsync(entry, CancellationToken.None).AsTask()));
             }
 
             await WaitUntilAsync(() => gate.Script.Inserts == 2 && writer.InFlightWrites == 3, "two writes inside and the third waiting");
@@ -211,9 +211,9 @@ public sealed class EfAuditWriterConcurrencyTests
         Task<AuditReceipt>? waiting = null;
         try
         {
-            running = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+            running = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask();
             Assert.IsTrue(await gate.Entered.WaitAsync(WaitLimit));
-            waiting = writer.WriteAsync(TestEvents.Numbered(2), cts.Token);
+            waiting = writer.WriteAsync(TestEvents.Numbered(2), cts.Token).AsTask();
             await WaitUntilAsync(() => writer.InFlightWrites == 2, "the second write to be admitted");
 
             await cts.CancelAsync();
@@ -245,7 +245,7 @@ public sealed class EfAuditWriterConcurrencyTests
         EfAuditWriter<AuditTestContext> writer = EfAuditWriterReceiptTests.NewWriter(file.NewFactory(), new EfAuditWriterOptions { MaxWaitingWrites = Count });
         Web3AuditEvent[] events = [.. Enumerable.Range(0, Count).Select(i => TestEvents.Numbered(i))];
 
-        AuditReceipt[] receipts = await Task.WhenAll(events.Select(e => Task.Run(() => writer.WriteAsync(e, CancellationToken.None))));
+        AuditReceipt[] receipts = await Task.WhenAll(events.Select(e => Task.Run(() => writer.WriteAsync(e, CancellationToken.None).AsTask())));
 
         for (int i = 0; i < Count; i++)
         {
@@ -272,7 +272,7 @@ public sealed class EfAuditWriterConcurrencyTests
         Web3AuditEvent[][] events = [.. Enumerable.Range(0, Writers).Select(w => Enumerable.Range(0, PerWriter).Select(i => TestEvents.Numbered((w * 1000) + i)).ToArray())];
         Stopwatch clock = Stopwatch.StartNew();
 
-        AuditReceipt[][] receipts = await Task.WhenAll(Enumerable.Range(0, Writers).Select(w => Task.WhenAll(events[w].Select(e => Task.Run(() => writers[w].WriteAsync(e, CancellationToken.None))))));
+        AuditReceipt[][] receipts = await Task.WhenAll(Enumerable.Range(0, Writers).Select(w => Task.WhenAll(events[w].Select(e => Task.Run(() => writers[w].WriteAsync(e, CancellationToken.None).AsTask())))));
 
         Assert.IsLessThan(90_000, clock.ElapsedMilliseconds, "waiting for the file lock is bounded");
         for (int w = 0; w < Writers; w++)
@@ -303,12 +303,12 @@ public sealed class EfAuditWriterConcurrencyTests
             Task<AuditReceipt> first = Task.Run(() =>
             {
                 start.SignalAndWait();
-                return a.WriteAsync(entry, CancellationToken.None);
+                return a.WriteAsync(entry, CancellationToken.None).AsTask();
             });
             Task<AuditReceipt> second = Task.Run(() =>
             {
                 start.SignalAndWait();
-                return b.WriteAsync(entry, CancellationToken.None);
+                return b.WriteAsync(entry, CancellationToken.None).AsTask();
             });
 
             AuditReceipt[] receipts = await Task.WhenAll(first, second);

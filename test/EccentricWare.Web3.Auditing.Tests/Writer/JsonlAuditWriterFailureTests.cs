@@ -258,8 +258,8 @@ public sealed class JsonlAuditWriterFailureTests
         harness.Writer.Dispose();
         harness.Writer.Dispose();
 
-        Assert.ThrowsExactly<ObjectDisposedException>(() => harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None));
-        Assert.ThrowsExactly<ObjectDisposedException>(() => harness.Writer.WriteAsync(TestEvents.Numbered(1), new CancellationToken(true)), "even a write that would be cancelled or a duplicate");
+        Assert.ThrowsExactly<ObjectDisposedException>(() => harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None).AsTask());
+        Assert.ThrowsExactly<ObjectDisposedException>(() => harness.Writer.WriteAsync(TestEvents.Numbered(1), new CancellationToken(true)).AsTask(), "even a write that would be cancelled or a duplicate");
         Assert.AreEqual(0, harness.Writer.InFlightWrites);
         Assert.HasCount(1, harness.AllLines());
     }

@@ -1,0 +1,43 @@
+# spike cost-postgres 2026-12-25T20:04Z
+# load_before=7.69 11.27 13.85
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+provider=postgres write_cost round=0 set=pk_only rows=500000 seconds=7.28 wal_bytes=464810368 index_and_table_bytes=43696128 | 409731072
+provider=postgres write_cost round=0 set=pk_op_today rows=500000 seconds=7.48 wal_bytes=519610912 index_and_table_bytes=75825152 | 409731072
+provider=postgres write_cost round=0 set=pk_op_extended rows=500000 seconds=8.79 wal_bytes=593029856 index_and_table_bytes=114589696 | 409731072
+provider=postgres write_cost round=0 set=pk_op_time rows=500000 seconds=10.71 wal_bytes=693578752 index_and_table_bytes=180453376 | 409731072
+provider=postgres write_cost round=0 set=pk_op_time_parent rows=500000 seconds=12.71 wal_bytes=773796336 index_and_table_bytes=220749824 | 409731072
+provider=postgres write_cost round=0 set=pk_op_time_collate_c rows=500000 seconds=9.58 wal_bytes=693178112 index_and_table_bytes=180453376 | 409731072
+provider=postgres write_cost round=0 set=pk_op_include rows=500000 seconds=15.62 wal_bytes=793355000 index_and_table_bytes=281747456 | 409731072
+provider=postgres write_cost round=0 set=pk_op_brin rows=500000 seconds=9.65 wal_bytes=595027424 index_and_table_bytes=114638848 | 409731072
+provider=postgres write_cost round=1 set=pk_op_brin rows=500000 seconds=11.36 wal_bytes=590955744 index_and_table_bytes=114638848 | 409731072
+provider=postgres write_cost round=1 set=pk_op_include rows=500000 seconds=13.42 wal_bytes=793183480 index_and_table_bytes=281747456 | 409731072
+provider=postgres write_cost round=1 set=pk_op_time_collate_c rows=500000 seconds=10.59 wal_bytes=693532208 index_and_table_bytes=180453376 | 409731072
+provider=postgres write_cost round=1 set=pk_op_time_parent rows=500000 seconds=15.22 wal_bytes=773069264 index_and_table_bytes=220749824 | 409731072
+provider=postgres write_cost round=1 set=pk_op_time rows=500000 seconds=14.33 wal_bytes=693943464 index_and_table_bytes=180453376 | 409731072
+provider=postgres write_cost round=1 set=pk_op_extended rows=500000 seconds=10.16 wal_bytes=594834064 index_and_table_bytes=114589696 | 409731072
+provider=postgres write_cost round=1 set=pk_op_today rows=500000 seconds=8.35 wal_bytes=519603672 index_and_table_bytes=75825152 | 409731072
+provider=postgres write_cost round=1 set=pk_only rows=500000 seconds=5.21 wal_bytes=464794064 index_and_table_bytes=43696128 | 409731072
+provider=postgres write_cost round=2 set=pk_only rows=500000 seconds=7.87 wal_bytes=464790856 index_and_table_bytes=43696128 | 409731072
+provider=postgres write_cost round=2 set=pk_op_today rows=500000 seconds=10.74 wal_bytes=519605992 index_and_table_bytes=75825152 | 409731072
+provider=postgres write_cost round=2 set=pk_op_extended rows=500000 seconds=9.72 wal_bytes=592841992 index_and_table_bytes=114589696 | 409731072
+provider=postgres write_cost round=2 set=pk_op_time rows=500000 seconds=12.36 wal_bytes=694066616 index_and_table_bytes=180453376 | 409731072
+provider=postgres write_cost round=2 set=pk_op_time_parent rows=500000 seconds=12.49 wal_bytes=772916312 index_and_table_bytes=220749824 | 409731072
+provider=postgres write_cost round=2 set=pk_op_time_collate_c rows=500000 seconds=8.38 wal_bytes=693390992 index_and_table_bytes=180453376 | 409731072
+provider=postgres write_cost round=2 set=pk_op_include rows=500000 seconds=10.85 wal_bytes=793026024 index_and_table_bytes=281747456 | 409731072
+provider=postgres write_cost round=2 set=pk_op_brin rows=500000 seconds=6.94 wal_bytes=578916176 index_and_table_bytes=114638848 | 409731072
+# load_after=9.00 10.30 12.81

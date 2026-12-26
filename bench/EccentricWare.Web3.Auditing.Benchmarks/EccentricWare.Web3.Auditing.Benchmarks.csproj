@@ -13,6 +13,14 @@
     <PackageReference Include="BenchmarkDotNet" />
     <!-- The approved test and benchmark pin (the same version the tests use): the EF writer needs a real database file to measure. The shipping project never references it. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- The approved PostgreSQL provider and Testcontainers pins: measurements on a real server. The shipping project never references either. -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The PostgreSQL fixture has one source, under the tests. -->
+    <Compile Include="..\..\test\EccentricWare.Web3.Auditing.Tests\TestSupport\PostgresServer.cs" Link="Spikes\PostgresServer.cs" />
   </ItemGroup>
 
 </Project>

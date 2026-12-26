@@ -31,7 +31,7 @@ public sealed class JsonlAuditWriterOutcomeTests
     {
         using JsonlHarness harness = JsonlHarness.Create();
 
-        Assert.ThrowsExactly<ArgumentNullException>(() => harness.Writer.WriteAsync(null!, CancellationToken.None));
+        Assert.ThrowsExactly<ArgumentNullException>(() => harness.Writer.WriteAsync(null!, CancellationToken.None).AsTask());
 
         Assert.AreEqual(0, harness.Writer.InFlightWrites);
         Assert.IsEmpty(harness.Files());
@@ -44,7 +44,7 @@ public sealed class JsonlAuditWriterOutcomeTests
     {
         using JsonlHarness harness = JsonlHarness.Create();
 
-        Task<AuditReceipt> task = harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        Task<AuditReceipt> task = harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask();
 
         Assert.IsTrue(task.IsCompletedSuccessfully, "the write is synchronous");
         Assert.AreEqual(0, harness.Writer.InFlightWrites, "admission is released when the write returns");
@@ -375,5 +375,26 @@ public sealed class JsonlAuditWriterOutcomeTests
         Assert.AreEqual(1, s.RejectedConflicts);
         Assert.AreEqual(1, s.RejectedOversized);
         Assert.HasCount(1, harness.AllLines());
+    }
+
+    [TestMethod]
+    public void ADuplicateRetry_AllocatesItsReceiptAndNothingElse()
+    {
+        // A retry inside the recent-key window writes nothing, so what is left is what the call itself costs.
+        using JsonlHarness harness = JsonlHarness.Create();
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        Action<int> retry = _ => GC.KeepAlive(harness.Writer.WriteAsync(entry, CancellationToken.None).ResultBlocking());
+        Action<int> receipt = _ => GC.KeepAlive(AuditReceipt.ForValidated(AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry, harness.Writer.WriterId, entry));
+        for (int i = 0; i < 256; i++)
+        {
+            retry(i);
+            receipt(i);
+        }
+
+        long receiptBytes = Allocations.SmallestBatch(receipt);
+        long retryBytes = Allocations.SmallestBatch(retry);
+
+        Assert.AreNotEqual(0L, receiptBytes, "the receipt is an object, so the measurement sees allocations");
+        Assert.AreEqual(receiptBytes, retryBytes, "a retry allocates one receipt per call: no task and nothing else");
     }
 }

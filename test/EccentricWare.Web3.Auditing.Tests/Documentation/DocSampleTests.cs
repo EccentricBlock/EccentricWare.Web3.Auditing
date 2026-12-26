@@ -171,6 +171,24 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
+    public async Task EfReadSamples_ListAnOperationAndFindAnEvent()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        DocSamples.HostDbContextFactory factory = new(file.ConnectionString);
+        EfAuditWriter<DocSamples.HostDbContext> writer = new(factory, new EfAuditWriterOptions());
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        await writer.WriteAsync(entry, CancellationToken.None);
+        EntityFrameworkCore.EfAuditReader<DocSamples.HostDbContext> reader = DocSamples.CreateReader(file.ConnectionString);
+
+        List<string> lines = await DocSamples.ListAnOperationAsync(reader, entry.Scope, entry.OperationId);
+
+        Assert.AreEqual($"{entry.ItemOrdinal} {entry.Kind} {entry.Disposition} {entry.EventId}", Assert.ContainsSingle(lines));
+        Assert.AreEqual(entry, await DocSamples.FindAsync(reader, entry.Scope, entry.EventId, CancellationToken.None));
+        Assert.IsNull(await DocSamples.FindAsync(reader, entry.Scope, "evt-none", CancellationToken.None));
+    }
+
+    [TestMethod]
     public async Task JsonlReadSample_SkipsAnIncompleteLastLine_AndCollapsesDuplicatesByKey()
     {
         using TempDirectory dir = new();
@@ -210,15 +228,15 @@ public sealed class DocSampleTests
 
         public AuditWriterDurability Durability => durability;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
     }
 
     // An older writer: one method, so it reports null and Unspecified through the interface.
     private sealed class OldStyleWriter : IAuditWriter
     {
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
     }
 
     [TestMethod]

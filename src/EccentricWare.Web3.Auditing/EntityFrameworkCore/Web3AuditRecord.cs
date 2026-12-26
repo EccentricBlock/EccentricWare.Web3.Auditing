@@ -11,7 +11,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <remarks>
 /// The row is written by <see cref="Web3AuditDbContextExtensions.StageWeb3Audit"/> and by <see cref="EfAuditWriter{TContext}"/>, never
 /// by hand: a hand-built row can disagree with its own <see cref="Record"/>. The documentation page for the EF Core writer lists the
-/// columns, types and lengths so a host can write provider migrations.
+/// columns, types and lengths. <see cref="Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable"/> creates the table in a host's
+/// migration on SQLite or PostgreSQL.
 /// </remarks>
 public sealed class Web3AuditRecord
 {

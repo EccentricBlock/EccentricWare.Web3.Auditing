@@ -4,13 +4,13 @@
 
 It reports `Durable` through `IAuditWriter.Durability` and its identity through `IAuditWriter.WriterId` (also public properties on the class). `Durable` is a capability, not a promise about one write: the writer cannot know its provider without creating a context, so it reports the level it can reach and decides COMMITTED per write ([Receipts](#receipts)). A host still gates every action on `receipt.IsCommittedFor(writerId, entry)`.
 
-**Only SQLite is tested.** The tests run against real SQLite files. PostgreSQL and every other provider are unverified, and no support for them is claimed ([Other providers](#other-providers), [roadmap R-15](agents/roadmap.md#other-items)).
+**SQLite and PostgreSQL 18 are tested.** The tests run against real SQLite files and against PostgreSQL 18.7 in a container, and the two do not behave alike everywhere: read [PostgreSQL](#postgresql) before using it. Every other provider and PostgreSQL version is unverified, and no support for them is claimed ([Other providers](#other-providers), [roadmap R-15](agents/roadmap.md#other-items)).
 
-**This package depends on EF Core.** A host that uses only the JSONL and memory writers still receives `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` as runtime dependencies, because the EF code lives in the same package and assembly ([Dependencies and Native AOT](#dependencies-and-native-aot)). The code is in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`; no type outside it refers to an EF Core type, and a test enforces that so the code can move to its own package later.
+**This package depends on EF Core.** A host that uses only the JSONL and memory writers still receives `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` as runtime dependencies, because there is one package and assembly, the EF code included ([Dependencies and Native AOT](#dependencies-and-native-aot)). The code is in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`; no type outside it refers to an EF Core type, and a test enforces that so the code can move to its own package later.
 
 ## Quick start
 
-The host owns its context, its model and its migrations. The package defines no `DbContext`, never calls `EnsureCreated` or `Migrate`, and never creates a schema. Map the table, write a factory, create the schema with the host's own migrations, then create one writer.
+The host owns its context, its model and its migrations. The package defines no `DbContext`, never calls `EnsureCreated` or `Migrate`, and creates nothing by itself. Map the table, write a factory, create the table with the host's own migrations ([Migrations](migrations.md)), then create one writer.
 
 <!-- sample: ef-context-and-factory -->
 ```csharp
@@ -79,7 +79,7 @@ Staging the same scope and event ID twice on one context throws `InvalidOperatio
 
 ## The schema
 
-`modelBuilder.AddWeb3Auditing()` applies one entity configuration to the table `web3_audit_events`. Use it to generate your provider's migration (for example with the provider's `dotnet ef migrations` tooling), and keep the migration in the host: this package owns no migrations and never touches the schema. The columns use portable scalar types only: no provider-specific column type, no conversion, no JSON column and no JSON query. This table is the single source for the schema, and a test compares every row with the EF Core model.
+`modelBuilder.AddWeb3Auditing()` applies one entity configuration to the table `web3_audit_events`. Use it to generate your migration and keep that migration in the host: the package applies none, and ships a helper and SQL scripts for SQLite and PostgreSQL ([Migrations](migrations.md)). The model's columns use portable scalar types only: no provider-specific column type, no conversion, no JSON column and no JSON query. This table is the single source for the columns, and a test compares every row with the EF Core model.
 
 | Column | Property | Type | Nullable | Length |
 | --- | --- | --- | --- | --- |
@@ -100,69 +100,20 @@ Staging the same scope and event ID twice on one context throws `InvalidOperatio
 | `record` | `Record` | `string` | no | unbounded |
 
 - **Primary key** `pk_web3_audit_events`: (`scope`, `event_id`), in that order. This is the audit key.
-- **One secondary index** `ix_web3_audit_events_scope_operation_item`: (`scope`, `operation_id`, `item_ordinal`), not unique, for reconstructing an operation. **There is no time index.** Browsing or purging by time would need a scoped time index, which is deferred ([roadmap R-17](agents/roadmap.md#other-items)). Do not derive causal order from `observed_at_ms`.
+- **Secondary index** `ix_web3_audit_events_scope_observed_event`: (`scope`, `observed_at_ms`, `event_id`), not unique, for a scope's events in time order.
+- **Secondary index** `ix_web3_audit_events_scope_operation_item_event`: (`scope`, `operation_id`, `item_ordinal`, `event_id`), not unique, for reconstructing an operation. [The reader](reads.md) pages by these two orders. `observed_at_ms` is the host's own statement, so do not derive causal order from it.
 - **Identifiers** are at most 64 UTF-8 bytes, so never more than 64 characters. **`kind`, `disposition` and `outcome`** hold the canonical lower-camel names the record uses (`verification`, `decision`, `outcome`; `allow`, `deny`, `review`, `unknown`, `notRun`; `notDispatched`, `succeeded`, `failed`, `unknown`). `disposition` and `outcome` are null when the event has none.
 - **`observed_at_ms`** is UTC epoch milliseconds. **`content_fingerprint`** is the event's `ContentFingerprint` as 16 lower-case hexadecimal characters, zero padded. It is a guard against mix-ups, never proof of identical content.
 - **`record`** is the canonical record, exactly the text a JSONL line would carry ([the encoded-size model](encoded-size-model.md)), UTF-8 JSON without the newline. Identity is decided on this column, not on the fingerprint.
-- **Collation.** The database must compare `scope` and `event_id` case-sensitively and ordinally. A case-insensitive column can only turn two distinct keys into one primary-key violation, and because the writer compares the stored record, not the key, the second event is reported as `Conflict` (it fails closed). It never reports a silent duplicate. A test pins this on a SQLite `NOCASE` column.
-- **Record column encoding.** The `record` column must store Unicode and compare ordinally and case-sensitively. Identifiers may contain letters outside the Basic Multilingual Plane (supplementary-plane letters). On a column that is not Unicode (`varchar` on SQL Server or PostgreSQL with a single-byte encoding, or MySQL `utf8` without `utf8mb4`), such text is stored as `?` or truncated, the stored record then differs from the event's canonical record, and every retry of that event is reported as `Conflict` although nothing was lost by the caller. Use `nvarchar`, PostgreSQL `text` in a UTF-8 database, or MySQL `utf8mb4`. The same applies to the identifier columns. The default string mapping of the providers is Unicode, so a migration generated from this model is correct; a hand-edited column type is where this goes wrong. Tested on SQLite only, whose `TEXT` stores any Unicode text: the other providers are not tested.
+- **Collation.** The database must compare `scope` and `event_id` case-sensitively and ordinally. A case-insensitive column can only turn two distinct keys into one primary-key violation, and because the writer compares the stored record, not the key, the second event is reported as `Conflict` (it fails closed). It never reports a silent duplicate. A test pins this on a SQLite `NOCASE` column. On PostgreSQL the migration helper and script give `scope`, `event_id` and `operation_id` the collation `C` ([collation](migrations.md#collation-on-postgresql)).
+- **Record column encoding.** The `record` column must store Unicode and compare ordinally and case-sensitively. Identifiers may contain letters outside the Basic Multilingual Plane (supplementary-plane letters). On a column that is not Unicode (`varchar` on SQL Server or PostgreSQL with a single-byte encoding, or MySQL `utf8` without `utf8mb4`), such text is stored as `?` or truncated, the stored record then differs from the event's canonical record, and every retry of that event is reported as `Conflict` although nothing was lost by the caller. Use `nvarchar`, PostgreSQL `text` in a UTF-8 database, or MySQL `utf8mb4`. The same applies to the identifier columns. The default string mapping of the providers is Unicode, so a migration generated from this model is correct; a hand-edited column type is where this goes wrong. Tested on SQLite, whose `TEXT` stores any Unicode text, and on PostgreSQL 18 with `text` in a UTF-8 database: the other providers are not tested.
 - **SQLite DDL** that EF Core generates for this model, as observed (`Database.GenerateCreateScript()`): `scope`, `event_id`, `producer`, `operation_id`, `attempt_id`, `kind`, `content_fingerprint` and `record` are `TEXT NOT NULL`; `parent_event_id`, `disposition` and `outcome` are `TEXT NULL`; `item_ordinal`, `observed_at_ms`, `action_withheld` and `schema_version` are `INTEGER NOT NULL`. A test pins these.
 
 ### Creating the table with a migration
 
-The host generates its migration from its own context, for example with `dotnet ef migrations add`, and the tooling also writes the model snapshot. This is the table as a migration, built from the package's model (the same names, types, lengths, key and index as the tables above). It is a hand-written illustration of what the tooling produces for the SQLite provider, not generated output, and tests check it: the code below is compared with the compiled sample, and the SQL that SQLite's migration generator produces for it is applied to a new database and compared, object for object, with the schema that `EnsureCreated` produces from the model. That comparison covers names, nullability, the key and the index, but **not** `maxLength` or `fixedLength`, because SQLite's DDL drops column lengths (every string column is `TEXT`); the lengths in the sample are copied by hand from the model, and your provider's generated migration is where they matter. Your provider's tooling may add provider-specific column types and annotations; keep its output.
+Call `modelBuilder.AddWeb3Auditing()`, generate a migration with your own tooling, and replace its operations for this table with `migrationBuilder.CreateWeb3AuditTable()` and `DropWeb3AuditTable()` (on PostgreSQL passing the model's schema, if it gives the table one), or run the SQL script for your provider. [Migrations](migrations.md) owns both routes, the PostgreSQL schema option, the collation and what `Down` destroys. The writer never runs a migration: the host applies it **before the first write**. Without the table every write is UNKNOWN ([the resolution rule](#the-one-resolution-rule)), and so it is when the model names a schema the table is not in.
 
-<!-- migration-sample: ef-migration -->
-```cs
-[DbContext(typeof(HostDbContext))]
-[Migration("20260101000000_AddWeb3AuditEvents")]
-public sealed class AddWeb3AuditEvents : Migration
-{
-    protected override void Up(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.CreateTable(
-            name: "web3_audit_events",
-            columns: table => new
-            {
-                scope = table.Column<string>(maxLength: 64, nullable: false),
-                event_id = table.Column<string>(maxLength: 64, nullable: false),
-                producer = table.Column<string>(maxLength: 64, nullable: false),
-                operation_id = table.Column<string>(maxLength: 64, nullable: false),
-                item_ordinal = table.Column<int>(nullable: false),
-                attempt_id = table.Column<string>(maxLength: 64, nullable: false),
-                kind = table.Column<string>(maxLength: 16, nullable: false),
-                observed_at_ms = table.Column<long>(nullable: false),
-                parent_event_id = table.Column<string>(maxLength: 64, nullable: true),
-                disposition = table.Column<string>(maxLength: 16, nullable: true),
-                outcome = table.Column<string>(maxLength: 16, nullable: true),
-                action_withheld = table.Column<bool>(nullable: false),
-                content_fingerprint = table.Column<string>(maxLength: 16, fixedLength: true, nullable: false),
-                schema_version = table.Column<int>(nullable: false),
-                record = table.Column<string>(nullable: false)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("pk_web3_audit_events", x => new { x.scope, x.event_id });
-            });
-
-        migrationBuilder.CreateIndex(
-            name: "ix_web3_audit_events_scope_operation_item",
-            table: "web3_audit_events",
-            columns: new[] { "scope", "operation_id", "item_ordinal" });
-    }
-
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.DropTable(name: "web3_audit_events");
-    }
-}
-```
-
-The sample needs `using Microsoft.EntityFrameworkCore.Infrastructure;` and `using Microsoft.EntityFrameworkCore.Migrations;`. The writer never runs it: the host applies its migrations (`dotnet ef database update`, a migration bundle or `Database.Migrate()` at start-up) **before the first write**. Without the table every write is UNKNOWN ([the resolution rule](#the-one-resolution-rule)).
-
-**What a package upgrade means for the table.** The package never migrates, never reads the table's schema and never alters it. This version (0.1.0) has one table definition. A later version that changed the model would say so in its release notes, and the host would add a new migration of its own with its tooling; the package would not apply it. The `schema_version` column holds the schema version of the canonical record ([the encoded-size model](encoded-size-model.md)), which is 1; it describes the row's `record`, not the table. Nothing in the package reads it, and nothing drives migrations from it.
-
-Privacy: the row holds the same fields as the event and nothing more ([Privacy and data handling](privacy-and-data-handling.md#the-ef-core-table)). The database is not encrypted by this package, and anyone who can update the table can change evidence.
+Privacy: the row holds the same fields as the event and nothing more ([Privacy and data handling](privacy-and-data-handling.md#the-ef-core-table)). Do not turn on EF Core's sensitive data logging on the audit context: the parameter values it would log include the whole record. The database is not encrypted by this package, and anyone who can update the table can change evidence.
 
 ## Options and limits
 
@@ -184,7 +135,7 @@ A test also compares this table with the options type: every setting is listed, 
 | `MaxEventBytes` | `int` | `DefaultMaxEventBytes` | Not below the smallest valid event. A larger event returns `EventTooLarge` before the database is touched. |
 | `MaxConcurrentWrites` | `int` | `DefaultMaxConcurrentWrites` | Positive. Leave it at 1 for SQLite, which writes one transaction at a time ([sizing](#sizing)). |
 | `MaxWaitingWrites` | `int` | `DefaultMaxWaitingWrites` | Not negative. Zero means no write waits. A write beyond `MaxConcurrentWrites` plus this returns `Saturated`. |
-| `CommandTimeout` | `TimeSpan` | `DefaultTimeoutSeconds` seconds | Positive and at most `int.MaxValue` milliseconds. Applied with `Database.SetCommandTimeout`, rounded **up** to whole seconds by the writer (EF Core truncates, and a truncated 200 ms would be 0, which providers read as "no timeout"). The writer also sets it on the raw ADO.NET commands of the SQLite durability check, which `SetCommandTimeout` does not reach (without that, SQLite's own 30 second default would apply; a test holds a rollback-journal database locked and checks the wait). For SQLite it also bounds how long each of those commands, and the save, waits for a database lock. |
+| `CommandTimeout` | `TimeSpan` | `DefaultTimeoutSeconds` seconds | Positive and at most `int.MaxValue` milliseconds. Applied with `Database.SetCommandTimeout`, rounded **up** to whole seconds by the writer (EF Core truncates, and a truncated 200 ms would be 0, which providers read as "no timeout"). The writer also sets it on the raw ADO.NET commands of the SQLite durability check, which `SetCommandTimeout` does not reach (without that, SQLite's own 30 second default would apply; a test holds a rollback-journal database locked and checks the wait). For SQLite it also bounds how long each of those commands, and the save, waits for a database lock. It does not limit the wait for a connection, which the provider's connection timeout and the caller's token do. |
 | `ResolutionTimeout` | `TimeSpan` | `DefaultTimeoutSeconds` seconds | Positive and at most `int.MaxValue` milliseconds. The time allowed for the one resolution read: it is that read's own cancellation token and its command timeout (rounded up to whole seconds). **Not a hard bound on SQLite:** the token cannot interrupt a SQLite command that has started, and the command timeout is at least one whole second, so a `ResolutionTimeout` of 200 ms can still block the calling thread for up to 1 second (from the code; not measured). |
 | `AssertDurableCommit` | `bool` | `false` | For a provider other than SQLite: `true` says the host has verified durable commit settings, so a successful save may be COMMITTED. SQLite ignores it. |
 
@@ -194,15 +145,15 @@ An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentExceptio
 
 `WriteAsync(entry, cancellationToken)`, in order:
 
-1. A null `entry` throws `ArgumentNullException`. An ambient `System.Transactions` transaction (`Transaction.Current`) throws `InvalidOperationException`: see [Transactions](#transactions). Both are thrown before anything else and before a task is returned.
+1. A null `entry` throws `ArgumentNullException`. An ambient `System.Transactions` transaction (`Transaction.Current`) throws `InvalidOperationException`: see [Transactions](#transactions). Both are thrown before anything else and before anything is returned.
 2. A token that is already cancelled returns `Failed` / `Cancelled`.
 3. An event whose canonical size is over `MaxEventBytes` returns `Failed` / `EventTooLarge`.
 4. **Admission.** One compare-and-swap on a counter of writes in progress. If `MaxConcurrentWrites` plus `MaxWaitingWrites` writes are already inside, the call returns `Failed` / `Saturated` at once, having created no context and touched no database.
 5. The call waits for a slot (`SemaphoreSlim.WaitAsync` with the token). Cancellation while waiting returns `Failed` / `Cancelled`, and the admission slot is returned.
-6. A context is created from the factory. A factory that throws gives `Failed` / `StorageUnavailable`. A context that already has a transaction is disposed and rejected with `InvalidOperationException`, as is a context whose model lacks `Web3AuditRecord` (a missing `AddWeb3Auditing`), a context with no provider configured, and a context whose provider does not support transactions (a non-relational provider such as the in-memory provider may throw from `Database.CurrentTransaction`; untested here, because the in-memory provider is not referenced). These surface **through the returned task**, not synchronously: see [Transactions](#transactions).
-7. **Before the save**, with the command timeout set: on SQLite the writer opens the connection and verifies durability on it ([Receipts](#receipts)); the row is built (the same code as staging) and added; the token is checked once more. Any exception here gives `Failed` / `StorageUnavailable` (or `Failed` / `Cancelled` if the token was cancelled). Nothing was sent. That includes a durability `PRAGMA` that waits for another connection's lock for `CommandTimeout` and gives up (in a rollback-journal database an exclusive lock blocks the `journal_mode` read; in WAL mode it normally does not): the receipt is FAILED because no save was attempted, and there is no resolution read.
+6. A context is created from the factory. A factory that throws gives `Failed` / `StorageUnavailable`. A context that already has a transaction is disposed and rejected with `InvalidOperationException`, as is a context whose model lacks `Web3AuditRecord` (a missing `AddWeb3Auditing`), a context with no provider configured, and a context whose provider does not support transactions (a non-relational provider such as the in-memory provider may throw from `Database.CurrentTransaction`; untested here, because the in-memory provider is not referenced). These surface **through the returned `ValueTask`**, not synchronously: see [Transactions](#transactions).
+7. **Before the save**, with the command timeout set: the writer opens the connection, for every provider, with `Database.OpenConnectionAsync`, which EF Core runs through the context's execution strategy, so a host's retrying strategy retries the opening; on SQLite it verifies durability on that connection ([Receipts](#receipts)); the row is built (the same code as staging) and added; the token is checked once more. Any exception here gives `Failed` / `StorageUnavailable` (or `Failed` / `Cancelled` if the token was cancelled). Nothing was sent. That includes a connection that cannot be opened, and a durability `PRAGMA` that waits for another connection's lock for `CommandTimeout` and gives up (in a rollback-journal database an exclusive lock blocks the `journal_mode` read; in WAL mode it normally does not): the receipt is FAILED because no save was attempted, and there is no resolution read.
 8. `SaveChangesAsync`. EF Core runs one INSERT as a single atomic statement, with no explicit transaction of its own, and the writer adds none, and reads no row back after a healthy write. The only reads are the SQLite `PRAGMA` commands that verify durability, made before the save (step 7). A test pins that a healthy write issues one INSERT, no transaction and no SELECT of the row; the PRAGMA reads are plain ADO.NET commands that its interceptor does not see, so it does not count them. Success is `Committed` / `Retained` when durability was verified, otherwise `Accepted` / `Retained`.
-9. **Any exception from the save** (a primary-key violation, a timeout, a lost connection, a cancellation after the save began) goes to the one resolution read below.
+9. **Any exception from the save** (a primary-key violation, a timeout, a lost connection, a cancellation after the save began) goes to the one resolution read below. The writer first closes the connection it opened and disposes the save's context, so the read does not need a second connection from the pool.
 
 ## Receipts
 
@@ -236,7 +187,7 @@ The SQLite check reads the three PRAGMAs through plain `DbConnection` commands o
 
 ### The one resolution rule
 
-When the save throws anything, the writer cannot tell whether the row landed. It makes **one** read, on a **fresh** context from the factory, with its own cancellation token that expires after `ResolutionTimeout` (never the caller's token, which may be the reason for the failure) and the same value as its command timeout. The read is `AsNoTracking` and projects only the `record` text for the key (`scope`, `event_id`). Then:
+When the save throws anything, the writer cannot tell whether the row landed. It closes the connection, disposes the save's context and then makes **one** read, on a **fresh** context from the factory, with its own cancellation token that expires after `ResolutionTimeout` (never the caller's token, which may be the reason for the failure) and the same value as its command timeout. The read is `AsNoTracking`, is compiled once for each model the factory's contexts have, and projects only the `record` text for the key (`scope`, `event_id`). Then:
 
 | The read finds | Receipt |
 | --- | --- |
@@ -249,11 +200,11 @@ When the save throws anything, the writer cannot tell whether the row landed. It
 
 ## Transactions
 
-The writer is independent of the host's business transaction on purpose: a rollback must not discard the evidence that a decision was made. Misconfigurations are rejected **loudly**, with `InvalidOperationException`, before anything is stored, because they are not storage failures. **Two surface differently:** the ambient-transaction check throws **synchronously** from `WriteAsync`, before a task exists (so a `try` around the call catches it, and a caller that stores the task never gets one). Every other rejection is thrown inside the write and arrives **through the returned task**, so it is observed at the `await`. Both are tested.
+The writer is independent of the host's business transaction on purpose: a rollback must not discard the evidence that a decision was made. Misconfigurations are rejected **loudly**, with `InvalidOperationException`, before anything is stored, because they are not storage failures. **Two surface differently:** the ambient-transaction check throws **synchronously** from `WriteAsync`, before anything is returned (so a `try` around the call catches it, and a caller that stores the result never gets one). Every other rejection is thrown inside the write and arrives **through the returned `ValueTask`**, so it is observed at the `await`. Both are tested.
 
 - **An ambient `System.Transactions` transaction** (a `TransactionScope`, including one that flows into an async continuation). The writer checks `Transaction.Current` on the calling thread before anything else. It throws synchronously. To write inside a scope, use `new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled)` around the call, or write after the scope. Use `StageWeb3Audit` when the audit row is meant to be part of the transaction.
-- **A context from the factory that already has a transaction** (`Database.CurrentTransaction` is not null), for example a factory that returns a shared, scoped context. The writer disposes it and rejects it. The factory must return a clean context on its own connection for every call. This arrives through the returned task.
-- **A context whose model lacks `Web3AuditRecord`** (no `AddWeb3Auditing`), **a context with no provider configured**, and **a provider that does not support transactions** (a non-relational provider such as the in-memory provider may throw `InvalidOperationException` from `CurrentTransaction`; untested, because the provider is not referenced). All arrive through the returned task, and none makes a resolution read. The missing-model and no-provider cases are tested; the in-memory case is not.
+- **A context from the factory that already has a transaction** (`Database.CurrentTransaction` is not null), for example a factory that returns a shared, scoped context. The writer disposes it and rejects it. The factory must return a clean context on its own connection for every call. This arrives through the returned `ValueTask`.
+- **A context whose model lacks `Web3AuditRecord`** (no `AddWeb3Auditing`), **a context with no provider configured**, and **a provider that does not support transactions** (a non-relational provider such as the in-memory provider may throw `InvalidOperationException` from `CurrentTransaction`; untested, because the provider is not referenced). All arrive through the returned `ValueTask`, and none makes a resolution read. The missing-model and no-provider cases are tested; the in-memory case is not.
 
 ## SQLite
 
@@ -263,6 +214,25 @@ The writer is independent of the host's business transaction on purpose: a rollb
 - **An in-memory database** (`:memory:`, or a shared in-memory cache) gives ACCEPTED, whatever its settings.
 - **A pooled or long-lived connection** keeps its `PRAGMA` settings, and the writer reads them on the connection it saves with, so the claim follows the connection actually used.
 - Tests create real SQLite files in a temporary directory and delete them, with their `-wal` and `-shm` files, even when a test fails.
+
+## PostgreSQL
+
+The tests run on PostgreSQL 18.7 through `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.4, in a container started with `fsync`, `full_page_writes` and `synchronous_commit` on and read back with `SHOW` ([the PostgreSQL tests](agents/testing-and-measurement.md#postgresql-tests)). The writer's tests run on the table that the [PostgreSQL script](sql/postgresql/web3_audit_events.v1.sql) creates, and further tests apply the [migration helper](migrations.md) with `Migrate`.
+
+What the tests show there:
+
+- **The table** has the columns, lengths, key and indexes of [the schema](#the-schema): a limited string is `character varying`, `content_fingerprint` is `character(16)` and `record` is `text`; `scope`, `event_id` and `operation_id` have the collation `C`. Event IDs that differ only in case are two events. The largest event with four-byte letters is stored exactly in a UTF-8 database.
+- **A new event is ACCEPTED**, by one `INSERT` with no transaction and no read, although this server is durable: the writer reads no server setting. It is COMMITTED only when the host sets `AssertDurableCommit`.
+- **Retries and conflicts** are resolved from a real primary-key violation, also between two writers that insert at once, and four writers that write the same keys store each once.
+- **A save that does not end normally** (cancelled, timed out or its backend terminated while the statement is in the server) is resolved by the one read: UNKNOWN when there is no row, `DuplicateRetry` when an identical row was already stored (the tests show the second for a cancellation and a terminated backend, not for a timeout). A write waiting in the server does not hold the calling thread.
+- **A connection that cannot be opened is FAILED**, `StorageUnavailable` or, when the caller cancelled, `Cancelled`, with no resolution read: a pool with no free connection, a server that refuses the connection, a database that does not exist, or a token cancelled while the writer waits for a connection.
+- **A pooled connection that the server closed while it was idle** (a restart does this) makes the next write UNKNOWN, and the one after it succeeds (tested with a pool of one connection; a pool holding several idle connections was not tested).
+- **With `EnableRetryOnFailure`**, a failed opening is retried, and a save that finds its connection closed by the server is retried on a new one (tested with one failed opening, and with a pool of one connection).
+- **With a pooled context factory** each write returns its connection, also before the resolution read (tested with a pool of one connection), and a context the writer used releases its connection after its next query like any other context (tested on SQLite).
+
+**How long a write can take.** `CommandTimeout` does not limit the wait for a connection: the connection string's `Timeout` does (15 s is Npgsql's default), and so does the caller's token. A write that gets no connection returns FAILED when that wait ends. With `EnableRetryOnFailure` the limit applies to each attempt, and the opening and the save are each retried, so the total is longer (not measured). After a save that fails, the resolution read may wait for a connection again, up to `ResolutionTimeout`.
+
+Not tested: a transaction-mode pooler such as PgBouncer, a standby, crash recovery, a retrying execution strategy beyond those two retries, and any other PostgreSQL or Npgsql version. No PostgreSQL performance is claimed.
 
 ## Sizing
 
@@ -275,12 +245,12 @@ The defaults are trial values, not measured requirements ([Options and limits](#
 
 ## Other providers
 
-Nothing but SQLite is tested, and **PostgreSQL support is not claimed**. The code recognises SQLite by name and treats every other provider as unverified: the writer returns ACCEPTED unless the host sets `AssertDurableCommit`. The assertion is the host's, for example after checking the provider's equivalent of `synchronous_commit` and `fsync`. The "another provider" branch is tested against the real SQLite provider presented under another provider name, which proves the branch and nothing about any other database. Verifying PostgreSQL, including sustained concurrent writes, is [roadmap R-15](agents/roadmap.md#other-items). Hosts that later support both providers keep one migration per provider.
+Only SQLite and [PostgreSQL 18](#postgresql) are tested. The code recognises SQLite by name and treats every other provider, PostgreSQL included, as unverified: the writer returns ACCEPTED unless the host sets `AssertDurableCommit`. The assertion is the host's, for example after checking the provider's equivalent of `synchronous_commit` and `fsync`. The "another provider" branch is tested against the real SQLite provider presented under another provider name, which proves the branch and nothing about any other database. What remains of the PostgreSQL verification is [roadmap R-15](agents/roadmap.md#other-items). Hosts that support both providers keep one migration per provider.
 
 ## Dependencies and Native AOT
 
-- **Packages.** The package depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational`, both as minimum versions (10.0.15) with no upper bound, and on nothing else at run time. **A host that only uses the JSONL and memory writers still receives these two packages and their dependencies**, because one package and one assembly were decided ([decision log](agents/decision-log.md#decided-by-the-maintainer-second-increment)); splitting the EF code into its own package is [roadmap R-16](agents/roadmap.md#other-items). The SQLite provider is test-only: a host that wants SQLite references `Microsoft.EntityFrameworkCore.Sqlite` itself.
-- **Trimming and Native AOT.** EF Core is not trim or Native AOT safe, and this package says so rather than claiming otherwise. The three EF entry points (the `EfAuditWriter<TContext>` constructor, `AddWeb3Auditing` and `StageWeb3Audit`) carry `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a consumer of them gets a warning. The JSONL and memory writers and the event types are not annotated, and the package still builds with `IsAotCompatible` and warnings as errors. What was verified by publishing, and its limits, is in [Compatibility and versioning](compatibility-and-versioning.md#trimming-and-native-aot).
+- **Packages.** The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`, all as minimum versions (10.0.15) with no upper bound, and on nothing else at run time. EF Core already brings the third, and no type in the package uses it. **A host that only uses the JSONL and memory writers still receives all three packages and their dependencies**, because one package and one assembly were decided ([decision log](agents/decision-log.md#decided-by-the-maintainer-second-increment)); splitting the EF code into its own package is [roadmap R-16](agents/roadmap.md#other-items). The SQLite provider is test-only: a host that wants SQLite references `Microsoft.EntityFrameworkCore.Sqlite` itself.
+- **Trimming and Native AOT.** EF Core is not trim or Native AOT safe, and this package says so rather than claiming otherwise. The five annotated EF entry points (the `EfAuditWriter<TContext>` and `EfAuditReader<TContext>` constructors, `AddWeb3Auditing`, `StageWeb3Audit` and `CreateWeb3AuditTable`) carry `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a consumer of them gets a warning. The JSONL and memory writers and the event types are not annotated, and the package still builds with `IsAotCompatible` and warnings as errors. What was verified by publishing, and its limits, is in [Compatibility and versioning](compatibility-and-versioning.md#trimming-and-native-aot).
 
 ## Known limits
 
@@ -288,17 +258,17 @@ Nothing but SQLite is tested, and **PostgreSQL support is not claimed**. The cod
 - **COMMITTED rests on the provider's own commit.** For SQLite the writer checks `synchronous`, that the journal mode is one of `delete`, `truncate`, `persist` or `wal`, and that the database is a file. It still does not check the file system, the disk's write cache or a network file system (SQLite's own documentation [warns against using a database over a network file system](https://www.sqlite.org/useovernet.html)).
 - **A duplicate COMMITTED receipt vouches for the settings of the connection that wrote this attempt, not for the connection that stored the row.** After a failed save, the resolution read finds an identical row and the writer returns COMMITTED / `DuplicateRetry` if durability was verified on this writer's own connection. If another writer stored that row with `synchronous` below FULL (OFF or NORMAL), it may not have reached disk. Run every writer on one database with the same verified settings. An independent review probe showed it (a writer on `synchronous=OFF` stored the row, then a default writer returned COMMITTED / `DuplicateRetry`); the probe is not kept as a test. `shortcut: the resolution read does not know which connection stored the row, upgrade when a host mixes synchronous settings on one database`.
 - **A retry after UNKNOWN cannot create a second row.** The same event again is stored, recognised as an identical duplicate or reported as a conflict, once the database answers. While the cause persists (a lock that is not released, in a WAL database; a missing table; a lost connection) the retry can be UNKNOWN again (in a rollback-journal database a lock that is not released gives FAILED / `StorageUnavailable` at the durability check). A host may act only on a COMMITTED receipt. Keep the event and send the same object again ([Retrying safely](memory-writer.md#retrying-safely)).
-- **A missing audit table is UNKNOWN on every write, not a loud error.** The save fails, and so does the one resolution read (it needs the same table), so the receipt is UNKNOWN each time and nothing says why. The host must create the schema with its migrations before the first write ([migration](#creating-the-table-with-a-migration)). A test pins it.
-- **Cost is measured on SQLite only.** A COMMITTED write on a SQLite file with `synchronous=FULL` was measured on one shared virtual machine, with noisy results: see [performance](performance.md#the-jsonl-and-ef-core-writers). Nothing is claimed for another provider, disk or operating system, and PostgreSQL was not measured.
+- **A missing audit table is UNKNOWN on every write, not a loud error.** The save fails, and so does the one resolution read (it needs the same table), so the receipt is UNKNOWN each time and nothing says why. The host must create the table before the first write ([migration](#creating-the-table-with-a-migration)). A test pins it. A model that maps the table to another PostgreSQL schema than the one it was created in behaves the same way ([Migrations](migrations.md#a-postgresql-schema-other-than-the-default)).
+- **Cost is measured on SQLite only.** A COMMITTED write on a SQLite file with `synchronous=FULL` was measured on one shared virtual machine, with noisy results: see [performance](performance.md#the-jsonl-and-ef-core-writers). Nothing is claimed for another provider, disk or operating system. PostgreSQL was timed only in exploratory runs ([decision log](agents/decision-log.md#reads-migrations-postgresql-verification-and-logging-third-increment-proposal)).
 - **No statistics type yet.** The writer counts nothing for a host. An EF statistics type is [roadmap R-18](agents/roadmap.md#other-items).
-- **No read or query API.** A host reads the table itself, and scopes every read through its own authorisation.
+- **The writer reads nothing back for a host.** [Reading the audit table](reads.md) is a separate class, which the host scopes through its own authorisation.
 
 ## What it does not do
 
-- It does not create a schema, run migrations, define a context or call `EnsureCreated`, `Migrate` or `EnsureDeleted`.
+- It does not run migrations, define a context or call `EnsureCreated`, `Migrate` or `EnsureDeleted`. The [migration helper](migrations.md) only adds operations to a migration the host runs.
 - It does not retry a failed save, queue, batch or run a background thread. A failed write is reported once, after at most one resolution read.
 - It does not delete, redact, encrypt or sign. There is no tamper evidence: anyone who can update the table can change a row.
 - It does not enlist in an ambient transaction or a business transaction.
-- It does not verify PostgreSQL or any provider other than SQLite.
+- It does not verify the durability of any provider other than SQLite: on PostgreSQL it reads no server setting.
 
 Next: [Errors and outcomes](errors-and-outcomes.md), [Requiring durable evidence](durable-evidence.md), [Troubleshooting](troubleshooting.md#ef-core-writer).

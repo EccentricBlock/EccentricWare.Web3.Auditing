@@ -3,10 +3,12 @@
 For authors of durable writers and of test doubles. The package's own writers are worked examples of both kinds. [JsonlAuditWriter](jsonl-writer.md) reports `BestEffortPersistent`, never returns COMMITTED, and uses `Saturated`, `StorageUnavailable` and UNKNOWN. [EfAuditWriter](ef-writer.md) is the durable example: it reports `Durable`, returns COMMITTED only when it has established durability and ACCEPTED otherwise, bounds concurrency and waiting before it touches the database, resolves any uncertain save with one bounded read that compares the stored record, and rejects an ambient transaction loudly. The contract is one method and two descriptive members:
 
 ```text
-Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+ValueTask<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
 string? IAuditWriter.WriterId                       // default interface member, default null
 AuditWriterDurability IAuditWriter.Durability       // default interface member, default Unspecified
 ```
+
+`WriteAsync` returns a `ValueTask<AuditReceipt>`. A writer that has its receipt at once returns `ValueTask.FromResult(receipt)`, which allocates no task. A caller awaits the value exactly once, and calls `AsTask()` once to keep it or to combine it with other work.
 
 One event in, one receipt out. `WriterId` and `Durability` say who the writer is and what it can promise ([Describing the writer](#describing-the-writer)). Terms are in the [glossary](glossary-and-context.md).
 
@@ -70,13 +72,13 @@ public sealed class SketchWriter(string writerId) : IAuditWriter
 
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (cancellationToken.IsCancellationRequested)
         {
             // Nothing was dispatched, so this is a known failure, not UNKNOWN.
-            return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
+            return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
         }
 
         lock (_gate)
@@ -84,13 +86,13 @@ public sealed class SketchWriter(string writerId) : IAuditWriter
             if (_stored.TryGetValue((entry.Scope, entry.EventId), out Web3AuditEvent? existing))
             {
                 // A durable writer reads the stored content back before it claims COMMITTED for a retry.
-                return Task.FromResult(existing.Equals(entry)
+                return ValueTask.FromResult(existing.Equals(entry)
                     ? new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry, writerId, entry)
                     : new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Conflict, writerId, entry));
             }
 
             _stored.Add((entry.Scope, entry.EventId), entry);
-            return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+            return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
         }
     }
 }

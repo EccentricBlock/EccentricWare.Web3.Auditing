@@ -53,12 +53,16 @@ public sealed partial class DocumentationTests
         IEntityType entity = AuditEntity();
         StoreObjectIdentifier table = StoreObjectIdentifier.Table("web3_audit_events");
         IKey key = entity.FindPrimaryKey()!;
-        IIndex index = Assert.ContainsSingle(entity.GetIndexes());
+        IIndex[] indexes = [.. entity.GetIndexes()];
         string KeyColumns(IReadOnlyList<IProperty> properties) => "(" + string.Join(", ", properties.Select(p => "`" + p.GetColumnName(table) + "`")) + ")";
 
         Assert.Contains($"`{entity.GetTableName()}`", page);
         Assert.Contains($"**Primary key** `{key.GetName()}`: {KeyColumns(key.Properties)}", page);
-        Assert.Contains($"**One secondary index** `{index.GetDatabaseName()}`: {KeyColumns(index.Properties)}", page);
+        Assert.HasCount(2, indexes);
+        foreach (IIndex index in indexes)
+        {
+            Assert.Contains($"**Secondary index** `{index.GetDatabaseName()}`: {KeyColumns(index.Properties)}", page);
+        }
     }
 
     [TestMethod]
@@ -134,12 +138,20 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void TheEfPage_ListsTheTwoRuntimePackages_AndTheRoadmapItemsItLinksTo()
+    public void TheEfPage_ListsTheThreeRuntimePackages_AndTheRoadmapItemsItLinksTo()
     {
         string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
         string roadmap = File.ReadAllText(Path.Combine(Root, "docs", "agents", "roadmap.md"));
 
-        Assert.Contains("`Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational`", page);
+        int start = page.IndexOf("## Dependencies and Native AOT", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start, "the page must have its dependencies section");
+        int end = page.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
+        string dependencies = end < 0 ? page[start..] : page[start..end];
+        foreach (string package in new[] { "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational", "Microsoft.Extensions.Logging.Abstractions" })
+        {
+            Assert.Contains($"`{package}`", dependencies);
+        }
+
         Assert.Contains("minimum versions (10.0.15) with no upper bound", page);
         foreach (string item in new[] { "R-15", "R-16", "R-17", "R-18", "R-19", "R-20" })
         {
@@ -148,20 +160,21 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void TheEfPagesMigrationBlock_IsTheCompiledSampleInEfMigrationSample()
+    public void TheMigrationsPage_ShowsEveryMigrationSample_AndLinksBothScripts()
     {
-        string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
-        Match block = System.Text.RegularExpressions.Regex.Match(page, @"<!-- migration-sample: (?<name>\S+) -->\r?\n```cs\r?\n(?<body>.*?)```", System.Text.RegularExpressions.RegexOptions.Singleline);
-        Assert.IsTrue(block.Success, "the page must show the migration sample in a cs fence after its marker");
-        Assert.AreEqual("ef-migration", block.Groups["name"].Value);
-
+        // That each block is the compiled region is EveryCSharpBlock's check; this one is that the page shows them all.
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "migrations.md"));
         string source = File.ReadAllText(Path.Combine(Root, "test", "EccentricWare.Web3.Auditing.Tests", "Documentation", "EfMigrationSample.cs"));
-        Match region = System.Text.RegularExpressions.Regex.Match(source, @"#region sample:ef-migration\r?\n(?<body>.*?)#endregion", System.Text.RegularExpressions.RegexOptions.Singleline);
-        Assert.IsTrue(region.Success);
-        string expected = Dedent(TrimBlankEdges(region.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
-        string actual = Dedent(TrimBlankEdges(block.Groups["body"].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')));
 
-        Assert.AreEqual(expected, actual, "the page's migration block differs from EfMigrationSample.cs. Edit the sample first, then copy it.");
+        string[] regions = [.. SampleRegion().Matches(source).Select(m => m.Groups["name"].Value)];
+        string[] shown = [.. Regex.Matches(page, @"<!-- migration-sample: (?<name>\S+) -->").Select(m => m.Groups["name"].Value)];
+
+        CollectionAssert.AreEqual(new[] { "ef-migration", "ef-migration-schema" }, regions);
+        CollectionAssert.AreEqual(regions, shown);
+        foreach (string script in new[] { AuditSqlScripts.SqlitePath, AuditSqlScripts.PostgresPath })
+        {
+            Assert.Contains($"]({script["docs/".Length..]})", page, "the page links the script");
+        }
     }
 
     [TestMethod]
@@ -183,6 +196,43 @@ public sealed partial class DocumentationTests
                 Assert.Contains($"`{mode}`", otherwise, $"'{mode}' must be listed as ACCEPTED");
             }
         }
+    }
+
+    [TestMethod]
+    public void TheReadStatusTable_ListsEveryStatusAReadCanReturn()
+    {
+        string[] documented = [.. TableRows("docs/reads.md", "| Status | Meaning |").Select(r => r[0].Trim('`'))];
+
+        CollectionAssert.AreEqual(
+            Enum.GetNames<AuditReadStatus>().Where(n => n != nameof(AuditReadStatus.Unspecified)).ToArray(), documented);
+    }
+
+    [TestMethod]
+    public void TheReadSettingsTable_ListsEveryOptionWithItsDefaultAndBounds()
+    {
+        List<string[]> rows = TableRows("docs/reads.md", "| Setting | Type | Default | Rule |");
+        PropertyInfo[] properties = typeof(EfAuditReaderOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        EfAuditReaderOptions defaults = new();
+
+        CollectionAssert.AreEquivalent(properties.Select(p => p.Name).ToArray(), rows.Select(r => r[0].Trim('`')).ToArray());
+        foreach (string[] row in rows)
+        {
+            PropertyInfo property = typeof(EfAuditReaderOptions).GetProperty(row[0].Trim('`'))!;
+            Assert.AreEqual(property.PropertyType == typeof(int) ? "int" : property.PropertyType.Name, row[1].Trim('`'), property.Name);
+            object value = property.GetValue(defaults)!;
+            string constant = row[2].Trim('`').Split(' ')[0].Trim('`');
+            long documented = ReadConstant("EfAuditReaderOptions." + constant);
+            Assert.AreEqual(value is TimeSpan time ? (long)time.TotalSeconds : (int)value, documented, property.Name);
+        }
+    }
+
+    [TestMethod]
+    public void TheReadsPage_NamesEveryQueryTheReaderHas_AndNoOther()
+    {
+        string[] documented = [.. TableRows("docs/reads.md", "| Query | Rows | Validated events | Order |").SelectMany(r => new[] { r[1].Trim('`'), r[2].Trim('`') }).Order(StringComparer.Ordinal)];
+        string[] actual = [.. typeof(EfAuditReader<>).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal)];
+
+        CollectionAssert.AreEqual(actual, documented);
     }
 
     [TestMethod]
@@ -264,7 +314,7 @@ public sealed partial class DocumentationTests
         // and that one pins that no resolution read follows.
         EfAuditWriter<AuditTestContext> writer = new(new TestContextFactory(_ => { }), new EfAuditWriterOptions());
 
-        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        Task<AuditReceipt> task = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask();
 
         Assert.IsFalse(task.IsCompletedSuccessfully, "no receipt was produced");
         InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => task);

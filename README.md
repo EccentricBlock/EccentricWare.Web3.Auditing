@@ -11,6 +11,7 @@ The package is the shared audit contract that the Chaindall host and the Securit
 - **One small writer contract.** `IAuditWriter` has one method, `WriteAsync`, and two members that describe a writer, `WriterId` and `Durability`, so a host can refuse an unsuitable writer when it starts.
 - **JSONL file writer, the default.** One canonical record per line, in a directory the writer owns, with rotation, a storage quota and expiry. "Default" means the recommended starting point: the package registers no writer and selects none for you.
 - **EF Core writer, optional.** Stores one row per event and is the only writer that can return COMMITTED.
+- **Reads of that table.** By event ID, operation or time, for one scope at a time, in pages: rows without the record, or validated events ([Reading the audit table](docs/reads.md)).
 - **Bounded memory writer.** Volatile, with counted eviction, for tests and routes that accept losing evidence.
 - **Honest durability.** A writer claims the weakest level it can keep, and only a writer that has checked the settings that make a commit durable returns COMMITTED. For the EF Core writer on SQLite that is a check on every write: `synchronous` is FULL or EXTRA on its own connection, the journal mode is `delete`, `truncate`, `persist` or `wal`, and the database is a file. It cannot check the file system or the disk cache.
 
@@ -26,7 +27,7 @@ The durability levels and the host gate are explained in [Requiring durable evid
 
 ## What the package does not do yet
 
-There is no query or read API (the JSONL page shows how to read its files), no migrations (the host owns its context and its schema), no PostgreSQL support (only SQLite is tested), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
+The EF Core table has [a reader](docs/reads.md); there is no read API for the JSONL files (the JSONL page shows how to read them), no package-owned `DbContext` or migration (the host owns its context and history, and can use the [migration helper or SQL scripts](docs/migrations.md)), no PostgreSQL durability check (the EF Core writer is tested on SQLite and PostgreSQL 18), no integrity checkpoints or signing, no `ILogger` adapter and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
 
 ## Install
 
@@ -38,7 +39,7 @@ dotnet add reference path/to/EccentricWare.Web3.Auditing/src/EccentricWare.Web3.
 
 Once published, it will install from nuget.org with `dotnet add package EccentricWare.Web3.Auditing`.
 
-Requires .NET 10. **The package depends on EF Core.** It has two runtime package dependencies, `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (minimum 10.0.15, no upper bound), and they arrive even if you use only the JSONL or memory writer, because the EF Core writer is in the same package and assembly. Check their versions against your application's. The [EF Core writer page](docs/ef-writer.md#dependencies-and-native-aot) has the details.
+Requires .NET 10. **The package depends on EF Core.** It has three runtime package dependencies, `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` (minimum 10.0.15, no upper bound), and they arrive even if you use only the JSONL or memory writer, because this is one package and assembly, the EF Core writer included. Check their versions against your application's. The [EF Core writer page](docs/ef-writer.md#dependencies-and-native-aot) has the details.
 
 ## Quick start
 
@@ -109,6 +110,7 @@ The [documentation index](docs/README.md) lists every page. The ones you will wa
 | [Event reference](docs/event-reference.md) | Every field, limit and rule |
 | [JSONL writer](docs/jsonl-writer.md) | Options, file format, rotation, quota and expiry, ownership, reading the files |
 | [EF Core writer](docs/ef-writer.md) | The schema, staging versus the independent writer, COMMITTED rules, SQLite, dependencies |
+| [Migrations](docs/migrations.md) | The helper and SQL scripts for the audit table, PostgreSQL schemas and collation |
 | [Memory writer](docs/memory-writer.md) | Limits, eviction, retries and counters |
 | [Requiring durable evidence](docs/durable-evidence.md) | Building a host gate and checking a writer at start-up |
 | [Errors and outcomes](docs/errors-and-outcomes.md) | Every exception and receipt outcome |

@@ -40,33 +40,33 @@ public class AppendBenchmarks
 
         // The same event again and again: the duplicate-retry path.
         _duplicate = BenchEvents.Writer(4096, 256, 1024 * 1024);
-        _duplicate.WriteAsync(_events[0], CancellationToken.None).GetAwaiter().GetResult();
+        _duplicate.WriteAsync(_events[0], CancellationToken.None).ResultBlocking();
         _equalTwin = BenchEvents.Create(0); // equal to _events[0] but a different instance: no ReferenceEquals shortcut
         _equalTwin.GetCanonicalEncodedSize(); // a rebuilt event pays its first size pass once; warm it so the benchmark isolates the retry
 
         // Fill both eviction writers so the measured appends are steady state.
         for (int i = 0; i < PoolSize; i++)
         {
-            _evictByCount.WriteAsync(_events[i], CancellationToken.None).GetAwaiter().GetResult();
-            _evictByBytes.WriteAsync(_events[i], CancellationToken.None).GetAwaiter().GetResult();
+            _evictByCount.WriteAsync(_events[i], CancellationToken.None).ResultBlocking();
+            _evictByBytes.WriteAsync(_events[i], CancellationToken.None).ResultBlocking();
         }
     }
 
     [Benchmark(Description = "Append, evict one by count (steady state)")]
     public AuditReceipt AppendEvictByCount() =>
-        _evictByCount.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).GetAwaiter().GetResult();
+        _evictByCount.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).ResultBlocking();
 
     [Benchmark(Description = "Append, evict by bytes (steady state)")]
     public AuditReceipt AppendEvictByBytes() =>
-        _evictByBytes.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).GetAwaiter().GetResult();
+        _evictByBytes.WriteAsync(_events[_next++ & (PoolSize - 1)], CancellationToken.None).ResultBlocking();
 
     [Benchmark(Description = "Duplicate retry, same instance (ReferenceEquals shortcut)")]
     public AuditReceipt DuplicateSameInstance() =>
-        _duplicate.WriteAsync(_events[0], CancellationToken.None).GetAwaiter().GetResult();
+        _duplicate.WriteAsync(_events[0], CancellationToken.None).ResultBlocking();
 
     [Benchmark(Description = "Duplicate retry, equal but distinct instance (full content comparison)")]
     public AuditReceipt DuplicateEqualInstance() =>
-        _duplicate.WriteAsync(_equalTwin, CancellationToken.None).GetAwaiter().GetResult();
+        _duplicate.WriteAsync(_equalTwin, CancellationToken.None).ResultBlocking();
 
     [Benchmark(Description = "Cached size read (already computed)")]
     public int EncodedSizeCached() => _events[_next++ & (PoolSize - 1)].GetCanonicalEncodedSize();
@@ -86,5 +86,5 @@ public class AppendBenchmarks
 
     [Benchmark(Description = "Construct a new event and append it, evicting one (first pass included)")]
     public AuditReceipt ConstructAndAppendEvict() =>
-        _evictByCount.WriteAsync(BenchEvents.Create(1_000_000 + _next++), CancellationToken.None).GetAwaiter().GetResult();
+        _evictByCount.WriteAsync(BenchEvents.Create(1_000_000 + _next++), CancellationToken.None).ResultBlocking();
 }

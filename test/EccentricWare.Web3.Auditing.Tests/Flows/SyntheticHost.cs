@@ -130,20 +130,20 @@ internal sealed class StubDurableWriter(string writerId) : IAuditWriter
 
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
 }
 
 /// <summary>A writer that always fails: the audit-unavailable case.</summary>
 internal sealed class FailingWriter(string writerId) : IAuditWriter
 {
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, writerId, entry));
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, writerId, entry));
 }
 
 /// <summary>A writer that wrongly forwards another event's receipt: a stale or mismatched acknowledgement.</summary>
 internal sealed class WrongItemWriter(string writerId) : IAuditWriter
 {
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-        Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, TestEvents.Decision("some-other-event", entry.Scope)));
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, TestEvents.Decision("some-other-event", entry.Scope)));
 }

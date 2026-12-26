@@ -1,6 +1,12 @@
+using System.Data;
+using System.Data.Common;
 using System.Diagnostics;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
 
@@ -18,6 +24,131 @@ public sealed class EfAuditWriterResolutionTests
         text.StartsWith("INSERT", StringComparison.Ordinal) ? throw new TimeoutException("the connection dropped after the commit") : Task.CompletedTask;
 
     private static EfAuditWriter<AuditTestContext> NewWriter(TestContextFactory factory, EfAuditWriterOptions? options = null) => EfAuditWriterReceiptTests.NewWriter(factory, options);
+
+    // A host's execution strategy that retries one failure of one kind, without delay.
+    private sealed class RetryTransientFaults(ExecutionStrategyDependencies dependencies) : ExecutionStrategy(dependencies, maxRetryCount: 1, maxRetryDelay: TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) => exception is TransientFault;
+    }
+
+    private sealed class TransientFault : Exception;
+
+    // Counts the opening attempts and the connections open at once, and fails the first attempts when asked. The open connections are
+    // asked for their state: disposing a context closes its connection without telling an interceptor.
+    private sealed class ConnectionWatch : DbConnectionInterceptor
+    {
+        private readonly List<DbConnection> _connections = [];
+
+        public int Attempts { get; private set; }
+
+        public int MostOpenAtOnce { get; private set; }
+
+        public int FailOpens { get; set; }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            ++Attempts <= FailOpens ? throw new TransientFault() : ValueTask.FromResult(result);
+
+        public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            _connections.Add(connection);
+            MostOpenAtOnce = Math.Max(MostOpenAtOnce, _connections.Distinct().Count(c => c.State == ConnectionState.Open));
+            return Task.CompletedTask;
+        }
+    }
+
+    private static TestContextFactory WatchedFactory(SqliteFile file, ConnectionWatch watch, bool anotherProvider, CommandScript? script = null) =>
+        new(builder => Watch(builder, file, watch, anotherProvider, script));
+
+    private static void Watch(DbContextOptionsBuilder<AuditTestContext> builder, SqliteFile file, ConnectionWatch watch, bool anotherProvider, CommandScript? script = null)
+    {
+        builder.UseSqlite(file.ConnectionString, sqlite => sqlite.ExecutionStrategy(dependencies => new RetryTransientFaults(dependencies)));
+        if (anotherProvider)
+        {
+            builder.ReplaceService<IDatabaseProvider, RenamedProvider>();
+        }
+
+        builder.AddInterceptors(watch);
+        if (script is not null)
+        {
+            builder.AddInterceptors(script);
+        }
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false, 1, AuditReceiptReason.Retained)]
+    [DataRow(true, 1, AuditReceiptReason.Retained)]
+    [DataRow(false, 2, AuditReceiptReason.StorageUnavailable)]
+    [DataRow(true, 2, AuditReceiptReason.StorageUnavailable)]
+    public async Task TheHostsExecutionStrategy_RetriesTheOpeningOfTheConnection(bool anotherProvider, int failures, AuditReceiptReason expected)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        ConnectionWatch watch = new() { FailOpens = failures };
+        CommandScript script = new();
+        TestContextFactory factory = WatchedFactory(file, watch, anotherProvider, script);
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        // One retry: it gets past one failure, and two leave nothing sent and nothing to read back.
+        Assert.AreEqual(expected, receipt.Reason);
+        Assert.AreEqual(expected == AuditReceiptReason.Retained ? 1 : 0, script.Inserts);
+        Assert.AreEqual(2, watch.Attempts);
+        Assert.AreEqual(1, factory.Creates);
+    }
+
+    // A pooled context is reset and used again, so the writer is given one of each kind of factory.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task TheSavesConnection_IsReleasedBeforeTheResolutionRead(bool anotherProvider, bool pooled)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        ConnectionWatch watch = new();
+        DbContextOptionsBuilder<AuditTestContext> options = new();
+        Watch(options, file, watch, anotherProvider);
+        IDbContextFactory<AuditTestContext> factory = pooled ? new PooledDbContextFactory<AuditTestContext>(options.Options) : WatchedFactory(file, watch, anotherProvider);
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions());
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        await writer.WriteAsync(entry, CancellationToken.None);
+
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptReason.DuplicateRetry, retry.Reason);
+        Assert.AreEqual(1, watch.MostOpenAtOnce, "a pool with no second connection must still be able to serve the read");
+    }
+
+    // A host may lease from the same pool as the writer. A context must come back as if the writer had never opened its connection:
+    // EF Core counts explicit openings, and a count left behind keeps the connection open after every later query.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false, 1)]
+    [DataRow(true, 1)]
+    [DataRow(false, 2)]
+    [DataRow(true, 2)]
+    public async Task APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery(bool anotherProvider, int writes)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        DbContextOptionsBuilder<AuditTestContext> options = new();
+        Watch(options, file, new ConnectionWatch(), anotherProvider);
+        PooledDbContextFactory<AuditTestContext> factory = new(options.Options);
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions());
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        for (int write = 0; write < writes; write++)
+        {
+            // The second write of one event fails its save, which takes the other path out of the context.
+            await writer.WriteAsync(entry, CancellationToken.None);
+        }
+
+        await using AuditTestContext host = await factory.CreateDbContextAsync();
+        Assert.IsGreaterThan(1, host.ContextId.Lease, "the host was given a context the writer had used");
+        await host.Set<Web3AuditRecord>().CountAsync();
+
+        Assert.AreEqual(ConnectionState.Closed, host.Database.GetDbConnection().State);
+    }
 
     [TestMethod]
     [Timeout(60_000)]
@@ -391,7 +522,7 @@ public sealed class EfAuditWriterResolutionTests
             begin.ExecuteNonQuery();
             // Microsoft.Data.Sqlite runs async calls synchronously, so a write that waits for a lock blocks its calling thread: run it on
             // another thread, or the lock holder (this one) could never release.
-            Task<AuditReceipt> write = Task.Run(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+            Task<AuditReceipt> write = Task.Run(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
             try
             {
                 await Task.Delay(300);

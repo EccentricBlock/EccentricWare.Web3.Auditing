@@ -66,7 +66,7 @@ An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentExceptio
 
 `WriteAsync(entry, cancellationToken)`, in order:
 
-1. A null `entry` throws `ArgumentNullException`. A disposed writer throws `ObjectDisposedException`. Both are thrown before a task is returned.
+1. A null `entry` throws `ArgumentNullException`. A disposed writer throws `ObjectDisposedException`. Both are thrown before anything is returned.
 2. **Admission.** One compare-and-swap on a counter of writes in progress. If the writer plus `MaxWaitingWrites` waiting writes are already inside, the call returns `Failed` / `Saturated` at once. It has built nothing, taken no lock and touched no file.
 3. A token that is already cancelled returns `Failed` / `Cancelled`.
 4. The event's canonical size is read. It is computed once, with the fingerprint, and cached on the event.
@@ -76,7 +76,7 @@ An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentExceptio
    3. A record over `MaxEventBytes` returns `Failed` / `EventTooLarge`. The key is looked up first, as in the memory writer, so an oversized event whose key was written is a `Conflict`.
    4. If no file is open (the first write, or the first after a failed write abandoned the file or a file could not be opened), or the line would push the file past `MaxFileBytes`, the writer rotates ([Rotation, quota and expiry](#rotation-quota-and-expiry)). If it cannot open the new file, the answer is `Failed` / `StorageUnavailable`: no byte was written.
    5. The line is built into the one buffer, written and flushed to the operating system. Success is `Accepted` / `Retained`, and the key enters the window. **Any failure from here on is `Unknown`** ([When something fails](#when-something-fails)).
-6. The returned task is already completed. There is no `Task.Run`, no queue and no timer.
+6. The returned `ValueTask` is already completed. There is no `Task.Run`, no queue and no timer.
 
 A token cancelled after the line was written cannot unwrite it, and the receipt is `Accepted`.
 
@@ -314,7 +314,7 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
 }
 ```
 
-The sample needs `using System.Text.Json;`. This package has no read API: a host reads the files itself.
+The sample needs `using System.Text.Json;`. This package has no read API for these files: a host reads them itself.
 
 ## Counters
 

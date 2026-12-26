@@ -1,0 +1,75 @@
+Native AOT and trimming check: a consumer of the migration helper (CreateWeb3AuditTable and DropWeb3AuditTable)
+Date: 26 December 2026, by hand, run once. Evidence for docs/compatibility-and-versioning.md ("The migration helper under Native AOT"). Not an automated test.
+Machine and tools: Linux x64; .NET SDK 10.0.116; runtime 10.0.16; ILCompiler and ILLink 10.0.16 from the local package cache; -r linux-x64.
+Project: a scratch copy of the shipping project referenced by ProjectReference from a scratch consumer, under the repository's Directory.Build.props (warnings as errors) and central package pins. Restore used a NuGet.config with one source, the local package cache. No database and no provider package: the consumer only builds and prints the migration operations.
+<scratch> stands for the scratch directory; local paths are otherwise removed.
+Limits: one platform, one SDK, one run of each scenario. The operations were not applied to a database.
+
+Consumer project:
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mig</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\EccentricWare.Web3.Auditing\EccentricWare.Web3.Auditing.csproj" />
+  </ItemGroup>
+</Project>
+
+Consumer program:
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
+MigrationBuilder builder = new("Npgsql.EntityFrameworkCore.PostgreSQL");
+builder.CreateWeb3AuditTable("tenant");
+builder.DropWeb3AuditTable("tenant");
+foreach (MigrationOperation operation in builder.Operations)
+{
+    string detail = operation switch
+    {
+        EnsureSchemaOperation e => e.Name,
+        CreateTableOperation c => $"{c.Schema}.{c.Name} columns={string.Join(',', c.Columns.Select(x => x.Name + (x.Collation is null ? "" : ":" + x.Collation)))} key={c.PrimaryKey!.Name}({string.Join(',', c.PrimaryKey.Columns)})",
+        CreateIndexOperation i => $"{i.Name}({string.Join(',', i.Columns)}) {i.Schema}",
+        DropTableOperation d => $"{d.Schema}.{d.Name}",
+        _ => "?",
+    };
+    Console.WriteLine($"{operation.GetType().Name} {detail}");
+}
+
+1. Ordinary run (dotnet run -c Release)
+EnsureSchemaOperation tenant
+CreateTableOperation tenant.web3_audit_events columns=scope:C,event_id:C,producer,operation_id:C,item_ordinal,attempt_id,kind,observed_at_ms,parent_event_id,disposition,outcome,action_withheld,content_fingerprint,schema_version,record key=pk_web3_audit_events(scope,event_id)
+CreateIndexOperation ix_web3_audit_events_scope_operation_item_event(scope,operation_id,item_ordinal,event_id) tenant
+CreateIndexOperation ix_web3_audit_events_scope_observed_event(scope,observed_at_ms,event_id) tenant
+DropTableOperation tenant.web3_audit_events
+
+2. Trimmed self-contained publish (dotnet publish -c Release -r linux-x64 --self-contained -p:PublishTrimmed=true -p:TreatWarningsAsErrors=false): exit 0. The published program printed:
+EnsureSchemaOperation tenant
+CreateTableOperation tenant.web3_audit_events columns=scope:C,event_id:C,,:C,,,,,,,,,,, key=pk_web3_audit_events(scope,event_id)
+CreateIndexOperation ix_web3_audit_events_scope_operation_item_event(scope,operation_id,item_ordinal,event_id) tenant
+CreateIndexOperation ix_web3_audit_events_scope_observed_event(scope,observed_at_ms,event_id) tenant
+DropTableOperation tenant.web3_audit_events
+The names of thirteen of the fifteen columns are empty, with no error: only the two that the primary key's expression refers to survive.
+
+3. Native AOT publish with warnings as errors (dotnet publish -c Release -r linux-x64 -p:PublishAot=true): exit 1, nothing published. Errors:
+<scratch>/mig/Program.cs(6,1): error IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(MigrationBuilder, String)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. EF Core's CreateTable is not trim safe: column names are read by reflection. Apply migrations from an untrimmed build.
+<scratch>/mig/Program.cs(6,1): error IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(MigrationBuilder, String)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. EF Core migrations are not Native AOT safe. Apply migrations from a build that is not compiled ahead of time.
+
+4. Native AOT publish with warnings allowed (add -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false): exit 0. The ILC warning inside EF Core:
+ILC : Trim analysis warning IL2090: Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder.CreateTable<TColumns>(String,Func`2<ColumnsBuilder,TColumns>,String,Action`1<CreateTableBuilder`1<TColumns>>,String): 'this' argument does not satisfy 'DynamicallyAccessedMemberTypes.PublicProperties', 'DynamicallyAccessedMemberTypes.NonPublicProperties' in call to 'System.Reflection.TypeInfo.DeclaredProperties.get'. The generic parameter 'TColumns' of 'Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder.CreateTable<TColumns>(String,Func`2<ColumnsBuilder,TColumns>,String,Action`1<CreateTableBuilder`1<TColumns>>,String)' does not have matching annotations. The source value must declare at least the same requirements as those declared on the target location it is assigned to.
+
+The published program printed:
+EnsureSchemaOperation tenant
+CreateTableOperation tenant.web3_audit_events columns=scope:C,event_id:C,,:C,,,,,,,,,,, key=pk_web3_audit_events(scope,event_id)
+CreateIndexOperation ix_web3_audit_events_scope_operation_item_event(scope,operation_id,item_ordinal,event_id) tenant
+CreateIndexOperation ix_web3_audit_events_scope_observed_event(scope,observed_at_ms,event_id) tenant
+DropTableOperation tenant.web3_audit_events
+
+5. As 4, with the whole shipping assembly rooted (<TrimmerRootAssembly Include="EccentricWare.Web3.Auditing" />), so that every member is analysed: exit 0, 126 distinct warning lines. Those that name a member of this package are all reported at the consumer's own call (Program), where the annotation puts them:
+mig/Program.cs(6,1): warning IL2026: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(MigrationBuilder, String)' which has 'RequiresUnreferencedCodeAttribute' can break functionality when tr
+mig/Program.cs(6,1): warning IL3050: Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(MigrationBuilder, String)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT com
+mig/Program.cs(6): AOT analysis warning IL3050: Program.<Main>$(String[]): Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(MigrationBuilder,String)' which has 'RequiresDynamicCodeAttribute'
+mig/Program.cs(6): Trim analysis warning IL2026: Program.<Main>$(String[]): Using member 'EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditMigrationBuilderExtensions.CreateWeb3AuditTable(MigrationBuilder,String)' which has 'RequiresUnreferencedCodeAttr
+(each line cut at 260 characters)

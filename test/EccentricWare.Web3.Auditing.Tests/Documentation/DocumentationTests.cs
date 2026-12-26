@@ -213,7 +213,7 @@ public sealed partial class DocumentationTests
         }
     }
 
-    private static readonly string[] LimitsPages = ["docs/event-reference.md", "docs/memory-writer.md", "docs/jsonl-writer.md", "docs/ef-writer.md", "src/EccentricWare.Web3.Auditing/README.md"];
+    private static readonly string[] LimitsPages = ["docs/event-reference.md", "docs/memory-writer.md", "docs/jsonl-writer.md", "docs/ef-writer.md", "docs/reads.md", "src/EccentricWare.Web3.Auditing/README.md"];
 
     // Every row of every limits table, with the constant it names. A row whose constant is "largest valid event" is a computed figure.
     private static List<(string Page, string Limit, long Documented, string Constant)> LimitRows()
@@ -609,6 +609,8 @@ public sealed partial class DocumentationTests
             "docs/memory-writer.md",
             "docs/jsonl-writer.md",
             "docs/ef-writer.md",
+            "docs/migrations.md",
+            "docs/reads.md",
             "docs/implementing-a-writer.md",
             "docs/privacy-and-data-handling.md",
             "docs/errors-and-outcomes.md",

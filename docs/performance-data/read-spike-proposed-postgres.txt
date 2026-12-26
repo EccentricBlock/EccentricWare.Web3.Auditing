@@ -1,0 +1,150 @@
+# spike proposed-postgres 2026-12-25T20:29Z
+# load_before=5.34 9.83 12.26
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+round_trip select_1 bytes_min=2282 bytes_med=2288 us_p50=366.1 us_p99=615.8 us_mean=369.8 n=600
+proposed provider=postgres factory=pooled query=Point rows=1 round=0 bytes_min=4168 bytes_med=4169 us_p50=564.7 us_p99=846.4 us_mean=575.5 n=750
+cpu provider=postgres factory=pooled query=Point rows=1 round=0 callers=1 calls=2699 reads_per_s=1798 client_cpu_us_per_call=900 us_p50=542 us_p99=861
+cpu provider=postgres factory=pooled query=Point rows=1 round=0 callers=8 calls=17763 reads_per_s=11836 client_cpu_us_per_call=162 us_p50=631 us_p99=1352
+proposed provider=postgres factory=pooled query=Point rows=1 round=1 bytes_min=3282 bytes_med=3283 us_p50=503.2 us_p99=802.6 us_mean=522.0 n=750
+cpu provider=postgres factory=pooled query=Point rows=1 round=1 callers=1 calls=2985 reads_per_s=1990 client_cpu_us_per_call=468 us_p50=489 us_p99=812
+cpu provider=postgres factory=pooled query=Point rows=1 round=1 callers=8 calls=18788 reads_per_s=12520 client_cpu_us_per_call=145 us_p50=599 us_p99=1314
+proposed provider=postgres factory=pooled query=Point rows=1 round=2 bytes_min=3282 bytes_med=3285 us_p50=485.8 us_p99=722.1 us_mean=491.6 n=750
+cpu provider=postgres factory=pooled query=Point rows=1 round=2 callers=1 calls=3481 reads_per_s=2320 client_cpu_us_per_call=462 us_p50=413 us_p99=688
+cpu provider=postgres factory=pooled query=Point rows=1 round=2 callers=8 calls=18837 reads_per_s=12555 client_cpu_us_per_call=149 us_p50=604 us_p99=1274
+proposed provider=postgres factory=pooled query=ByOperation rows=1 round=0 bytes_min=4226 bytes_med=4229 us_p50=471.7 us_p99=743.4 us_mean=488.6 n=750
+cpu provider=postgres factory=pooled query=ByOperation rows=1 round=0 callers=1 calls=3137 reads_per_s=2091 client_cpu_us_per_call=473 us_p50=459 us_p99=706
+cpu provider=postgres factory=pooled query=ByOperation rows=1 round=0 callers=8 calls=17019 reads_per_s=11343 client_cpu_us_per_call=163 us_p50=668 us_p99=1384
+proposed provider=postgres factory=pooled query=ByOperation rows=1 round=1 bytes_min=4226 bytes_med=4227 us_p50=473.2 us_p99=730.2 us_mean=485.0 n=750
+cpu provider=postgres factory=pooled query=ByOperation rows=1 round=1 callers=1 calls=3108 reads_per_s=2072 client_cpu_us_per_call=478 us_p50=458 us_p99=779
+cpu provider=postgres factory=pooled query=ByOperation rows=1 round=1 callers=8 calls=16163 reads_per_s=10771 client_cpu_us_per_call=174 us_p50=696 us_p99=1602
+proposed provider=postgres factory=pooled query=ByOperation rows=1 round=2 bytes_min=4226 bytes_med=4227 us_p50=473.7 us_p99=690.9 us_mean=489.7 n=750
+cpu provider=postgres factory=pooled query=ByOperation rows=1 round=2 callers=1 calls=3165 reads_per_s=2110 client_cpu_us_per_call=484 us_p50=456 us_p99=712
+cpu provider=postgres factory=pooled query=ByOperation rows=1 round=2 callers=8 calls=17038 reads_per_s=11353 client_cpu_us_per_call=156 us_p50=666 us_p99=1426
+proposed provider=postgres factory=pooled query=ByOperation rows=50 round=0 bytes_min=4298 bytes_med=4299 us_p50=561.8 us_p99=1233.7 us_mean=606.8 n=750
+cpu provider=postgres factory=pooled query=ByOperation rows=50 round=0 callers=1 calls=2315 reads_per_s=1543 client_cpu_us_per_call=540 us_p50=554 us_p99=2943
+cpu provider=postgres factory=pooled query=ByOperation rows=50 round=0 callers=8 calls=14873 reads_per_s=9911 client_cpu_us_per_call=193 us_p50=759 us_p99=1679
+proposed provider=postgres factory=pooled query=ByOperation rows=50 round=1 bytes_min=4298 bytes_med=4299 us_p50=508.9 us_p99=802.0 us_mean=529.0 n=750
+cpu provider=postgres factory=pooled query=ByOperation rows=50 round=1 callers=1 calls=2618 reads_per_s=1745 client_cpu_us_per_call=535 us_p50=543 us_p99=949
+cpu provider=postgres factory=pooled query=ByOperation rows=50 round=1 callers=8 calls=14366 reads_per_s=9575 client_cpu_us_per_call=194 us_p50=777 us_p99=1852
+proposed provider=postgres factory=pooled query=ByOperation rows=50 round=2 bytes_min=4298 bytes_med=4298 us_p50=507.3 us_p99=748.0 us_mean=523.3 n=750
+cpu provider=postgres factory=pooled query=ByOperation rows=50 round=2 callers=1 calls=2973 reads_per_s=1981 client_cpu_us_per_call=484 us_p50=488 us_p99=760
+cpu provider=postgres factory=pooled query=ByOperation rows=50 round=2 callers=8 calls=14987 reads_per_s=9986 client_cpu_us_per_call=193 us_p50=756 us_p99=1604
+proposed provider=postgres factory=pooled query=ByOperation rows=1000 round=0 bytes_min=5640 bytes_med=6074 us_p50=1376.8 us_p99=2638.5 us_mean=1441.4 n=150
+cpu provider=postgres factory=pooled query=ByOperation rows=1000 round=0 callers=1 calls=1073 reads_per_s=715 client_cpu_us_per_call=2090 us_p50=1312 us_p99=2556
+cpu provider=postgres factory=pooled query=ByOperation rows=1000 round=0 callers=8 calls=4334 reads_per_s=2886 client_cpu_us_per_call=762 us_p50=2395 us_p99=13848
+proposed provider=postgres factory=pooled query=ByOperation rows=1000 round=1 bytes_min=5187 bytes_med=5474 us_p50=1372.3 us_p99=3081.3 us_mean=1514.8 n=150
+cpu provider=postgres factory=pooled query=ByOperation rows=1000 round=1 callers=1 calls=1084 reads_per_s=723 client_cpu_us_per_call=2097 us_p50=1305 us_p99=2384
+cpu provider=postgres factory=pooled query=ByOperation rows=1000 round=1 callers=8 calls=4485 reads_per_s=2985 client_cpu_us_per_call=738 us_p50=2368 us_p99=13152
+proposed provider=postgres factory=pooled query=ByOperation rows=1000 round=2 bytes_min=5351 bytes_med=5456 us_p50=1502.3 us_p99=2787.2 us_mean=1664.7 n=150
+cpu provider=postgres factory=pooled query=ByOperation rows=1000 round=2 callers=1 calls=1014 reads_per_s=676 client_cpu_us_per_call=2112 us_p50=1365 us_p99=2668
+cpu provider=postgres factory=pooled query=ByOperation rows=1000 round=2 callers=8 calls=4187 reads_per_s=2786 client_cpu_us_per_call=754 us_p50=2581 us_p99=9899
+proposed provider=postgres factory=pooled query=TimePage rows=1 round=0 bytes_min=4570 bytes_med=4570 us_p50=481.3 us_p99=717.7 us_mean=493.8 n=750
+cpu provider=postgres factory=pooled query=TimePage rows=1 round=0 callers=1 calls=3151 reads_per_s=2101 client_cpu_us_per_call=481 us_p50=459 us_p99=711
+cpu provider=postgres factory=pooled query=TimePage rows=1 round=0 callers=8 calls=16946 reads_per_s=11293 client_cpu_us_per_call=163 us_p50=674 us_p99=1365
+proposed provider=postgres factory=pooled query=TimePage rows=1 round=1 bytes_min=4570 bytes_med=4573 us_p50=481.1 us_p99=778.0 us_mean=496.4 n=750
+cpu provider=postgres factory=pooled query=TimePage rows=1 round=1 callers=1 calls=3158 reads_per_s=2105 client_cpu_us_per_call=481 us_p50=460 us_p99=677
+cpu provider=postgres factory=pooled query=TimePage rows=1 round=1 callers=8 calls=16318 reads_per_s=10874 client_cpu_us_per_call=166 us_p50=697 us_p99=1458
+proposed provider=postgres factory=pooled query=TimePage rows=1 round=2 bytes_min=4571 bytes_med=4574 us_p50=538.7 us_p99=769.7 us_mean=552.6 n=750
+cpu provider=postgres factory=pooled query=TimePage rows=1 round=2 callers=1 calls=2705 reads_per_s=1803 client_cpu_us_per_call=526 us_p50=538 us_p99=815
+cpu provider=postgres factory=pooled query=TimePage rows=1 round=2 callers=8 calls=15609 reads_per_s=10369 client_cpu_us_per_call=165 us_p50=716 us_p99=1628
+proposed provider=postgres factory=pooled query=TimePage rows=50 round=0 bytes_min=4642 bytes_med=4643 us_p50=515.0 us_p99=850.1 us_mean=534.5 n=750
+cpu provider=postgres factory=pooled query=TimePage rows=50 round=0 callers=1 calls=2866 reads_per_s=1911 client_cpu_us_per_call=508 us_p50=500 us_p99=896
+cpu provider=postgres factory=pooled query=TimePage rows=50 round=0 callers=8 calls=14848 reads_per_s=9894 client_cpu_us_per_call=193 us_p50=764 us_p99=1595
+proposed provider=postgres factory=pooled query=TimePage rows=50 round=1 bytes_min=4642 bytes_med=4642 us_p50=503.4 us_p99=771.0 us_mean=519.2 n=750
+cpu provider=postgres factory=pooled query=TimePage rows=50 round=1 callers=1 calls=2925 reads_per_s=1950 client_cpu_us_per_call=498 us_p50=496 us_p99=757
+cpu provider=postgres factory=pooled query=TimePage rows=50 round=1 callers=8 calls=14606 reads_per_s=9733 client_cpu_us_per_call=199 us_p50=771 us_p99=1688
+proposed provider=postgres factory=pooled query=TimePage rows=50 round=2 bytes_min=4642 bytes_med=4643 us_p50=515.2 us_p99=778.9 us_mean=529.5 n=750
+cpu provider=postgres factory=pooled query=TimePage rows=50 round=2 callers=1 calls=2947 reads_per_s=1964 client_cpu_us_per_call=498 us_p50=493 us_p99=758
+cpu provider=postgres factory=pooled query=TimePage rows=50 round=2 callers=8 calls=14623 reads_per_s=9747 client_cpu_us_per_call=201 us_p50=775 us_p99=1623
+proposed provider=postgres factory=pooled query=TimePage rows=1000 round=0 bytes_min=5701 bytes_med=5763 us_p50=1317.3 us_p99=2248.7 us_mean=1360.7 n=150
+cpu provider=postgres factory=pooled query=TimePage rows=1000 round=0 callers=1 calls=1062 reads_per_s=708 client_cpu_us_per_call=2032 us_p50=1319 us_p99=2552
+cpu provider=postgres factory=pooled query=TimePage rows=1000 round=0 callers=8 calls=4045 reads_per_s=2694 client_cpu_us_per_call=821 us_p50=2576 us_p99=14376
+proposed provider=postgres factory=pooled query=TimePage rows=1000 round=1 bytes_min=5652 bytes_med=5874 us_p50=1446.3 us_p99=3498.6 us_mean=1587.9 n=150
+cpu provider=postgres factory=pooled query=TimePage rows=1000 round=1 callers=1 calls=1112 reads_per_s=741 client_cpu_us_per_call=2035 us_p50=1287 us_p99=2351
+cpu provider=postgres factory=pooled query=TimePage rows=1000 round=1 callers=8 calls=4417 reads_per_s=2940 client_cpu_us_per_call=756 us_p50=2379 us_p99=14415
+proposed provider=postgres factory=pooled query=TimePage rows=1000 round=2 bytes_min=5579 bytes_med=5757 us_p50=1420.1 us_p99=2799.8 us_mean=1534.3 n=150
+cpu provider=postgres factory=pooled query=TimePage rows=1000 round=2 callers=1 calls=1004 reads_per_s=669 client_cpu_us_per_call=2165 us_p50=1377 us_p99=2815
+cpu provider=postgres factory=pooled query=TimePage rows=1000 round=2 callers=8 calls=4441 reads_per_s=2957 client_cpu_us_per_call=744 us_p50=2336 us_p99=14849
+proposed provider=postgres factory=fresh query=Point rows=1 round=0 bytes_min=37063 bytes_med=37151 us_p50=604.4 us_p99=944.1 us_mean=615.6 n=750
+cpu provider=postgres factory=fresh query=Point rows=1 round=0 callers=1 calls=2885 reads_per_s=1923 client_cpu_us_per_call=566 us_p50=500 us_p99=812
+cpu provider=postgres factory=fresh query=Point rows=1 round=0 callers=8 calls=14563 reads_per_s=9705 client_cpu_us_per_call=299 us_p50=755 us_p99=2358
+proposed provider=postgres factory=fresh query=Point rows=1 round=1 bytes_min=37039 bytes_med=37039 us_p50=509.1 us_p99=807.7 us_mean=525.2 n=750
+cpu provider=postgres factory=fresh query=Point rows=1 round=1 callers=1 calls=2911 reads_per_s=1941 client_cpu_us_per_call=564 us_p50=499 us_p99=762
+cpu provider=postgres factory=fresh query=Point rows=1 round=1 callers=8 calls=14038 reads_per_s=9353 client_cpu_us_per_call=303 us_p50=790 us_p99=2447
+proposed provider=postgres factory=fresh query=Point rows=1 round=2 bytes_min=37039 bytes_med=37040 us_p50=538.7 us_p99=859.5 us_mean=557.5 n=750
+cpu provider=postgres factory=fresh query=Point rows=1 round=2 callers=1 calls=2749 reads_per_s=1832 client_cpu_us_per_call=585 us_p50=525 us_p99=828
+cpu provider=postgres factory=fresh query=Point rows=1 round=2 callers=8 calls=13094 reads_per_s=8720 client_cpu_us_per_call=291 us_p50=793 us_p99=3059
+proposed provider=postgres factory=fresh query=ByOperation rows=1 round=0 bytes_min=38399 bytes_med=38401 us_p50=653.0 us_p99=3599.9 us_mean=826.6 n=750
+cpu provider=postgres factory=fresh query=ByOperation rows=1 round=0 callers=1 calls=2370 reads_per_s=1579 client_cpu_us_per_call=625 us_p50=585 us_p99=1279
+cpu provider=postgres factory=fresh query=ByOperation rows=1 round=0 callers=8 calls=11931 reads_per_s=7948 client_cpu_us_per_call=320 us_p50=919 us_p99=2536
+proposed provider=postgres factory=fresh query=ByOperation rows=1 round=1 bytes_min=38399 bytes_med=38399 us_p50=581.9 us_p99=894.7 us_mean=602.1 n=750
+cpu provider=postgres factory=fresh query=ByOperation rows=1 round=1 callers=1 calls=2673 reads_per_s=1782 client_cpu_us_per_call=575 us_p50=543 us_p99=838
+cpu provider=postgres factory=fresh query=ByOperation rows=1 round=1 callers=8 calls=12760 reads_per_s=8502 client_cpu_us_per_call=317 us_p50=850 us_p99=2680
+proposed provider=postgres factory=fresh query=ByOperation rows=1 round=2 bytes_min=38399 bytes_med=38399 us_p50=602.1 us_p99=1042.4 us_mean=631.9 n=750
+cpu provider=postgres factory=fresh query=ByOperation rows=1 round=2 callers=1 calls=2518 reads_per_s=1678 client_cpu_us_per_call=599 us_p50=568 us_p99=972
+cpu provider=postgres factory=fresh query=ByOperation rows=1 round=2 callers=8 calls=13141 reads_per_s=8757 client_cpu_us_per_call=310 us_p50=848 us_p99=2325
+proposed provider=postgres factory=fresh query=ByOperation rows=50 round=0 bytes_min=38471 bytes_med=38471 us_p50=614.0 us_p99=1109.3 us_mean=638.4 n=750
+cpu provider=postgres factory=fresh query=ByOperation rows=50 round=0 callers=1 calls=2346 reads_per_s=1563 client_cpu_us_per_call=617 us_p50=604 us_p99=1122
+cpu provider=postgres factory=fresh query=ByOperation rows=50 round=0 callers=8 calls=11913 reads_per_s=7938 client_cpu_us_per_call=341 us_p50=928 us_p99=2590
+proposed provider=postgres factory=fresh query=ByOperation rows=50 round=1 bytes_min=38471 bytes_med=38471 us_p50=611.4 us_p99=911.4 us_mean=628.3 n=750
+cpu provider=postgres factory=fresh query=ByOperation rows=50 round=1 callers=1 calls=2495 reads_per_s=1663 client_cpu_us_per_call=593 us_p50=582 us_p99=906
+cpu provider=postgres factory=fresh query=ByOperation rows=50 round=1 callers=8 calls=12150 reads_per_s=8093 client_cpu_us_per_call=336 us_p50=912 us_p99=2521
+proposed provider=postgres factory=fresh query=ByOperation rows=50 round=2 bytes_min=38471 bytes_med=38471 us_p50=600.4 us_p99=864.8 us_mean=614.7 n=750
+cpu provider=postgres factory=fresh query=ByOperation rows=50 round=2 callers=1 calls=2419 reads_per_s=1612 client_cpu_us_per_call=606 us_p50=593 us_p99=995
+cpu provider=postgres factory=fresh query=ByOperation rows=50 round=2 callers=8 calls=11790 reads_per_s=7855 client_cpu_us_per_call=336 us_p50=927 us_p99=2616
+proposed provider=postgres factory=fresh query=ByOperation rows=1000 round=0 bytes_min=39742 bytes_med=39829 us_p50=1457.0 us_p99=2674.0 us_mean=1547.3 n=150
+cpu provider=postgres factory=fresh query=ByOperation rows=1000 round=0 callers=1 calls=1013 reads_per_s=675 client_cpu_us_per_call=2174 us_p50=1417 us_p99=2419
+cpu provider=postgres factory=fresh query=ByOperation rows=1000 round=0 callers=8 calls=4314 reads_per_s=2872 client_cpu_us_per_call=923 us_p50=2577 us_p99=7331
+proposed provider=postgres factory=fresh query=ByOperation rows=1000 round=1 bytes_min=39613 bytes_med=39717 us_p50=1412.4 us_p99=2487.2 us_mean=1462.6 n=150
+cpu provider=postgres factory=fresh query=ByOperation rows=1000 round=1 callers=1 calls=1016 reads_per_s=677 client_cpu_us_per_call=2200 us_p50=1406 us_p99=2587
+cpu provider=postgres factory=fresh query=ByOperation rows=1000 round=1 callers=8 calls=4376 reads_per_s=2915 client_cpu_us_per_call=914 us_p50=2532 us_p99=8068
+proposed provider=postgres factory=fresh query=ByOperation rows=1000 round=2 bytes_min=39766 bytes_med=39840 us_p50=1474.0 us_p99=2804.2 us_mean=1556.0 n=150
+cpu provider=postgres factory=fresh query=ByOperation rows=1000 round=2 callers=1 calls=990 reads_per_s=660 client_cpu_us_per_call=2207 us_p50=1430 us_p99=2601
+cpu provider=postgres factory=fresh query=ByOperation rows=1000 round=2 callers=8 calls=4202 reads_per_s=2795 client_cpu_us_per_call=891 us_p50=2717 us_p99=5493
+proposed provider=postgres factory=fresh query=TimePage rows=1 round=0 bytes_min=38847 bytes_med=38847 us_p50=642.2 us_p99=1027.5 us_mean=666.6 n=750
+cpu provider=postgres factory=fresh query=TimePage rows=1 round=0 callers=1 calls=2447 reads_per_s=1631 client_cpu_us_per_call=599 us_p50=592 us_p99=909
+cpu provider=postgres factory=fresh query=TimePage rows=1 round=0 callers=8 calls=13075 reads_per_s=8711 client_cpu_us_per_call=313 us_p50=849 us_p99=2377
+proposed provider=postgres factory=fresh query=TimePage rows=1 round=1 bytes_min=38847 bytes_med=38847 us_p50=566.6 us_p99=867.3 us_mean=583.4 n=750
+cpu provider=postgres factory=fresh query=TimePage rows=1 round=1 callers=1 calls=2506 reads_per_s=1670 client_cpu_us_per_call=588 us_p50=572 us_p99=910
+cpu provider=postgres factory=fresh query=TimePage rows=1 round=1 callers=8 calls=12353 reads_per_s=8231 client_cpu_us_per_call=309 us_p50=889 us_p99=2502
+proposed provider=postgres factory=fresh query=TimePage rows=1 round=2 bytes_min=38847 bytes_med=38847 us_p50=642.6 us_p99=942.9 us_mean=660.0 n=750
+cpu provider=postgres factory=fresh query=TimePage rows=1 round=2 callers=1 calls=2210 reads_per_s=1473 client_cpu_us_per_call=640 us_p50=655 us_p99=1056
+cpu provider=postgres factory=fresh query=TimePage rows=1 round=2 callers=8 calls=11476 reads_per_s=7647 client_cpu_us_per_call=314 us_p50=945 us_p99=2908
+proposed provider=postgres factory=fresh query=TimePage rows=50 round=0 bytes_min=38919 bytes_med=38919 us_p50=680.2 us_p99=1006.0 us_mean=700.9 n=750
+cpu provider=postgres factory=fresh query=TimePage rows=50 round=0 callers=1 calls=2112 reads_per_s=1407 client_cpu_us_per_call=654 us_p50=682 us_p99=1073
+cpu provider=postgres factory=fresh query=TimePage rows=50 round=0 callers=8 calls=11553 reads_per_s=7698 client_cpu_us_per_call=350 us_p50=949 us_p99=2665
+proposed provider=postgres factory=fresh query=TimePage rows=50 round=1 bytes_min=38919 bytes_med=38920 us_p50=617.1 us_p99=899.6 us_mean=640.1 n=750
+cpu provider=postgres factory=fresh query=TimePage rows=50 round=1 callers=1 calls=2475 reads_per_s=1650 client_cpu_us_per_call=594 us_p50=586 us_p99=876
+cpu provider=postgres factory=fresh query=TimePage rows=50 round=1 callers=8 calls=11481 reads_per_s=7651 client_cpu_us_per_call=353 us_p50=971 us_p99=2571
+proposed provider=postgres factory=fresh query=TimePage rows=50 round=2 bytes_min=38919 bytes_med=38920 us_p50=724.7 us_p99=1165.7 us_mean=760.3 n=750
+cpu provider=postgres factory=fresh query=TimePage rows=50 round=2 callers=1 calls=2115 reads_per_s=1410 client_cpu_us_per_call=657 us_p50=684 us_p99=1012
+cpu provider=postgres factory=fresh query=TimePage rows=50 round=2 callers=8 calls=11143 reads_per_s=7426 client_cpu_us_per_call=348 us_p50=991 us_p99=2787
+proposed provider=postgres factory=fresh query=TimePage rows=1000 round=0 bytes_min=40276 bytes_med=40362 us_p50=1563.1 us_p99=2879.6 us_mean=1730.6 n=150
+cpu provider=postgres factory=fresh query=TimePage rows=1000 round=0 callers=1 calls=868 reads_per_s=579 client_cpu_us_per_call=2316 us_p50=1574 us_p99=2990
+cpu provider=postgres factory=fresh query=TimePage rows=1000 round=0 callers=8 calls=3842 reads_per_s=2559 client_cpu_us_per_call=913 us_p50=2949 us_p99=6120
+proposed provider=postgres factory=fresh query=TimePage rows=1000 round=1 bytes_min=40056 bytes_med=40104 us_p50=1605.7 us_p99=3259.6 us_mean=1778.6 n=150
+cpu provider=postgres factory=fresh query=TimePage rows=1000 round=1 callers=1 calls=716 reads_per_s=476 client_cpu_us_per_call=2460 us_p50=1809 us_p99=5299
+cpu provider=postgres factory=fresh query=TimePage rows=1000 round=1 callers=8 calls=3540 reads_per_s=2354 client_cpu_us_per_call=911 us_p50=3069 us_p99=8665
+proposed provider=postgres factory=fresh query=TimePage rows=1000 round=2 bytes_min=40184 bytes_med=40282 us_p50=1649.2 us_p99=3184.2 us_mean=1795.5 n=150
+cpu provider=postgres factory=fresh query=TimePage rows=1000 round=2 callers=1 calls=816 reads_per_s=544 client_cpu_us_per_call=2429 us_p50=1644 us_p99=3823
+cpu provider=postgres factory=fresh query=TimePage rows=1000 round=2 callers=8 calls=3928 reads_per_s=2616 client_cpu_us_per_call=889 us_p50=2876 us_p99=6706
+writer provider=postgres factory=fresh includes_event_construction=true bytes_min=63583 bytes_med=63699 us_p50=1304.6 us_p99=2061.2 us_mean=1357.6 n=500
+writer provider=postgres factory=pooled includes_event_construction=true bytes_min=26948 bytes_med=27008 us_p50=1040.2 us_p99=1645.1 us_mean=1057.0 n=500
+writer provider=postgres factory=pooled includes_event_construction=true bytes_min=26948 bytes_med=26948 us_p50=903.4 us_p99=1781.0 us_mean=952.1 n=500
+writer provider=postgres factory=fresh includes_event_construction=true bytes_min=63395 bytes_med=63395 us_p50=1009.2 us_p99=1437.6 us_mean=1040.0 n=500
+# load_after=9.71 9.83 11.88

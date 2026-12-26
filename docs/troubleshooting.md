@@ -108,15 +108,15 @@ It is a misconfiguration, and the writer stored nothing. Three causes: an ambien
 
 ### Why FAILED / `StorageUnavailable` every time?
 
-Something fails before the save: the factory throws, the connection cannot be opened (a wrong path, a missing directory, a permission) or the durability check fails (including a lock timeout in a rollback-journal database, where a PRAGMA waits up to `CommandTimeout` and then gives up). The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
+Something fails before the save: the factory throws, the connection cannot be opened (for SQLite a wrong path, a missing directory or a permission; for a server one that cannot be reached, a database that does not exist or a pool with no free connection) or the durability check fails (including a lock timeout in a rollback-journal database, where a PRAGMA waits up to `CommandTimeout` and then gives up). The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
 
 ### Why UNKNOWN from the EF Core writer?
 
-A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. Write the same event again: while the cause persists the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. In a WAL database a SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause (in a rollback-journal database the durability check times out first and the receipt is FAILED / `StorageUnavailable`, see above): find the long transaction, or raise `CommandTimeout`.
+A save failed (a timeout waiting for a SQLite lock, a lost connection, a cancellation after the save began, a missing table) and the one read that follows found no row or failed too. UNKNOWN on every write usually means the table is not where the model looks: the migration or script did not run, or on PostgreSQL the [model and the migration name different schemas](migrations.md#a-postgresql-schema-other-than-the-default). Write the same event again: while the cause persists the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. In a WAL database a SQLite lock held by another connection for longer than `CommandTimeout` is the usual cause (in a rollback-journal database the durability check times out first and the receipt is FAILED / `StorageUnavailable`, see above): find the long transaction, or raise `CommandTimeout`.
 
 ### Why does `WriteAsync` block my thread on SQLite?
 
-The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout` for each durability PRAGMA and for the save, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (not tested: [roadmap R-15](agents/roadmap.md#other-items)).
+The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout` for each durability PRAGMA and for the save, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (on [PostgreSQL 18](ef-writer.md#postgresql) a write waiting in the server does not hold the calling thread).
 
 ### Why FAILED / `Conflict` for two events that differ only by case?
 
@@ -124,7 +124,21 @@ The database column compares case-insensitively, so the two keys collided and th
 
 ### Why does JSONL-only code pull in EF Core?
 
-One package, one assembly: the EF code is in the same package, so its two packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
+One package, one assembly: the EF code is in the same package, so the EF Core packages are runtime dependencies for everyone. See [Dependencies and Native AOT](ef-writer.md#dependencies-and-native-aot).
+
+## Reading the table
+
+### Why `IntegrityViolation`?
+
+The database returned a row that does not match the request byte for byte. The usual cause is a column of the table with a case-insensitive or non-deterministic collation, which equates two scopes or two IDs. Nothing of the page is returned. Give `scope`, `event_id` and `operation_id` a collation that compares ordinally ([isolation](reads.md#scope-isolation)).
+
+### Why `CorruptRecord` for a row the writer stored?
+
+A validated read requires the record and every column to be exactly what the package writes; a row changed by hand, or a column converted or truncated by the database, fails. A process in .NET invariant globalization mode cannot validate a record with non-ASCII identifiers. A record from a later release with a new enum value and the same schema version also reads as corrupt.
+
+### Why does the reader throw, or the writer fail, in a trimmed or Native AOT application?
+
+EF Core needs a compiled model there. Without one every read throws (`InvalidOperationException` under Native AOT, `MissingMethodException` in a trimmed application), and either kind of compiled model is enough for reads. The writer needs more under Native AOT: with a model generated for Native AOT its resolution read fails, because it needs EF Core's precompiled queries, so a retry is UNKNOWN; with a default compiled model a write is FAILED / `StorageUnavailable` before the save ([compatibility](compatibility-and-versioning.md#trimming-and-native-aot)).
 
 ## Why is `a == b` false for two equal events?
 

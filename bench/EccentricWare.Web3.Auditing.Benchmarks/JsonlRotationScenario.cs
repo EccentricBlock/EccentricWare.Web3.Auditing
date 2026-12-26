@@ -40,7 +40,7 @@ internal static class JsonlRotationScenario
         {
             for (int i = 0; i < 100_000; i++)
             {
-                warmWriter.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).GetAwaiter().GetResult();
+                warmWriter.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).ResultBlocking();
             }
         }
 
@@ -73,7 +73,7 @@ internal static class JsonlRotationScenario
         long start = Stopwatch.GetTimestamp();
         for (int i = 0; i < writes; i++)
         {
-            AuditReceipt receipt = writer.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).GetAwaiter().GetResult();
+            AuditReceipt receipt = writer.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).ResultBlocking();
             if (receipt.Status != AuditReceiptStatus.Accepted)
             {
                 notAccepted++;
@@ -110,7 +110,7 @@ internal static class JsonlRotationScenario
 
         for (int i = 0; i < writes; i++)
         {
-            writer.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).GetAwaiter().GetResult();
+            writer.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).ResultBlocking();
             (int files, long bytes) = OnDisk(directory.FullPath);
             maxBytes = Math.Max(maxBytes, bytes);
             maxFiles = Math.Max(maxFiles, files);

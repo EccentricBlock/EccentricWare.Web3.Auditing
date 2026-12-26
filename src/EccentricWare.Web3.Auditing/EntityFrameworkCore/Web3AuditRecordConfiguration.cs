@@ -9,7 +9,8 @@ internal sealed class Web3AuditRecordConfiguration : IEntityTypeConfiguration<We
 {
     internal const string TableName = "web3_audit_events";
     internal const string KeyName = "pk_web3_audit_events";
-    internal const string IndexName = "ix_web3_audit_events_scope_operation_item";
+    internal const string OperationIndexName = "ix_web3_audit_events_scope_operation_item_event";
+    internal const string TimeIndexName = "ix_web3_audit_events_scope_observed_event";
 
     // Identifiers are at most 64 UTF-8 bytes, so never more than 64 characters.
     internal const int IdentifierLength = 64;
@@ -23,7 +24,10 @@ internal sealed class Web3AuditRecordConfiguration : IEntityTypeConfiguration<We
         // Property names, not anonymous-type expressions: the compiler turns an expression tree with an anonymous type into
         // Expression.New calls that the trimmer cannot analyse (IL2026), and nothing here needs them.
         builder.HasKey(nameof(Web3AuditRecord.Scope), nameof(Web3AuditRecord.EventId)).HasName(KeyName);
-        builder.HasIndex(nameof(Web3AuditRecord.Scope), nameof(Web3AuditRecord.OperationId), nameof(Web3AuditRecord.ItemOrdinal)).HasDatabaseName(IndexName);
+        // One index per page order: an operation's events by item, and a scope's events by time. Both end in the event ID, so the
+        // order is total. A change here needs the migration helper, the scripts and every host's migration to follow.
+        builder.HasIndex(nameof(Web3AuditRecord.Scope), nameof(Web3AuditRecord.OperationId), nameof(Web3AuditRecord.ItemOrdinal), nameof(Web3AuditRecord.EventId)).HasDatabaseName(OperationIndexName);
+        builder.HasIndex(nameof(Web3AuditRecord.Scope), nameof(Web3AuditRecord.ObservedAtUnixMilliseconds), nameof(Web3AuditRecord.EventId)).HasDatabaseName(TimeIndexName);
 
         builder.Property(r => r.Scope).HasColumnName("scope").HasMaxLength(IdentifierLength);
         builder.Property(r => r.EventId).HasColumnName("event_id").HasMaxLength(IdentifierLength);

@@ -4,9 +4,11 @@
 
 - `Web3AuditEvent`: an immutable, validated record for verification, decision and linked outcome events.
 - `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`: a compact receipt bound to the writer and the exact event.
-- `IAuditWriter`: `Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
+- `IAuditWriter`: `ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)`, plus the default members `WriterId` and `Durability` (`AuditWriterDurability`) that describe a writer.
 - `JsonlAuditWriter`, its options and its statistics: the default writer, a file writer that appends one canonical record per line, with rotation, a storage quota and expiry ([JSONL writer](jsonl-writer.md)). It reports `BestEffortPersistent` and never returns COMMITTED.
-- `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. Only SQLite is tested.
+- `EfAuditWriter<TContext>`, its options, `Web3AuditRecord`, `AddWeb3Auditing` and `StageWeb3Audit`: the EF Core writer, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore` of this same package ([EF Core writer](ef-writer.md)). It reports `Durable` and can return COMMITTED, only when its durability checks pass. SQLite and [PostgreSQL 18](ef-writer.md#postgresql) are tested.
+- `CreateWeb3AuditTable` and `DropWeb3AuditTable` for a host's own migrations, and SQL scripts in the repository, for SQLite and PostgreSQL ([Migrations](migrations.md)).
+- `EfAuditReader<TContext>`: reads of the audit table on SQLite and PostgreSQL, by event ID, operation or time, as rows or validated events ([Reading the audit table](reads.md)).
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - The canonical encoded-size model and the content fingerprint.
 
@@ -17,18 +19,19 @@ These are deliberately not in this package. Each row says whether it is planned 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
 | EF Core writer statistics | The writer counts nothing for a host yet. | [Roadmap R-18](agents/roadmap.md#other-items). |
-| PostgreSQL (and any provider other than SQLite) | Not tested: no support is claimed. A provider other than SQLite returns ACCEPTED unless the host asserts durable commit. | [Roadmap R-15](agents/roadmap.md#other-items), including sustained concurrency. |
-| A scoped time index, browsing or purging by time | The table has the key and one reconstruction index only. | [Roadmap R-17](agents/roadmap.md#other-items). |
-| A read or query API over the table | The host reads its own table and scopes every read. | Not planned. |
+| A durability check for PostgreSQL, and providers other than SQLite and PostgreSQL | The writer's receipts are tested on [PostgreSQL 18](ef-writer.md#postgresql), where it reads no server setting and returns ACCEPTED unless the host asserts durable commit. No other provider is tested. | [Roadmap R-15](agents/roadmap.md#other-items). |
+| Retention and purge of the audit table | Deleting evidence is a policy decision of the host, and a table partitioned by time would break the writer's duplicate and conflict detection ([growth and retention](migrations.md#growth-and-retention)). | Not planned. |
+| Other queries over the table: by parent, in descending order, by any other column, or a total count | No requirement; a by-parent query needs an index of its own, and a total count costs a scan. | A host can query the table itself, and scopes every such query. |
+| Following new rows of the table (tailing) | `observed_at_ms` is the host's statement and can be older than the insert, so a walk cannot promise to see new rows ([paging](reads.md#paging)). | Not planned. |
+| Statistics and logging for the reader | Nothing counts or reports reads yet. | With the writer's, [roadmap R-18](agents/roadmap.md#other-items). |
 | A read, tail or archive API over the JSONL files | The host reads its own files; the data file is opened so that readers may read it on Unix. | [Roadmap R-24](agents/roadmap.md#other-items). |
-| Migrations and a `DbContext` | The host owns its schema. The package never calls `EnsureCreated` or `Migrate`. | The schema is documented for hosts to write provider migrations ([the schema](ef-writer.md#the-schema)). |
+| A `DbContext`, a migrations history and applying a migration | The host owns its context and its history. The package never calls `EnsureCreated` or `Migrate`. | Use the helper or a script ([Migrations](migrations.md)); for another provider, the migration your tooling generates from the model. |
 | The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |
 | `ILogger` adapter | Diagnostics stay separate from the audit trail. | Logging filters and rate limits cannot account for every decision. |
 | Integrity checkpoints and signing | Need independent retention and gap verification. | The base design gives no tamper-evidence guarantee. |
 | The Security engine and its projection | A separate package, `EccentricWare.Web3.Security`. | It will call this package through an explicit, optional projection. |
 | An adapter for the RPC event sink | Lives in the host. | Keeps the RPC package unchanged. |
 | Host integration and live traffic | The first runs use synthetic, no-key fixtures. | Nothing here dispatches a transaction. |
-| `ValueTask` receipts | The baseline is `Task`. | Revisit before the API is frozen, only if profiling shows a significant allocation saving. |
 | An omission flag for oversized optional detail | The event rejects instead of omitting. | An additive schema change, if wanted. See [Event reference](event-reference.md#the-event-never-omits-it-rejects). |
 
 If you need one of these, build it outside the package against the public contract ([Implementing a writer](implementing-a-writer.md)) and do not widen the event with arbitrary data. For versions, dependencies and compatibility see [Compatibility and versioning](compatibility-and-versioning.md).

@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing documentation
 
-Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and a bounded in-memory writer. The package depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational`. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, and a bounded in-memory writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
 
 Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
 
@@ -17,6 +17,8 @@ The short consumer contract is the [package README](../src/EccentricWare.Web3.Au
 | [Encoded-size model](encoded-size-model.md) | Reproduce the canonical record, its size and its fingerprint. |
 | [JSONL writer](jsonl-writer.md) | Write evidence to files: options, file format, rotation, quota and expiry, ownership, permissions, what ACCEPTED means, and how to read the files. |
 | [EF Core writer](ef-writer.md) | Store evidence in a database and obtain COMMITTED receipts: the schema for your migrations, staging versus the independent writer, options, the receipt and durability rules, SQLite, and the dependency and Native AOT position. |
+| [Migrations](migrations.md) | Create the audit table with your own EF Core migrations or a SQL script, on SQLite or PostgreSQL, in a chosen schema. |
+| [Reading the audit table](reads.md) | Look up events by ID, operation or time: queries, pages and cursors, limits, outcomes, scope isolation and how to run it under load. |
 | [Memory writer](memory-writer.md) | Configure limits and understand eviction, retries, conflicts and counters. |
 | [Privacy and data handling](privacy-and-data-handling.md) | See what the package refuses to store and what the checks cannot catch. |
 | [Errors and outcomes](errors-and-outcomes.md) | Find every exception and receipt outcome and what to do about it. |
@@ -60,12 +62,13 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 
 **Tables and figures equal to code**
 
-- The limits tables (event reference, memory writer, JSONL writer, EF Core writer, package README) equal the constants in code, in every globalization mode. The largest-event row equals a constructed event (`TheLimitsTables_LargestEventRow_MatchesAConstructedEvent`). The minimum per-event limit that the package README also states in a sentence equals the constant.
+- The limits tables (event reference, memory writer, JSONL writer, EF Core writer, reads, package README) equal the constants in code, in every globalization mode. The largest-event row equals a constructed event (`TheLimitsTables_LargestEventRow_MatchesAConstructedEvent`). The minimum per-event limit that the package README also states in a sentence equals the constant.
 - The multibyte size table in the encoded-size model equals the sizes the library computes (`TheMultibyteSizeTable_AsciiRows_MatchTheCode` in every mode, `TheMultibyteSizeTable_NonAsciiRows_MatchTheCode`), and the documented known-answer fingerprint, the 225-byte and 128-byte sizes and the FNV test vectors equal the code.
 - The constructor block in the event reference equals the reflected constructor.
 - The durability table in [durable evidence](durable-evidence.md#choosing-and-checking-the-authoritative-writer) lists exactly the values of `AuditWriterDurability` and says which may return COMMITTED, and the status and reason matrix in [errors and outcomes](errors-and-outcomes.md#which-reasons-each-status-allows) equals what the `AuditReceipt` constructor accepts (`TheDurabilityTable_ListsExactlyTheEnumValues_AndOnlyDurableMayCommit`, `TheCoherenceMatrix_MatchesTheReceiptConstructor`).
 - The JSONL writer page: its settings table lists every option with its type and default, its statistics table lists every statistic, and every status and reason pair in its receipt table is one the `AuditReceipt` constructor accepts and none is COMMITTED (`TheJsonl...` tests in `DocumentationTests`).
 - The EF Core writer page: its schema table equals the EF Core model (columns, types, nullability, lengths, key and index), its settings table lists every option with its type and default, its limits table equals the constants, and every status and reason pair in its receipt table is one the `AuditReceipt` constructor accepts (`TheEf...` tests in `DocumentationTests`).
+- The [reads page](reads.md): its limits table equals the constants, its status table lists every `AuditReadStatus` a read can return, its settings table lists every reader option with its default, and its query table names every query of the reader (`TheReadStatusTable_ListsEveryStatusAReadCanReturn`, `TheReadSettingsTable_ListsEveryOptionWithItsDefaultAndBounds`, `TheReadsPage_NamesEveryQueryTheReaderHas_AndNoOther`).
 - In every receipt table that has a "Stored by this append?" column, that column agrees with the status and reason: FAILED stores nothing, UNKNOWN maybe, and the rest yes or already stored (`TheStoredColumn_OfEveryReceiptTable_AgreesWithTheStatusAndReason`).
 - Every numbered or named pair of SQLite `synchronous` levels in any page is the pair that gives COMMITTED or the pair that gives ACCEPTED when the EF Core writer is run on a file at each level (`TheSynchronousLevelsThePagesName_AreExactlyTheOnesThatGiveCommitted_AndTheOthersGiveAccepted`).
 - The EF Core writer page's durability table names exactly the journal modes the writer treats as crash safe (`TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe`).
