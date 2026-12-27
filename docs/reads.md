@@ -183,7 +183,7 @@ Every value goes to the database as a parameter. A command's text is built from 
 ## Running it under load
 
 - **Use a pooled context factory**, such as `PooledDbContextFactory<TContext>` or the pooled registration of EF Core's dependency injection extensions. A new context costs tens of kilobytes on every read. The reader leaves nothing on a context: no tracked entity, no command timeout, no open connection (tested).
-- **Give reads their own factory** (its own connection pool or data source, or a replica), and keep `MaxConcurrentReads` plus the writer's `MaxConcurrentWrites` below the connection pool's size (Npgsql's `Maximum Pool Size` is 100 by default). A read flood that exhausts a shared pool makes writes fail with `StorageUnavailable`.
+- **Give reads their own factory** (its own connection pool or data source, or a replica), and keep `MaxConcurrentReads` plus the writer's `MaxConcurrentWrites` below the connection pool's size (Npgsql's `Maximum Pool Size` is 100 by default). Each limit belongs to one instance, so where several readers or writers share a pool, add all their limits up. A read flood that exhausts a shared pool makes writes fail with `StorageUnavailable`.
 - **Rate-limit per scope.** The admission limit is per reader, so one tenant can fill every slot.
 - **What the package does not set:** it holds no connection-string option. Npgsql's `Max Auto Prepare` is the host's choice.
 - **What EF Core does not see.** Every read, of rows or of validated events, is the reader's own command on the context's connection. EF Core's command interceptors, command logging and execution-strategy retries do not apply to it; connection interceptors do.

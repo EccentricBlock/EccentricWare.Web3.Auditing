@@ -1,0 +1,61 @@
+The soak run (EfPostgresSoakTests): writers and saturating readers on one connection pool, PostgreSQL in a container.
+27 December 2026, Release build of commit ae2eaa7 with the test added, Linux x64. Each run was started on its own with
+  AUDITING_PG_HEAVY=1 dotnet test ... --filter "FullyQualifiedName~EfPostgresSoakTests" --logger "console;verbosity=detailed"
+Below are the report lines the test printed and nothing else of its output. The machine is shared with other work and was
+not quiet; the load averages of each run are in its report. Service times are closed-loop and are not a budget.
+
+== Run 1: the machine as it was
+
+image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+server: server_version=18.7 (Debian 18.7-1.pgdg13+5), fsync=on, full_page_writes=on, synchronous_commit=on, shared_buffers=128MB, max_connections=100, max_wal_size=1GB, wal_sync_method=fdatasync
+container limits: memory 4294967296 bytes, shared memory 1073741824 bytes, no CPU limit
+client: .NET 10.0.16, X64, 16 logical processors, server GC False
+load average (1, 5, 15 minutes): 23.46 31.24 25.55 at the start, 28.12 31.04 26.02 at the end
+settings: pool 13 shared by reads and writes; MaxConcurrentWrites 4, 8 writing callers, writer timeouts at their defaults; MaxConcurrentReads 8, MaxWaitingReads 8, 32 reading callers that wait 1 ms after a refusal; 4 scopes; one event in 10 written twice at once
+first, with every admitted read held on its connection (8 held before the first write, 8 after the last): 200 events written
+timed part: 90.0 s
+writes: 54745 calls, 608.2 a second
+reads: 167974 successful calls, 1866.0 a second; 914582 refused as Saturated, 84.5% of calls
+allocated by the whole test process (the harness and its row checks included) in the timed part: 4956387944 bytes, 22253 for each admitted call
+receipts (whole run): Accepted/Retained 49968, Accepted/DuplicateRetry 4997
+read statuses (whole run): PointRow Success 10623, PointRow Saturated 153616, PointEvent Success 10767, PointEvent Saturated 153366, OperationRows Success 37946, OperationRows Saturated 155287, OperationEvents Success 37996, OperationEvents Saturated 155332, TimeRows Success 35568, TimeRows Saturated 156445, TimeEvents Success 35074, TimeEvents Saturated 156416
+service times in ms, closed loop, p50 / p95 / p99 / max:
+  write (timed part): 13.48 / 21.73 / 27.65 / 88.84 (54745 samples)
+  PointRow page (whole run, refusals left out; the reads held at the start set the max): 7.70 / 12.88 / 16.04 / 1620.18 (10623 samples)
+  PointEvent page (whole run, refusals left out; the reads held at the start set the max): 7.75 / 12.89 / 16.40 / 1643.55 (10767 samples)
+  OperationRows page (whole run, refusals left out; the reads held at the start set the max): 7.75 / 12.87 / 16.35 / 1623.74 (37946 samples)
+  OperationEvents page (whole run, refusals left out; the reads held at the start set the max): 7.85 / 12.98 / 16.38 / 1646.42 (37996 samples)
+  TimeRows page (whole run, refusals left out; the reads held at the start set the max): 8.02 / 13.37 / 16.98 / 1629.60 (35568 samples)
+  TimeEvents page (whole run, refusals left out; the reads held at the start set the max): 8.94 / 15.44 / 21.19 / 1651.23 (35074 samples)
+table: 49968 rows for 49968 events written
+pg_stat_user_tables (live, dead, inserted, inserted since vacuum, autovacuums, autoanalyzes, vacuums, analyzes, total bytes): 49441 | 2672 | 54681 | 29945 | 1 | 1 | 0 | 0 | 49577984
+autovacuum settings: autovacuum=on, autovacuum_analyze_scale_factor=0.1, autovacuum_analyze_threshold=50, autovacuum_naptime=60, autovacuum_vacuum_insert_scale_factor=0.2, autovacuum_vacuum_insert_threshold=1000
+invariant violations: 0
+
+== Run 2: with sixteen CPU-bound processes added for the length of the run
+
+image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+server: server_version=18.7 (Debian 18.7-1.pgdg13+5), fsync=on, full_page_writes=on, synchronous_commit=on, shared_buffers=128MB, max_connections=100, max_wal_size=1GB, wal_sync_method=fdatasync
+container limits: memory 4294967296 bytes, shared memory 1073741824 bytes, no CPU limit
+client: .NET 10.0.16, X64, 16 logical processors, server GC False
+load average (1, 5, 15 minutes): 29.94 31.24 26.22 at the start, 49.36 37.54 28.96 at the end
+settings: pool 13 shared by reads and writes; MaxConcurrentWrites 4, 8 writing callers, writer timeouts at their defaults; MaxConcurrentReads 8, MaxWaitingReads 8, 32 reading callers that wait 1 ms after a refusal; 4 scopes; one event in 10 written twice at once
+first, with every admitted read held on its connection (8 held before the first write, 8 after the last): 200 events written
+timed part: 90.0 s
+writes: 37774 calls, 419.6 a second
+reads: 109028 successful calls, 1211.2 a second; 527238 refused as Saturated, 82.9% of calls
+allocated by the whole test process (the harness and its row checks included) in the timed part: 3312431808 bytes, 22563 for each admitted call
+receipts (whole run): Accepted/Retained 34540, Accepted/DuplicateRetry 3454
+read statuses (whole run): PointRow Success 6960, PointRow Saturated 90180, PointEvent Success 7193, PointEvent Saturated 90301, OperationRows Success 24158, OperationRows Saturated 91668, OperationEvents Success 24829, OperationEvents Saturated 91545, TimeRows Success 22862, TimeRows Saturated 92472, TimeEvents Success 23026, TimeEvents Saturated 91689
+service times in ms, closed loop, p50 / p95 / p99 / max:
+  write (timed part): 18.86 / 35.07 / 48.13 / 142.83 (37774 samples)
+  PointRow page (whole run, refusals left out; the reads held at the start set the max): 11.29 / 21.67 / 33.40 / 3038.51 (6960 samples)
+  PointEvent page (whole run, refusals left out; the reads held at the start set the max): 11.28 / 21.82 / 34.01 / 3144.21 (7193 samples)
+  OperationRows page (whole run, refusals left out; the reads held at the start set the max): 11.25 / 22.27 / 34.56 / 3047.96 (24158 samples)
+  OperationEvents page (whole run, refusals left out; the reads held at the start set the max): 11.50 / 22.10 / 33.42 / 3112.23 (24829 samples)
+  TimeRows page (whole run, refusals left out; the reads held at the start set the max): 11.74 / 22.90 / 35.03 / 3050.85 (22862 samples)
+  TimeEvents page (whole run, refusals left out; the reads held at the start set the max): 13.20 / 30.37 / 44.10 / 3134.09 (23026 samples)
+table: 34540 rows for 34540 events written
+pg_stat_user_tables (live, dead, inserted, inserted since vacuum, autovacuums, autoanalyzes, vacuums, analyzes, total bytes): 34025 | 2021 | 37727 | 22681 | 1 | 1 | 0 | 0 | 34381824
+autovacuum settings: autovacuum=on, autovacuum_analyze_scale_factor=0.1, autovacuum_analyze_threshold=50, autovacuum_naptime=60, autovacuum_vacuum_insert_scale_factor=0.2, autovacuum_vacuum_insert_threshold=1000
+invariant violations: 0

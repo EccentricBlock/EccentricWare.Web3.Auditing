@@ -706,6 +706,17 @@ The implementing agent's choices within the first answer:
 | Each warning has its own limit: one a minute for each writer, whatever the cause. | As for the other warnings without a cause or a status. | Awaiting confirmation |
 | A write its caller cancelled before the save is answered FAILED / `Cancelled` and is not warned about. | A caller's cancellation is not a fault. | Awaiting confirmation |
 
+### Decided during implementation (third increment): the soak run
+
+The work asked for a soak of concurrent writers and saturating readers on PostgreSQL that asserts no broken invariant and no timing or rate. The rows below are the implementing agent's choices. What the run does is on [the testing page](testing-and-measurement.md#the-soak-run).
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The soak injects no fault, so any FAILED or UNKNOWN write fails it. | An injected fault would make failures expected, and the run would have to say which failure each came from. Each fault is tested on its own in the light tier. | Awaiting confirmation |
+| Reads and writes share one pool of 13 connections, the smallest the sizing rule allows for a read limit of 8 and 4 concurrent writes, although hosts are told to give reads a factory of their own. | A separate pool could not show that the rule holds. | Awaiting confirmation |
+| The run starts by holding every admitted read on its connection while 200 events are written. | A flood of short reads alone made writes wait and never made one fail, with the read limit raised past the pool. | Awaiting confirmation |
+| One writer and one reader, 90 seconds after the held part, the writer's default timeouts. A read `Timeout` is counted and not asserted. | The length passes the one-minute autovacuum interval; a host gets the default timeouts; a read timeout is a matter of time. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

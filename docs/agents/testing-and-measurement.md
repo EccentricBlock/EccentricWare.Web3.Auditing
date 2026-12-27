@@ -22,12 +22,39 @@ The `Ef/*Postgres*` classes, and the PostgreSQL tests of the reader, run the EF 
 | Tier | Runs | Category | Holds |
 | --- | --- | --- | --- |
 | Light | In the default suite, so wherever the whole suite runs | `Postgres` | The migration helper, the script (also with the image's `psql`), a host's `Migrate`, schemas and collation, the receipt rules and the resolution read on a real key violation, concurrent writers, cancellation, command timeout, a terminated backend, connections that cannot be opened, a retrying execution strategy and a pooled context factory, the two fixtures' settings; the reader's contract tests, the warnings after a real unique violation and for a missing table, its isolation under a non-deterministic collation, its plans (custom and generic), cancellation, timeout and pool health, reads beside the writer, a schema of the host's own and the Npgsql byte accessor |
-| Large | Only with `AUDITING_PG_HEAVY=1`; in CI only the `postgres-heavy` job | `PostgresHeavy` | Four writers writing 25,000 keys each, 100,000 writes; the reader's plans over one scope of 1,000,000 rows and 10,000 scopes of 100 |
+| Large | Only with `AUDITING_PG_HEAVY=1`; in CI only the `postgres-heavy` job | `PostgresHeavy` | Four writers writing 25,000 keys each, 100,000 writes; the reader's plans over one scope of 1,000,000 rows and 10,000 scopes of 100; [the soak run](#the-soak-run) |
 
 - **Two fixtures.** The durable one replaces the module's `fsync=off`, `full_page_writes=off` and `synchronous_commit=off` with `on`; the fast one keeps them and is for no claim about durability. Each start reads the settings back with `SHOW` and fails on any difference, and proves with `docker port` that the port is bound to the loopback address only. The password is random per run; never write a connection string to a message, a log or a file.
 - **Lifetime.** A container starts on the first use of its fixture, at most one per fixture per run, and the assembly cleanup removes it (Testcontainers' reaper, left enabled, removes it if the run dies). Each test class has its own database, copied from a template whose audit table is the checked-in PostgreSQL script (the business table is made with `EnsureCreated`); each test has its own scope and connection pool. The migration tests take databases that start empty (`EmptyScopeAsync`).
 - **Writing one.** Hold a statement in the server with `PostgresScope.LockTableAsync` and wait for `WaitForABlockedBackendAsync`; never sleep and hope. Give the test a `[Timeout]` without cooperative cancellation: a write that waits on a slot that was never returned ignores a cancelled test token.
-- **Cost.** On one shared 16-CPU machine (25 December 2026, load average 3 to 8, image already pulled) the light tier took 14 to 15 s on its own, and the whole suite went from 17 to 18 s without these tests to 30 to 33 s with them, so about 13 s on each full run and about two minutes on a ten-run series. The large test took 36 to 50 s. These are observed wall times with no raw output kept. A first run also pulls the two images. On the hosted runner, one run (commit `c210230`): the default suite took 38 s and the large test 1 m 1 s. These times predate the read tests. With the migration tests (26 December 2026, the same machine, load average 4 to 9), the `Postgres` category took 17 s on its own (43 tests run) and the whole suite 31 to 34 s in ten consecutive runs. With the reader's tests (the same day, load average 4 to 8) the whole suite took 44 to 46 s in ten consecutive runs, and the two large tests 1 m 1 s together.
+- **Cost.** On one shared 16-CPU machine (25 December 2026, load average 3 to 8, image already pulled) the light tier took 14 to 15 s on its own, and the whole suite went from 17 to 18 s without these tests to 30 to 33 s with them, so about 13 s on each full run and about two minutes on a ten-run series. The large test took 36 to 50 s. These are observed wall times with no raw output kept. [The soak run](#the-soak-run), added on 27 December 2026, took 1 m 43 s to 1 m 54 s on its own on the same machine at higher loads. A first run also pulls the two images. On the hosted runner, one run (commit `c210230`): the default suite took 38 s and the large test 1 m 1 s. These times predate the read tests. With the migration tests (26 December 2026, the same machine, load average 4 to 9), the `Postgres` category took 17 s on its own (43 tests run) and the whole suite 31 to 34 s in ten consecutive runs. With the reader's tests (the same day, load average 4 to 8) the whole suite took 44 to 46 s in ten consecutive runs, and the two large tests 1 m 1 s together.
+
+### The soak run
+
+`EfPostgresSoakTests`, in the large tier, runs writers and far more readers than the reader admits against one database on the durable fixture, for 90 seconds, and asserts that no invariant broke. To run it alone and see its report (the lines that start `soak|`):
+
+```bash
+AUDITING_PG_HEAVY=1 dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~EfPostgresSoakTests" --logger "console;verbosity=detailed"
+```
+
+**Set-up.** One `NpgsqlDataSource` of 13 connections serves a pooled context factory for the writer and another for the reader. 13 is the smallest pool the [sizing rule](../reads.md#running-it-under-load) allows: `MaxConcurrentReads` 8 (the default) plus `MaxConcurrentWrites` 4 is below it. Hosts are told to give reads a factory of their own; sharing one is what puts the rule to the test. Eight callers write through one writer (timeouts at their defaults) and one event in ten is written twice at once. Thirty-two callers read through one reader (`MaxWaitingReads` 8), with all six queries, and wait 1 ms after a refusal. Four scopes use the same event and operation IDs, and each event's producer names its scope, so a row of another scope differs from the row asked for.
+
+The run has two parts. First, every admitted read is held on its open connection while 200 events are written. Then all of them run freely for the 90 seconds. The first part is what lets the run fail for the thing it is there for. Short reads give their connections back quickly: in a trial with 16 reads allowed on the 13 connections and none held, writes waited longer and none failed.
+
+**It asserts**, and nothing about time or rate:
+
+- every write is ACCEPTED, `Retained` for one call of each event and `DuplicateRetry` for a second one: no FAILED, no UNKNOWN and no COMMITTED (the writer does not assert a durable commit here);
+- every read is `Success`, `Saturated` or `Timeout` (a timeout is counted, not judged);
+- every returned row or event is the one written to the scope asked for under those keys, lies inside what was asked, and a walk never returns a row twice or out of order; a point read of an acknowledged event finds it;
+- no walk passes over an event of what was asked that was acknowledged before it began: not before or between the rows it returns, not after its last row when there is no next page, and a walk that stops at four pages with more to come has returned the event sought;
+- the table, read without the reader, holds one row for each event written, under its own scope with its own record, and no other;
+- the held reads hold as many connections as the read limit and no more, and still hold them after the last of those writes; in the 90 seconds reads were both admitted and refused; a resolution read ran, each of the six queries succeeded and each of the four walk queries followed a continuation.
+
+**No fault is injected**, so any FAILED or UNKNOWN is a violation, whatever its cause. Lost acknowledgements, terminated backends, exhausted pools and cancellations are tested one at a time in the light tier, where each receipt has one known cause.
+
+**It records** the image digest, the server settings, the container limits, the load averages, throughput, receipts by status and reason, read statuses by query, the share of reads refused, the process's allocated bytes (the harness included, so not a cost per call), service-time percentiles, and the audit table's `pg_stat_user_tables` counters with the autovacuum settings. [The raw output of two runs](../performance-data/soak-postgres.txt), the second with added CPU load, is kept. Both come from a shared, busy machine; the service times are closed-loop and are no budget.
+
+**It does not show** behaviour across a network, with a standby or a replica, with more than one writer or reader instance on a pool, on a table of millions of rows, with larger events, or over hours.
 
 ## Layout
 
@@ -696,6 +723,38 @@ A second review found that the warnings work had changed a receipt with no logge
 | the compare-and-swap replaced by an exchange whose result is still compared | `ACallerOvertakenWhileItClaimsTheMinutesEntry_LogsNothing_AndMovesNoWindow` |
 | a PostgreSQL read logged with the SQLite provider's name | `ARowOfAnotherScopeThatPostgresMatched_IsAnIntegrityWarning_NamingItsProvider` |
 
+### Soak run mutations
+
+Checked on 27 December 2026 in a scratch copy against [the soak run](#the-soak-run) alone, one edit at a time, rebuilt with `--no-incremental` after each (warnings not as errors), Docker available. The first fifteen ran before the check of the held connections was narrowed to the held part of the run; each of them that was killed was killed by invariant violations. A run that finds 20 violations stops early.
+
+The check that no walk passes over an acknowledged event was added later. The soak passed with each of the last three edits of the table before that check, and fails with each of them since. The two connection closes were run again and still survive it; the other rows were not run again, because the later checks only add to what is asserted.
+
+| Mutation | Result | What the soak reported |
+| --- | --- | --- |
+| the resolution read's record comparison inverted | killed | the second write of an event was `Failed/Conflict` |
+| a stored row resolved as absent | killed | the second write of an event was `Unknown` |
+| the writer admitting four writes in all | killed | writes `Failed/Saturated` |
+| PostgreSQL claimed durable without the assertion | killed | receipts `Committed` |
+| a receipt given without the save | killed | both writes of one event `Retained`, and acknowledged events not in the table |
+| every row stored under one scope | killed | writes `Unknown` and `Failed/Conflict` |
+| every save storing a new event ID | killed | both writes of one event `Retained`, and rows never written |
+| the script's table without its primary key | killed | both writes of one event `Retained`, and duplicate rows |
+| the stored fingerprint altered | killed | rows that were not the ones written, and `CorruptRecord` |
+| the reads' scope predicate matching other scopes (`=` to `>=`) | killed | `IntegrityViolation` |
+| the operation predicate matching other operations | killed | `IntegrityViolation` |
+| the time continuation repeating the cursor's row | killed | a row twice in one walk |
+| the operation continuation repeating the cursor's row | killed | a row twice in one walk |
+| the time order descending | killed | rows out of order in one walk |
+| the reader running its waiting reads too | killed | writes `Failed/StorageUnavailable`, and reads `StorageUnavailable` |
+| the reader not closing the connection it opened | killed outside the soak | nothing, it survives the soak; `APooledContextTheReaderUsed_KeepsNothingForItsNextUser` and `ALoggerStuckOnAWarning_HoldsNoSlotOrConnectionOfTheReader` fail |
+| the writer not closing the connection it opened | killed outside the soak | nothing, it survives the soak; `APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery` and `ALoggerStuckOnAWarning_HoldsNoPlaceOrConnectionOfTheWriter` fail |
+| the soak's pool made as small as the read limit, below the sizing rule | killed | writes `Failed/StorageUnavailable` |
+| every walk statement given a row limit of zero | killed | walks passing over acknowledged events |
+| no page given a next cursor, so that a walk stops after its first page | killed | walks passing over acknowledged events |
+| the time continuation skipping the row after the cursor | killed | time walks passing over acknowledged events |
+
+The soak cannot see the two connection closes: without the explicit close, the connection still goes back to the pool when the context is disposed, and writes went on without a failure. The light tier kills both, so the totals count them as killed.
+
 ### Mutation totals for the branch
 
 The counts below are of what the tables and lists on this page name. The areas count differently (an edit, a clause of a table row, a table row), so the total adds the counts each area lists and is not a count of distinct source mutations. An edit that survived at first and was killed after a test was added counts as killed. Survivors are the edits that still survive.
@@ -726,7 +785,8 @@ The counts below are of what the tables and lists on this page name. The areas c
 | The warnings, after review | 18 | 18 | 0 | the 18 rows of its table; the edits run again are not counted twice |
 | The `StorageUnavailable` warnings | 16 | 16 | 0 | the 16 rows of its table |
 | The warnings, second review | 7 | 7 | 0 | the 7 rows of its table |
-| **The branch** | **583** | **574** | **9** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 + 19 + 17 + 9 + 16 + 31 + 40 + 20 + 11 + 20 + 30 + 18 + 16 + 7 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 + 19 + 17 + 8 + 16 + 31 + 39 + 20 + 11 + 20 + 30 + 18 + 16 + 7 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 + 0 + 0 + 1 + 0 + 0 + 1 + 0 + 0 + 0 + 0 + 0 + 0 + 0 survived |
+| The soak run | 21 | 21 | 0 | the 21 rows of its table; two of them survive the soak and are killed by light-tier tests |
+| **The branch** | **604** | **595** | **9** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 + 19 + 17 + 9 + 16 + 31 + 40 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 + 19 + 17 + 8 + 16 + 31 + 39 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 + 0 + 0 + 1 + 0 + 0 + 1 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 survived |
 
 ## Verification matrix
 
@@ -779,11 +839,26 @@ Run on 26 December 2026 on the working tree with the read API, the fixes from it
 
 No benchmark was run: the soak and the BenchmarkDotNet benchmarks of the reads against the budgets are still to do, and the allocation figures are [one exploratory measurement](../performance-data/read-allocations.txt).
 
+### Results of the run for the soak
+
+Run on 27 December 2026 on the tree with the soak run added (Linux x64, SDK 10.0.116, `MSBUILDDISABLENODEREUSE=1`, a shared machine at load averages of about 12 to 50, Docker available), in a scratch copy, before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, one run | 1,234 passed, 0 failed, 3 skipped (the large PostgreSQL tests) |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,183 passed, 54 skipped by design, 0 failed |
+| The full suite with `AUDITING_PG_HEAVY=1` | 1,237 passed, 0 failed, 0 skipped |
+| The `postgres-heavy` job's test command | 3 passed in 4 m 25 s |
+| [The soak run](#the-soak-run) on the final code: three times on its own (one of them with sixteen CPU-bound processes added), once in the job's command and once in the full suite with `AUDITING_PG_HEAVY=1` | passed every time, with no invariant violation |
+
+Ten consecutive runs, the vulnerable-package check, the pack and the Native AOT publishes were not repeated: the change adds a test and documentation, and no package or library code.
+
 ## Continuous integration
 
 Two workflows exist in `.github/workflows` on the feature branch. **`release.yml` has not run on GitHub**, and its first run is the first release (or a dry run once it is on `main`). `ci.yml` has run once, on the pull request (run 51766212123, 25 December 2026): all eleven steps passed on an `ubuntu-24.04` runner. What follows is what the workflows are written to do, checked locally by running each shell step with the same flags and by `actionlint`; the one recorded run is that CI run.
 
-`ci.yml` (push to `main`, pull request, manual run; two jobs on `ubuntu-24.04`) has a `build-test-pack` job that installs only the SDK 10.0.1xx band into a private folder (the runner image's newer bands would otherwise satisfy `global.json`'s `latestFeature`), restores and builds the solution in Release (warnings are errors; the benchmark project is compiled, never run), runs the test suite with `--blame-hang-timeout 10m` and a TRX log, runs it again with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, fails if `dotnet list package --vulnerable --include-transitive` reports a vulnerable package, packs to a folder outside the checkout and runs `scripts/check-package.sh` on the result, and uploads the TRX files. That suite includes the light [PostgreSQL tests](#postgresql-tests). The second job, `postgres-heavy` (20 minute timeout), builds the same way and runs only the large PostgreSQL tests, with `AUDITING_PG_HEAVY=1` and `--filter "TestCategory=PostgresHeavy"`; it has run on GitHub (commit `c210230`, the large writer test), and the reader's million-row plan test, added since, has not. `WorkflowTests` holds its steps in order, that the variable is set there and nowhere else, that no condition or dependency can skip it, and that the category it selects exists (`dotnet test` succeeds when a filter matches nothing). `release.yml` repeats these gates (without the TRX logger) before it publishes: see [Releasing](change-checklist.md#releasing-through-releaseyml). The vulnerable-package step reads a live advisory feed, so a new advisory against any package (test and benchmark dependencies included) can fail pull requests and the release gates until it is fixed. What is still unverified until the first runs on GitHub is listed in [Releasing](change-checklist.md#releasing-through-releaseyml) under "Not verified until the first runs".
+`ci.yml` (push to `main`, pull request, manual run; two jobs on `ubuntu-24.04`) has a `build-test-pack` job that installs only the SDK 10.0.1xx band into a private folder (the runner image's newer bands would otherwise satisfy `global.json`'s `latestFeature`), restores and builds the solution in Release (warnings are errors; the benchmark project is compiled, never run), runs the test suite with `--blame-hang-timeout 10m` and a TRX log, runs it again with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, fails if `dotnet list package --vulnerable --include-transitive` reports a vulnerable package, packs to a folder outside the checkout and runs `scripts/check-package.sh` on the result, and uploads the TRX files. That suite includes the light [PostgreSQL tests](#postgresql-tests). The second job, `postgres-heavy` (20 minute timeout), builds the same way and runs only the large PostgreSQL tests, with `AUDITING_PG_HEAVY=1` and `--filter "TestCategory=PostgresHeavy"`; it has run on GitHub (commit `c210230`, the large writer test), and the reader's million-row plan test and the soak run, added since, have not. `WorkflowTests` holds its steps in order, that the variable is set there and nowhere else, that no condition or dependency can skip it, and that the category it selects exists (`dotnet test` succeeds when a filter matches nothing). `release.yml` repeats these gates (without the TRX logger) before it publishes: see [Releasing](change-checklist.md#releasing-through-releaseyml). The vulnerable-package step reads a live advisory feed, so a new advisory against any package (test and benchmark dependencies included) can fail pull requests and the release gates until it is fixed. What is still unverified until the first runs on GitHub is listed in [Releasing](change-checklist.md#releasing-through-releaseyml) under "Not verified until the first runs".
 
 What CI does **not** run, so it is still the verification matrix's job:
 
