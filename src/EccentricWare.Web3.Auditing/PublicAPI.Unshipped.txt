@@ -340,3 +340,9 @@ EccentricWare.Web3.Auditing.LogMirrorContent
 EccentricWare.Web3.Auditing.LogMirrorContent.Full = 2 -> EccentricWare.Web3.Auditing.LogMirrorContent
 EccentricWare.Web3.Auditing.LogMirrorContent.Keys = 1 -> EccentricWare.Web3.Auditing.LogMirrorContent
 EccentricWare.Web3.Auditing.LogMirrorContent.Outcome = 0 -> EccentricWare.Web3.Auditing.LogMirrorContent
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.Logger.get -> Microsoft.Extensions.Logging.ILogger?
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.Logger.init -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.Logger.get -> Microsoft.Extensions.Logging.ILogger?
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.Logger.init -> void
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.Logger.get -> Microsoft.Extensions.Logging.ILogger?
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.Logger.init -> void

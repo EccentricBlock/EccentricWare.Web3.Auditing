@@ -20,7 +20,7 @@ The short consumer contract is the [package README](../src/EccentricWare.Web3.Au
 | [Migrations](migrations.md) | Create the audit table with your own EF Core migrations or a SQL script, on SQLite or PostgreSQL, in a chosen schema. |
 | [Reading the audit table](reads.md) | Look up events by ID, operation or time: queries, pages and cursors, limits, outcomes, scope isolation and how to run it under load. |
 | [Memory writer](memory-writer.md) | Configure limits and understand eviction, retries, conflicts and counters. |
-| [Logging](logging.md) | Mirror events to `ILogger`: what ACCEPTED means there, content levels, event IDs and what the log pipeline changes about the data. |
+| [Logging](logging.md) | Mirror events to `ILogger` (what ACCEPTED means there, content levels, privacy), turn on the writers' and reader's warnings, and look up event IDs and fields. |
 | [Privacy and data handling](privacy-and-data-handling.md) | See what the package refuses to store and what the checks cannot catch. |
 | [Errors and outcomes](errors-and-outcomes.md) | Find every exception and receipt outcome and what to do about it. |
 | [Troubleshooting](troubleshooting.md) | Answer "why was this rejected" and "why is this a conflict". |

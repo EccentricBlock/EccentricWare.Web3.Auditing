@@ -35,7 +35,7 @@ public sealed class LogMirrorAuditWriterTests
         "CANARY_FINDING_7F3A", "CANARY_GAP_7F3A", "canary-evidence-7f3a", "canary-evidence-two",
     ];
 
-    private static Web3AuditEvent CanaryEvent() => new EventSpec
+    internal static Web3AuditEvent CanaryEvent() => new EventSpec
     {
         Scope = KeyCanaries[0],
         Producer = KeyCanaries[1],

@@ -22,4 +22,23 @@ internal static class Allocations
 
         return smallest;
     }
+
+    /// <summary>
+    /// The smallest batch of each call, to compare calls that can differ only in what they are given. They are measured in turn,
+    /// for three rounds, so that a method the JIT recompiles part way through does not count against one call only. A path that
+    /// throws can still differ by a few bytes for a while: assert a bound on such a path, not equality.
+    /// </summary>
+    public static long[] SmallestBatches(Action<int>[] calls)
+    {
+        long[] smallest = [.. calls.Select(_ => long.MaxValue)];
+        for (int round = 0; round < 3; round++)
+        {
+            for (int i = 0; i < calls.Length; i++)
+            {
+                smallest[i] = Math.Min(smallest[i], SmallestBatch(calls[i]));
+            }
+        }
+
+        return smallest;
+    }
 }

@@ -130,7 +130,7 @@ public sealed class PublicSurfaceTests
         Type options = typeof(EntityFrameworkCore.EfAuditReaderOptions);
         PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
         Assert.IsTrue(options.IsSealed);
-        Assert.HasCount(3, properties);
+        Assert.HasCount(4, properties);
         Assert.IsTrue(properties.All(p => p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))), "init-only");
     }
 
@@ -153,7 +153,7 @@ public sealed class PublicSurfaceTests
         PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
         Assert.IsTrue(options.IsSealed);
-        Assert.HasCount(7, properties);
+        Assert.HasCount(8, properties);
         foreach (PropertyInfo property in properties)
         {
             Assert.IsTrue(property.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)), $"{property.Name} must be init-only");

@@ -117,7 +117,7 @@ The table is checked against the constants in code. The writer defaults are tria
 
 ## The log mirror
 
-`LogMirrorAuditWriter` copies each event to `ILogger`, beside the writer that holds the evidence. It never returns COMMITTED, and its ACCEPTED means only that the logger call returned, not that anything is stored. Its default content level copies no scope or identifier. See [Logging](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/logging.md).
+`LogMirrorAuditWriter` copies each event to `ILogger`, beside the writer that holds the evidence. It never returns COMMITTED, and its ACCEPTED means only that the logger call returned, not that anything is stored. Its default content level copies no scope or identifier. Apart from it, the JSONL writer, the EF Core writer and the reader warn about their own trouble when you give them an `ILogger`. See [Logging](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/logging.md).
 
 ## Deferred
 

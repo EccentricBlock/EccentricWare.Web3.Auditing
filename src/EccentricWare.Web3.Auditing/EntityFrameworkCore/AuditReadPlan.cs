@@ -28,8 +28,8 @@ internal sealed record AuditStatement(string Text, IReadOnlyList<string> Paramet
 /// </summary>
 internal sealed class AuditReadPlan
 {
-    private const string SqliteProvider = "Microsoft.EntityFrameworkCore.Sqlite";
-    private const string PostgresProvider = "Npgsql.EntityFrameworkCore.PostgreSQL";
+    internal const string SqliteProvider = "Microsoft.EntityFrameworkCore.Sqlite";
+    internal const string PostgresProvider = "Npgsql.EntityFrameworkCore.PostgreSQL";
 
     private static readonly string[] Properties =
     [

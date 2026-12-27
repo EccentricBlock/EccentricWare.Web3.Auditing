@@ -38,7 +38,7 @@ internal readonly record struct AuditReadFilter(string Scope)
 /// (a name outside its vocabulary, a number out of range, an identifier over 64 bytes) fails the read instead.
 /// </para>
 /// </remarks>
-public sealed class AuditRowPage : IDisposable
+public sealed class AuditRowPage : IDisposable, IAuditReadOutcome
 {
     // Column order of every read command: AuditReadPlan builds it.
     private const int ScopeColumn = 0;

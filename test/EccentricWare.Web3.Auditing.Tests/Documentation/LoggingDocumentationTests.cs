@@ -36,6 +36,28 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void TheWarningTable_ListsEveryWarningMessageWithItsIdNameLevelAndFields()
+    {
+        List<string[]> rows = TableRows(LoggingPage, "| Event ID | Name | Level | Logged by | When | Fields |");
+        (string Source, string LoggedBy)[] sources = [("JsonlWriterLog", "JSONL writer"), ("EfWriterLog", "EF Core writer"), ("EfReaderLog", "Reader")];
+        var declared = LoggingContractTests.Messages()
+            .Where(m => m.Source != typeof(LogMirrorAuditWriter))
+            .OrderBy(m => m.Message.EventId)
+            .Select(m => (
+                Id: m.Message.EventId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Name: m.Message.EventName,
+                Level: m.Message.Level.ToString(),
+                LoggedBy: sources.Single(s => s.Source == m.Source.Name).LoggedBy,
+                // The fields are the method's parameters after the logger, in the order of the template.
+                Fields: string.Join(", ", m.Method.GetParameters().Skip(1).Select(p => char.ToUpperInvariant(p.Name![0]) + p.Name[1..]))))
+            .ToList();
+
+        CollectionAssert.AreEqual(
+            declared,
+            rows.Select(r => (Id: r[0], Name: (string?)r[1].Trim('`'), Level: r[2].Trim('`'), LoggedBy: r[3], Fields: r[5].Replace("`", string.Empty, StringComparison.Ordinal))).ToList());
+    }
+
+    [TestMethod]
     public void TheMirrorSettingsTable_ListsEveryOptionWithItsTypeAndDefault()
     {
         List<string[]> rows = TableRows(LoggingPage, "| Setting | Type | Default | Rule |");

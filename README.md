@@ -14,6 +14,7 @@ The package is the shared audit contract that the Chaindall host and the Securit
 - **Reads of that table.** By event ID, operation or time, for one scope at a time, in pages: rows without the record, or validated events ([Reading the audit table](docs/reads.md)).
 - **Bounded memory writer.** Volatile, with counted eviction, for tests and routes that accept losing evidence.
 - **Log mirror.** A copy of each event to `ILogger` at a content level you choose, beside the writer that holds the evidence. Never COMMITTED, and its ACCEPTED means only that the logger call returned ([Logging](docs/logging.md)).
+- **Warnings, if you give a logger.** The JSONL writer, the EF Core writer and the reader warn about their own trouble, at most once a minute for each condition, with nothing of an event in the entry ([Logging](docs/logging.md#warnings-from-the-writers-and-the-reader)).
 - **Honest durability.** A writer claims the weakest level it can keep, and only a writer that has checked the settings that make a commit durable returns COMMITTED. For the EF Core writer on SQLite that is a check on every write: `synchronous` is FULL or EXTRA on its own connection, the journal mode is `delete`, `truncate`, `persist` or `wal`, and the database is a file. It cannot check the file system or the disk cache.
 
 ## The writers at a glance

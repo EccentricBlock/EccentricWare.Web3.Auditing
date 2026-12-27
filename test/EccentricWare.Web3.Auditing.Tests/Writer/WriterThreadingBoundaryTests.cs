@@ -72,6 +72,22 @@ public sealed class WriterThreadingBoundaryTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public void TheDiagnostics_SpaceTheirEntriesByTimestamps_NeverByATimerOrAnotherThread()
+    {
+        Type[] diagnostics =
+        [
+            .. new[] { "LogSignal", "JsonlWriterLog", "LoggedException" }.Select(name => typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing." + name, throwOnError: true)!),
+            .. new[] { "EfWriterLog", "EfReaderLog" }.Select(name => typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing.EntityFrameworkCore." + name, throwOnError: true)!),
+        ];
+
+        List<string> offences = [.. diagnostics.SelectMany(Offences)];
+
+        Assert.IsEmpty(offences, string.Join(Environment.NewLine, offences));
+        Assert.IsTrue(ReferenceScanner.UsedMembers(diagnostics[0]).Any(m => m.Name == nameof(TimeProvider.GetTimestamp)), "the scan reads the limiter's own calls");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public void TheScan_ReadsTheWritersOwnCalls_SoAClean_ResultProvesSomething()
     {
         foreach (Type writer in WriterTypes)

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
 /// <summary>
@@ -55,4 +57,14 @@ public sealed class EfAuditReaderOptions
     /// that has started.
     /// </summary>
     public TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
+
+    /// <summary>
+    /// Where the reader logs its warnings, or <see langword="null"/> (the default) for no logging. It warns for a refused read, an
+    /// integrity violation and a read over one second, never with anything of a request, a row, SQL text or an exception message.
+    /// Create it under the category <c>EccentricWare.Web3.Auditing</c> to filter the package's warnings together.
+    /// </summary>
+    public ILogger? Logger { get; init; }
+
+    // The clock that times reads and spaces the warnings. Tests replace it.
+    internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 }

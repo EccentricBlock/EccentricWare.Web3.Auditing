@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
 /// <summary>
@@ -62,4 +64,16 @@ public sealed class EfAuditWriterOptions
     /// <see cref="AuditReceiptStatus.Accepted"/>. SQLite ignores this setting: the writer verifies its own settings.
     /// </summary>
     public bool AssertDurableCommit { get; init; }
+
+    /// <summary>
+    /// Where the writer logs its warnings, or <see langword="null"/> (the default) for no logging. It warns for an UNKNOWN receipt,
+    /// for a write stored without verified durability, for a saturated refusal and for a database it cannot use before the save,
+    /// never once per write, and never with anything of
+    /// an event, SQL text, a connection string or an exception message. Create it under the category
+    /// <c>EccentricWare.Web3.Auditing</c> to filter the package's warnings together.
+    /// </summary>
+    public ILogger? Logger { get; init; }
+
+    // The clock that spaces the warnings. Tests replace it.
+    internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 }

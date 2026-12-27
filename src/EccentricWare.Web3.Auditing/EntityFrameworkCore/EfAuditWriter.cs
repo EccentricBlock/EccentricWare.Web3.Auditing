@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
 
 // Every catch (Exception) below classifies a failure by where it happened: before the save began (nothing stored), after it began
 // (one resolution read), or while cleaning up (ignored, because the receipt is already decided). None hides a failure from the caller:
@@ -56,6 +57,14 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
 /// </para>
 /// <para>
+/// <b>Diagnostics.</b> With <see cref="EfAuditWriterOptions.Logger"/> set, it logs a warning for an UNKNOWN receipt, for a write
+/// stored without verified durability, for a write refused as saturated and for one refused as
+/// <see cref="AuditReceiptReason.StorageUnavailable"/>: at once, then at most once a minute each. The logger
+/// runs on the calling thread, after the write has given back its admission place and its connections, so a stuck one holds up its
+/// own caller and no other write; only <c>IsEnabled</c> is asked while they are held. A failing logger changes no receipt. No entry
+/// holds anything of an event or an exception message.
+/// </para>
+/// <para>
 /// <b>Record column.</b> The <c>record</c> column must store Unicode and compare ordinally and case-sensitively. A non-Unicode column
 /// turns non-ASCII text into a replacement character, and every retry of such an event is then reported as a conflict.
 /// </para>
@@ -85,7 +94,13 @@ public sealed class EfAuditWriter<
     // The resolution read, compiled once for each model the factory's contexts have had.
     private readonly ConditionalWeakTable<IModel, Func<TContext, string, string, CancellationToken, Task<string?>>> _recordQueries = [];
 
+    // Null without a logger.
+    private readonly EfWriterLog? _log;
+
     private int _inFlight;
+
+    // The provider of the last context a durability check looked at, kept only for the log.
+    private string? _provider;
 
     /// <summary>Creates a writer. The options are validated and copied.</summary>
     /// <param name="contextFactory">Creates a clean context for each write, on its own connection. It is also used for the resolution read.</param>
@@ -107,6 +122,7 @@ public sealed class EfAuditWriter<
         int maxWaitingWrites = options.MaxWaitingWrites;
         TimeSpan commandTimeout = options.CommandTimeout;
         TimeSpan resolutionTimeout = options.ResolutionTimeout;
+        ILogger? logger = options.Logger;
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEventBytes, MemoryAuditWriterOptions.MinimumEventBytes, nameof(options.MaxEventBytes));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxConcurrentWrites, nameof(options.MaxConcurrentWrites));
         ArgumentOutOfRangeException.ThrowIfNegative(maxWaitingWrites, nameof(options.MaxWaitingWrites));
@@ -124,6 +140,7 @@ public sealed class EfAuditWriter<
         _resolutionTimeoutSeconds = WholeSeconds(resolutionTimeout);
         _resolutionTimeout = resolutionTimeout;
         _assertDurableCommit = options.AssertDurableCommit;
+        _log = logger is null ? null : new EfWriterLog(logger, options.TimeProvider, WriterId);
     }
 
     /// <summary>
@@ -188,9 +205,11 @@ public sealed class EfAuditWriter<
         // Admission costs one compare-and-swap: a refused write builds nothing and touches no database.
         if (!TryAdmit())
         {
+            _log?.Saturated();
             return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, entry);
         }
 
+        AuditReceipt receipt;
         try
         {
             try
@@ -204,7 +223,7 @@ public sealed class EfAuditWriter<
 
             try
             {
-                return await WriteAdmittedAsync(entry, ct).ConfigureAwait(false);
+                receipt = await WriteAdmittedAsync(entry, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -215,6 +234,26 @@ public sealed class EfAuditWriter<
         {
             Interlocked.Decrement(ref _inFlight);
         }
+
+        // Logged once the write has given its places back, so that a stuck sink holds up this caller and no other write. This
+        // writer answers ACCEPTED only when durability is not verified.
+        if (_log is not null)
+        {
+            if (receipt.Status == AuditReceiptStatus.Accepted)
+            {
+                _log.DurabilityNotVerified(_provider);
+            }
+            else if (receipt.Status == AuditReceiptStatus.Unknown)
+            {
+                _log.Unknown();
+            }
+            else if (receipt.Reason == AuditReceiptReason.StorageUnavailable)
+            {
+                _log.StorageUnavailable();
+            }
+        }
+
+        return receipt;
     }
 
     private async ValueTask<AuditReceipt> WriteAdmittedAsync(Web3AuditEvent entry, CancellationToken ct)
@@ -224,13 +263,16 @@ public sealed class EfAuditWriter<
         {
             context = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return NothingStored(entry, ct);
+            return NothingStored(entry, ex, ct);
         }
 
-        // Both are set once the save is about to begin, and read after the context is released if the save then fails.
-        Web3AuditRecord row;
+        // Both are set once the save is about to begin, and read after the context is released if the save then fails. The first is
+        // the row and, once the save has thrown while warnings are wanted, the exception with it: one slot, so that a writer that
+        // wants none carries nothing more across its awaits and allocates nothing for the log. The row's record is read only when
+        // the outcome is resolved, so that a record a host's interceptor rewrote is compared as it was saved.
+        object unsettled;
         bool durable;
         try
         {
@@ -254,13 +296,14 @@ public sealed class EfAuditWriter<
                 // through the context's execution strategy, so a host that retries keeps its retries of the opening.
                 await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
                 durable = await IsDurableAsync(context, ct).ConfigureAwait(false);
-                row = Web3AuditRecord.From(entry);
+                Web3AuditRecord row = Web3AuditRecord.From(entry);
                 context.Set<Web3AuditRecord>().Add(row);
+                unsettled = row;
                 ct.ThrowIfCancellationRequested();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return NothingStored(entry, ct);
+                return NothingStored(entry, ex, ct);
             }
 
             try
@@ -268,9 +311,13 @@ public sealed class EfAuditWriter<
                 await context.SaveChangesAsync(ct).ConfigureAwait(false);
                 return Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, entry);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // The save began, so the row may or may not be stored: resolved below.
+                if (_log is not null && _log.Enabled())
+                {
+                    unsettled = new FailedSave((Web3AuditRecord)unsettled, ex);
+                }
             }
         }
         finally
@@ -284,11 +331,11 @@ public sealed class EfAuditWriter<
 
         // One portable rule resolves every exception from the save. The save's context and its connection are released by now, so the
         // read does not need a second one.
-        return await ResolveAsync(entry, row.Record, durable).ConfigureAwait(false);
+        return await ResolveAsync(entry, unsettled, durable).ConfigureAwait(false);
     }
 
     // One read of the stored record for this key, on a fresh context, bounded by its own timeout and not by the caller's token.
-    private async ValueTask<AuditReceipt> ResolveAsync(Web3AuditEvent entry, string record, bool durable)
+    private async ValueTask<AuditReceipt> ResolveAsync(Web3AuditEvent entry, object unsettled, bool durable)
     {
         try
         {
@@ -309,15 +356,18 @@ public sealed class EfAuditWriter<
 
             if (stored is null)
             {
+                _log?.Note((unsettled as FailedSave)?.Error, resolutionError: null);
                 return Receipt(AuditReceiptStatus.Unknown, AuditReceiptReason.None, entry);
             }
 
-            return string.Equals(stored, record, StringComparison.Ordinal)
+            Web3AuditRecord row = unsettled as Web3AuditRecord ?? ((FailedSave)unsettled).Row;
+            return string.Equals(stored, row.Record, StringComparison.Ordinal)
                 ? Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry, entry)
                 : Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Conflict, entry);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _log?.Note((unsettled as FailedSave)?.Error, ex);
             return Receipt(AuditReceiptStatus.Unknown, AuditReceiptReason.None, entry);
         }
     }
@@ -326,7 +376,14 @@ public sealed class EfAuditWriter<
     // provider: only when the host asserted it.
     private async ValueTask<bool> IsDurableAsync(TContext context, CancellationToken ct)
     {
-        if (!string.Equals(context.Database.ProviderName, SqliteProviderName, StringComparison.Ordinal))
+        // Read once: EF Core builds the name anew at every reading.
+        string? provider = context.Database.ProviderName;
+        if (_log is not null)
+        {
+            _provider = provider;
+        }
+
+        if (!string.Equals(provider, SqliteProviderName, StringComparison.Ordinal))
         {
             return _assertDurableCommit;
         }
@@ -374,9 +431,17 @@ public sealed class EfAuditWriter<
             || name.Equals("persist", StringComparison.OrdinalIgnoreCase)
             || name.Equals("wal", StringComparison.OrdinalIgnoreCase));
 
-    // The failure happened before the save began: nothing was stored.
-    private AuditReceipt NothingStored(Web3AuditEvent entry, CancellationToken ct) =>
-        Receipt(AuditReceiptStatus.Failed, ct.IsCancellationRequested ? AuditReceiptReason.Cancelled : AuditReceiptReason.StorageUnavailable, entry);
+    // The failure happened before the save began: nothing was stored. A cancelled caller is not a fault and is not logged.
+    private AuditReceipt NothingStored(Web3AuditEvent entry, Exception error, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested)
+        {
+            return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, entry);
+        }
+
+        _log?.NoteUnavailable(error);
+        return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable, entry);
+    }
 
     private AuditReceipt Receipt(AuditReceiptStatus status, AuditReceiptReason reason, Web3AuditEvent entry) =>
         AuditReceipt.ForValidated(status, reason, WriterId, entry);
@@ -423,6 +488,9 @@ public sealed class EfAuditWriter<
 
         return false;
     }
+
+    // A save that threw, for the resolution read and the log.
+    private sealed record FailedSave(Web3AuditRecord Row, Exception Error);
 
     // EF Core truncates a TimeSpan to whole seconds, so 200 ms would become 0, which providers read as "no timeout" or "do not wait".
     // The writer rounds up before it calls SetCommandTimeout, which keeps every positive timeout positive.

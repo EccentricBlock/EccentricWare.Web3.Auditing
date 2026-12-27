@@ -1,0 +1,129 @@
+Native AOT and trimming check of the writers' and reader's warnings, the two StorageUnavailable warnings (2002 and 2103) among them
+Date: 27 December 2026, by hand, each publish run once, on the code after the second review. Evidence for docs/compatibility-and-versioning.md ("Trimming and Native AOT"). Not an automated test. This replaces the record of 26 December 2026, which was made before warnings 2002 and 2103 existed.
+Machine and tools: Linux x64, a shared machine; .NET SDK 10.0.116; ILCompiler 10.0.16, `-r linux-x64`.
+Project: a scratch copy of the shipping project (not a packed package) referenced by ProjectReference from scratch consumers, under the repository's Directory.Build.props and central package pins. Restore used a NuGet.config with ONE source, the local package cache. Local paths are removed.
+Consumers: "lite" uses MemoryAuditWriter and JsonlAuditWriter with a Logger: over a directory holding a cut-off file (warning 2000), and over a directory removed before the first write (warning 2002). "reads" is the EF consumer of aot-reads.txt with a Logger on the reader and the writer, plus a read with a bad cursor (3000), a write with synchronous=OFF (2101) and a write to a database in a directory that does not exist (2103); its compiled model is the default one checked in under the tests. The logger prints each entry. Both consumers set InvariantGlobalization.
+Limits: one platform, one SDK, one run of each, SQLite only, a logger of the consumers' own (no provider package). Not raised in any run: warnings 2001, 2100, 2102, 3001 and 3002. The "reads" consumer was published with the default compiled model only, not with the one generated for Native AOT and not without one.
+
+Commands (each after removing bin and obj):
+dotnet publish <consumer> -c Release -r linux-x64 -o <out> with, per scenario,
+  lite-native    lite.csproj   -p:PublishAot=true
+  lite-trimmed   lite.csproj   -p:PublishAot=false -p:PublishTrimmed=true --self-contained
+  lite-rooted    lite.csproj   -p:PublishAot=true -p:RootAll=true -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false
+  reads-strict   reads.csproj  -p:PublishAot=true
+  reads-native   reads.csproj  -p:PublishAot=true -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false
+  reads-trimmed  reads.csproj  -p:PublishTrimmed=true --self-contained -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false
+RootAll adds <TrimmerRootAssembly Include="EccentricWare.Web3.Auditing" />, so ILC analyses every type of the package.
+
+Publish results:
+  lite-native    exit 0, no warning, no EF Core file in the output and no "Microsoft.EntityFrameworkCore" string in the binary.
+  lite-trimmed   exit 0, no warning, no EF Core file in the output.
+  lite-rooted    exit 0, 124 distinct trim and AOT warning lines, 0 of them naming this package.
+  reads-strict   exit 1, nothing published. 12 distinct errors (IL2026 and IL3050), all at the consumer's own call sites (the reader and writer constructors, AddWeb3Auditing and EF Core's DbContext constructor).
+  reads-native   exit 0, 589 distinct trim and AOT warning lines. The 20 that name this package or the consumer's namespace under it are at the consumer's own call sites; none is inside this package.
+  reads-trimmed  exit 0, 463 distinct trim and AOT warning lines, 11 naming it, all at the consumer's own call sites; none inside this package.
+
+Run output (each exit 0):
+
+lite-native:
+  log 2000 JsonlWriterDegraded: Audit writer jsonl:6a4e389548c04f97bb258227d343915c is degraded: IncompleteTail, exception (null). 0 more since the last entry.
+jsonl: Accepted / Retained; memory: Accepted / Retained
+  log 2002 JsonlWriterUnavailable: Audit writer jsonl:25836507d7ca4ce1a6903971c83c727d could not open a new audit file and wrote nothing, exception DirectoryNotFoundException. 0 more since the last entry.
+directory gone (warning 2002): Failed / StorageUnavailable
+
+lite-trimmed:
+  log 2000 JsonlWriterDegraded: Audit writer jsonl:e484b08d9f8d4f3f9a765813f12bccbd is degraded: IncompleteTail, exception (null). 0 more since the last entry.
+jsonl: Accepted / Retained; memory: Accepted / Retained
+  log 2002 JsonlWriterUnavailable: Audit writer jsonl:404135d56e604a9195dc9d73b6737313 could not open a new audit file and wrote nothing, exception DirectoryNotFoundException. 0 more since the last entry.
+directory gone (warning 2002): Failed / StorageUnavailable
+
+reads-native (every read worked; all three writes failed before the save and logged warning 2103, so warning 2101 was not reached. The first two failed with InvalidOperationException, which for this compiled model aot-reads.txt records as EF Core's model building; the third with SqliteException, its database being one that cannot be opened):
+start
+rows by id: Success 1 [evt-2 security.engine op-1 2 attempt-1 Decision 10:00:02.000 Deny True 43f0a3dd2ebd4948 v1]
+rows by time, two pages: Success [evt-1 security.engine op-1 1 attempt-1 Decision 10:00:01.000 Deny True 320b7f6cca2ecead v1] [evt-2 security.engine op-1 2 attempt-1 Decision 10:00:02.000 Deny True 43f0a3dd2ebd4948 v1]| Success [evt-3 security.engine op-1 3 attempt-1 Decision 10:00:03.000 Deny True 2d5b447a1d5dbf23 v1]
+rows by operation: Success [evt-1 security.engine op-1 1 attempt-1 Decision 10:00:01.000 Deny True 320b7f6cca2ecead v1] [evt-2 security.engine op-1 2 attempt-1 Decision 10:00:02.000 Deny True 43f0a3dd2ebd4948 v1] [evt-3 security.engine op-1 3 attempt-1 Decision 10:00:03.000 Deny True 2d5b447a1d5dbf23 v1]
+events by time (raw command): Success evt-1,evt-2,evt-3
+events by operation (raw command): Success evt-1,evt-2,evt-3
+event by id (raw command): Success evt-3
+  log 2103 EfWriterUnavailable: Audit writer ef:4df501d2517e4a1f9237fc47dd87d094 could not use the database before the save and stored nothing: exception InvalidOperationException (error code (null), SQL state (null)). 0 more since the last entry.
+writer retry (compiled resolution query): Failed / StorageUnavailable
+  log 3000 EfReaderRefused: An audit read (Time) returned nothing: InvalidCursor, exception (null) (error code (null), SQL state (null)). 0 more since the last entry.
+bad cursor (warning 3000): InvalidCursor
+  log 2103 EfWriterUnavailable: Audit writer ef:4b95817edd27446c9df26f7b4a37cdb6 could not use the database before the save and stored nothing: exception InvalidOperationException (error code (null), SQL state (null)). 0 more since the last entry.
+unverified write (warning 2101): Failed / StorageUnavailable
+  log 2103 EfWriterUnavailable: Audit writer ef:605f29a287cd4a75901e6f7af85ac4e2 could not use the database before the save and stored nothing: exception SqliteException (error code -2147467259, SQL state (null)). 0 more since the last entry.
+database in a missing directory (warning 2103): Failed / StorageUnavailable
+
+reads-trimmed (reads, writes and every warning raised here worked):
+start
+rows by id: Success 1 [evt-2 security.engine op-1 2 attempt-1 Decision 10:00:02.000 Deny True 43f0a3dd2ebd4948 v1]
+rows by time, two pages: Success [evt-1 security.engine op-1 1 attempt-1 Decision 10:00:01.000 Deny True 320b7f6cca2ecead v1] [evt-2 security.engine op-1 2 attempt-1 Decision 10:00:02.000 Deny True 43f0a3dd2ebd4948 v1]| Success [evt-3 security.engine op-1 3 attempt-1 Decision 10:00:03.000 Deny True 2d5b447a1d5dbf23 v1]
+rows by operation: Success [evt-1 security.engine op-1 1 attempt-1 Decision 10:00:01.000 Deny True 320b7f6cca2ecead v1] [evt-2 security.engine op-1 2 attempt-1 Decision 10:00:02.000 Deny True 43f0a3dd2ebd4948 v1] [evt-3 security.engine op-1 3 attempt-1 Decision 10:00:03.000 Deny True 2d5b447a1d5dbf23 v1]
+events by time (raw command): Success evt-1,evt-2,evt-3
+events by operation (raw command): Success evt-1,evt-2,evt-3
+event by id (raw command): Success evt-3
+writer retry (compiled resolution query): Committed / DuplicateRetry
+  log 3000 EfReaderRefused: An audit read (Time) returned nothing: InvalidCursor, exception (null) (error code (null), SQL state (null)). 0 more since the last entry.
+bad cursor (warning 3000): InvalidCursor
+  log 2101 EfWriterNotVerified: Audit writer ef:c29ad4357a1645fd89f15428be59a336 answered ACCEPTED: the row is stored, by this write or an earlier one, and its durability is not verified, on provider Microsoft.EntityFrameworkCore.Sqlite. 0 more since the last entry.
+unverified write (warning 2101): Accepted / Retained
+  log 2103 EfWriterUnavailable: Audit writer ef:bd17f3c6f21c4484a739e3808d5b90da could not use the database before the save and stored nothing: exception SqliteException (error code -2147467259, SQL state (null)). 0 more since the last entry.
+database in a missing directory (warning 2103): Failed / StorageUnavailable
+
+Consumer "lite" (the logger class is shared with "reads"):
+using Microsoft.Extensions.Logging;
+
+sealed class PrintingLogger : ILogger
+{
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Console.WriteLine($"  log {eventId.Id} {eventId.Name}: {formatter(state, exception)}");
+}
+
+using EccentricWare.Web3.Auditing;
+
+string root = Path.Combine(args.Length > 0 ? args[0] : Path.GetTempPath(), "aot-lite-" + Guid.NewGuid().ToString("N"));
+string cut = Path.Combine(root, "cut");
+string gone = Path.Combine(root, "gone");
+Web3AuditEvent entry = new(
+    Web3AuditEventKind.Decision, "tenant-a", "security.engine", "evt-00000001", "op-00000001", 0, "attempt-1",
+    new DateTimeOffset(2026, 12, 27, 10, 0, 0, TimeSpan.Zero), disposition: AuditDisposition.Deny, actionWithheld: true);
+
+MemoryAuditWriter memory = new(new MemoryAuditWriterOptions());
+AuditReceipt m = await memory.WriteAsync(entry, CancellationToken.None);
+
+// A file with a cut-off last line, for the writer that starts over it.
+using (JsonlAuditWriter first = new(new JsonlAuditWriterOptions { DirectoryPath = cut }))
+{
+    _ = await first.WriteAsync(entry, CancellationToken.None);
+}
+
+File.AppendAllText(Directory.GetFiles(cut, "audit-*.jsonl").Single(), "{\"cut");
+AuditReceipt j;
+using (JsonlAuditWriter jsonl = new(new JsonlAuditWriterOptions { DirectoryPath = cut, Logger = new PrintingLogger() }))
+{
+    j = await jsonl.WriteAsync(entry, CancellationToken.None);
+}
+
+Console.WriteLine($"jsonl: {j.Status} / {j.Reason}; memory: {m.Status} / {m.Reason}");
+
+// A directory that is gone when the first file is to be opened.
+AuditReceipt g;
+using (JsonlAuditWriter unavailable = new(new JsonlAuditWriterOptions { DirectoryPath = gone, Logger = new PrintingLogger() }))
+{
+    Directory.Delete(gone, recursive: true);
+    g = await unavailable.WriteAsync(entry, CancellationToken.None);
+}
+
+Console.WriteLine($"directory gone (warning 2002): {g.Status} / {g.Reason}");
+Directory.Delete(root, recursive: true);
+return j.Status == AuditReceiptStatus.Accepted && g.Reason == AuditReceiptReason.StorageUnavailable ? 0 : 1;
+
+Consumer "reads": the program of aot-reads.txt with `Logger = new PrintingLogger()` on the reader's and the writer's options, the model always taken from the compiled model, and after the writer retry:
+  a read by time with cursor "!";
+  a write of a fourth event through a factory whose connection interceptor runs PRAGMA synchronous=OFF;
+  a write of a fifth event through a factory whose Data Source is in a directory that does not exist.

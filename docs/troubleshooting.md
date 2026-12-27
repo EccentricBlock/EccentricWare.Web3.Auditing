@@ -50,6 +50,10 @@ The route accepts only a writer that reports `Durable`, with the identity you co
 
 Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either; the JSONL writer and the EF Core writer do ([JSONL](#jsonl-writer), [EF Core](#ef-core-writer)). See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
 
+## How do I hear that the writer or reader is in trouble?
+
+Set `Logger` in its options ([Logging](logging.md#warnings-from-the-writers-and-the-reader)). Warnings are off by default. An unavailable database or directory is one of the conditions: the JSONL writer logs `JsonlWriterUnavailable` (2002), the EF Core writer `EfWriterUnavailable` (2103) and the reader `EfReaderRefused` (3000) with the status `StorageUnavailable`. A condition is logged at once and then at most once a minute, so count receipts or read statuses if you need every occurrence.
+
 ## Why does the log mirror answer FAILED / `StorageUnavailable`?
 
 `Information` is not enabled for the category `EccentricWare.Web3.Auditing.Mirror`, so nothing was handed over. Check the host's log filters. A rule for `EccentricWare.Web3.Auditing` matches by prefix and covers the mirror too: add a rule for the mirror's own category ([Logging](logging.md#receipts)).
@@ -116,7 +120,7 @@ It is a misconfiguration, and the writer stored nothing. Three causes: an ambien
 
 ### Why FAILED / `StorageUnavailable` every time?
 
-Something fails before the save: the factory throws, the connection cannot be opened (for SQLite a wrong path, a missing directory or a permission; for a server one that cannot be reached, a database that does not exist or a pool with no free connection) or the durability check fails (including a lock timeout in a rollback-journal database, where a PRAGMA waits up to `CommandTimeout` and then gives up). The writer does not say which, by design: it returns the receipt and stores nothing. Run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
+Something fails before the save: the factory throws, the connection cannot be opened (for SQLite a wrong path, a missing directory or a permission; for a server one that cannot be reached, a database that does not exist or a pool with no free connection) or the durability check fails (including a lock timeout in a rollback-journal database, where a PRAGMA waits up to `CommandTimeout` and then gives up). The receipt does not say which, by design: nothing was stored. With a `Logger` set, the writer's [warning 2103](logging.md#warnings-from-the-writers-and-the-reader) names the exception's type and, for a database exception, its error code and `SqlState`, and never its message. For the message, run the factory and open the connection yourself. The writer never creates the database file's directory or the schema, so a missing table is a save failure, not a `StorageUnavailable`. The resolution read fails on the missing table too, so the receipt is UNKNOWN / `None`: create the schema with your migrations first.
 
 ### Why UNKNOWN from the EF Core writer?
 

@@ -218,11 +218,18 @@ public sealed partial class DocumentationTests
         foreach (string[] row in rows)
         {
             PropertyInfo property = typeof(EfAuditReaderOptions).GetProperty(row[0].Trim('`'))!;
-            Assert.AreEqual(property.PropertyType == typeof(int) ? "int" : property.PropertyType.Name, row[1].Trim('`'), property.Name);
-            object value = property.GetValue(defaults)!;
+            bool nullable = new NullabilityInfoContext().Create(property).ReadState == NullabilityState.Nullable;
+            Assert.AreEqual((property.PropertyType == typeof(int) ? "int" : property.PropertyType.Name) + (nullable ? "?" : string.Empty), row[1].Trim('`'), property.Name);
+            object? value = property.GetValue(defaults);
+            if (row[2] == "`null`")
+            {
+                Assert.IsNull(value, property.Name);
+                continue;
+            }
+
             string constant = row[2].Trim('`').Split(' ')[0].Trim('`');
             long documented = ReadConstant("EfAuditReaderOptions." + constant);
-            Assert.AreEqual(value is TimeSpan time ? (long)time.TotalSeconds : (int)value, documented, property.Name);
+            Assert.AreEqual(value is TimeSpan time ? (long)time.TotalSeconds : (int)value!, documented, property.Name);
         }
     }
 

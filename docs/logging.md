@@ -1,6 +1,6 @@
 # Logging
 
-How to copy audit events into your log with `LogMirrorAuditWriter`: what it claims, what each content level puts into the log, the event IDs, and what a log pipeline changes about the data. Terms are in the [glossary](glossary-and-context.md).
+What the package puts into your log, in two independent parts: the [log mirror](#what-the-mirror-is-for), a writer that copies audit events, and the [warnings](#warnings-from-the-writers-and-the-reader) of the JSONL writer, the EF Core writer and the reader. Neither is evidence. Terms are in the [glossary](glossary-and-context.md).
 
 ## What the mirror is for
 
@@ -79,3 +79,48 @@ Each level is one entry per event at `Information`, with its own event ID and na
 ## Cost
 
 With `Information` disabled for the category, or at `Outcome` or `Keys`, a write allocates its receipt and nothing else in the package; what your providers allocate to format and keep an entry is theirs. `Full` also builds the record text and the fingerprint text on every write. No latency or throughput is claimed: it is the cost of your logger.
+
+## Warnings from the writers and the reader
+
+The JSONL writer, the EF Core writer and the reader can warn when something needs an operator. Each takes an optional `ILogger` in its options, `Logger`, which is `null` by default: then nothing is logged and nothing is spent. Create the logger under the category `EccentricWare.Web3.Auditing`, so that one filter covers the package's warnings. Read [the note on filters](#receipts) if you also use the mirror: that category is a prefix of the mirror's.
+
+<!-- sample: log-warnings -->
+```csharp
+public static JsonlAuditWriter CreateWriterThatWarns(string directory, ILoggerFactory loggerFactory) => new(new JsonlAuditWriterOptions
+{
+    DirectoryPath = directory,
+    Logger = loggerFactory.CreateLogger("EccentricWare.Web3.Auditing"),
+});
+```
+
+A warning reports a condition and never one write or read. Every entry is a `Warning`.
+
+| Event ID | Name | Level | Logged by | When | Fields |
+| --- | --- | --- | --- | --- | --- |
+| 2000 | `JsonlWriterDegraded` | `Warning` | JSONL writer | A write failed during or after the call, a file could not be closed, or, when the writer started, the newest file ended in an incomplete line or its end could not be read. | `WriterId`, `Cause`, `ExceptionType`, `Suppressed` |
+| 2001 | `JsonlRetentionFailed` | `Warning` | JSONL writer | A file could not be deleted, or the files could not be listed: the directory can exceed its quota. | `WriterId`, `ExceptionType`, `Suppressed` |
+| 2002 | `JsonlWriterUnavailable` | `Warning` | JSONL writer | It returned FAILED / `StorageUnavailable`: a new file could not be opened, so nothing was written. | `WriterId`, `ExceptionType`, `Suppressed` |
+| 2100 | `EfWriterUnknown` | `Warning` | EF Core writer | It returned UNKNOWN: a save failed and the one read could not settle it. | `WriterId`, `ExceptionType`, `ErrorCode`, `SqlState`, `ResolutionExceptionType`, `Suppressed` |
+| 2101 | `EfWriterNotVerified` | `Warning` | EF Core writer | It returned ACCEPTED: the row is stored, by this write or, on a duplicate retry, by an earlier one, and durability is not verified, so no gate that needs COMMITTED opens. | `WriterId`, `ProviderName`, `Suppressed` |
+| 2102 | `EfWriterSaturated` | `Warning` | EF Core writer | It refused a write at its admission limit. | `WriterId`, `Suppressed` |
+| 2103 | `EfWriterUnavailable` | `Warning` | EF Core writer | It returned FAILED / `StorageUnavailable`: something failed before the save began (the factory, the connection or the durability check), so nothing was stored. A write its caller cancelled is not warned about. | `WriterId`, `ExceptionType`, `ErrorCode`, `SqlState`, `Suppressed` |
+| 3000 | `EfReaderRefused` | `Warning` | Reader | A read returned nothing for any status but `Success`, `Cancelled` and `IntegrityViolation`. Each status is limited on its own. `StorageUnavailable` is one of them, so a read that cannot reach the database has no other warning. | `Query`, `Status`, `ExceptionType`, `ErrorCode`, `SqlState`, `Suppressed` |
+| 3001 | `EfReaderIntegrity` | `Warning` | Reader | The database returned a row that does not match the request exactly, through a case-insensitive or non-deterministic collation or a changed row ([scope isolation](reads.md#scope-isolation)). | `ProviderName`, `Suppressed` |
+| 3002 | `EfReaderSlowRead` | `Warning` | Reader | A read took more than one second, whatever its status. | `Query`, `ElapsedMilliseconds`, `Status`, `Suppressed` |
+
+- **Rate limit.** Each condition logs at once, then at most once a minute: each event ID on its own, `JsonlWriterDegraded` for each `Cause` and `EfReaderRefused` for each `Status`. `Suppressed` is the number of occurrences since the last entry that have none of their own. There is no timer, so what was counted after the last entry is only logged when the condition happens again. While the level is disabled nothing is counted. If the logger throws from `Log`, that entry is lost, with the occurrences its `Suppressed` count would have reported. The limit belongs to one writer or reader instance.
+- **`Cause`** is `IncompleteTail`, `TailUnreadable`, `WriteFailed` or `CloseFailed`. **`Query`** is `Point`, `Operation` or `Time`.
+- **What a field can hold.** The writer's ID, names of enum values and of queries, numbers, the provider's name, the type name of an exception and, for a database exception, its `DbException.ErrorCode` and five-character `SqlState`. `ExceptionType` is the database exception inside whatever wrapped it, or else the type that was thrown (EF Core's `DbUpdateException` is looked through). On SQLite the provider sets no `SqlState`, and its `ErrorCode` is a general value and not SQLite's result code.
+- **What never appears.** No scope, identifier, cursor or any other member of an event, receipt or row; no path, host, connection string or SQL text; and no exception object, message or data. A database error's text can quote stored values (PostgreSQL puts the key values of a unique violation in its detail), so none of it is passed on. This covers the package's own entries only: EF Core, the provider and your own code log what they are configured to log ([sensitive data logging](ef-writer.md#sensitive-data-logging)).
+- **A logger changes no receipt and no read outcome.** Whatever it throws is swallowed. It runs on the caller's thread, so a slow one slows that call. A read is logged only if `Warning` is enabled when it starts, and a failed save's exception, or what stopped a write before its save, is kept only if it is enabled when that happens.
+- **What a stuck sink can hold.** The writers and the reader call `Log` after they have given back their locks, admission places and connections, so a sink that never returns holds up no other write or read. It does hold the call that reached it: that caller gets no receipt or page until `Log` returns, with whatever the caller holds meanwhile (its own request, a page of rows with its pooled buffer), and no cancellation token or timeout of the package interrupts it. Each condition can catch one more caller every minute, so a sink that stays stuck keeps collecting threads. `IsEnabled` is also asked while the EF Core writer holds its place and, if it has one, its connection (when a save, or something before it, fails), and the log mirror calls your logger on every write.
+- **Not warned about.** `Conflict` and `EventTooLarge` from a writer, `Saturated` from the JSONL writer, and anything from the memory writer, the log mirror and the migration helper, which report through receipts, counters and exceptions. Alert on those from your own code.
+
+### What warnings cost
+
+Without a logger, or with `Warning` disabled, a write or read allocates what it did before. With `Warning` enabled:
+
+- a write whose save succeeds allocates no more;
+- a write whose save fails, a duplicate retry and a conflict among them, also keeps the exception for the log (one small object, 32 bytes on SQLite in one measurement);
+- a write refused as `StorageUnavailable` allocates no more, apart from the one that writes an entry (tested with a factory that fails and a file that cannot be opened);
+- each read is also timed and keeps what it threw, in a second asynchronous method: in that measurement about 360 bytes a read on PostgreSQL and 96 on SQLite ([raw output](performance-data/diagnostics-allocations.txt)).

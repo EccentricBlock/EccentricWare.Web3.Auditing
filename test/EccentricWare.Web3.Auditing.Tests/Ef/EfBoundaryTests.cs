@@ -220,7 +220,7 @@ public sealed class EfBoundaryTests
     [Timeout(60_000)]
     public void TheEfCode_NeverCreatesAMigratesOrDeletesASchema_AndNeverStartsATaskOrThread()
     {
-        string[] forbiddenMethods = ["EnsureCreated", "EnsureCreatedAsync", "EnsureDeleted", "EnsureDeletedAsync", "Migrate", "MigrateAsync", "ExecuteSqlRaw", "ExecuteSqlRawAsync", "ExecuteSql", "ExecuteSqlAsync", "GenerateCreateScript"];
+        string[] forbiddenMethods = ["EnsureCreated", "EnsureCreatedAsync", "EnsureDeleted", "EnsureDeletedAsync", "Migrate", "MigrateAsync", "ExecuteSqlRaw", "ExecuteSqlRawAsync", "ExecuteSql", "ExecuteSqlAsync", "GenerateCreateScript", "EnableSensitiveDataLogging"];
         List<string> offenders = [];
         foreach (Type type in EfTypes())
         {

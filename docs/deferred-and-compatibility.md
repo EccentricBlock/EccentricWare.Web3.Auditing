@@ -12,6 +12,7 @@
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
 - `LogMirrorAuditWriter`, its options and `LogMirrorContent`: a copy of each event to `ILogger`, never evidence ([Logging](logging.md)).
 - The canonical encoded-size model and the content fingerprint.
+- Optional `ILogger` warnings from the JSONL writer, the EF Core writer and the reader ([Logging](logging.md#warnings-from-the-writers-and-the-reader)).
 
 ## Deferred
 
@@ -19,12 +20,12 @@ These are deliberately not in this package. Each row says whether it is planned 
 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
-| EF Core writer statistics | The writer counts nothing for a host yet. | [Roadmap R-18](agents/roadmap.md#other-items). |
+| EF Core writer statistics | The writer counts nothing for a host yet. It can [log warnings](logging.md#warnings-from-the-writers-and-the-reader). | [Roadmap R-18](agents/roadmap.md#other-items). |
 | A durability check for PostgreSQL, and providers other than SQLite and PostgreSQL | The writer's receipts are tested on [PostgreSQL 18](ef-writer.md#postgresql), where it reads no server setting and returns ACCEPTED unless the host asserts durable commit. No other provider is tested. | [Roadmap R-15](agents/roadmap.md#other-items). |
 | Retention and purge of the audit table | Deleting evidence is a policy decision of the host, and a table partitioned by time would break the writer's duplicate and conflict detection ([growth and retention](migrations.md#growth-and-retention)). | Not planned. |
 | Other queries over the table: by parent, in descending order, by any other column, or a total count | No requirement; a by-parent query needs an index of its own, and a total count costs a scan. | A host can query the table itself, and scopes every such query. |
 | Following new rows of the table (tailing) | `observed_at_ms` is the host's statement and can be older than the insert, so a walk cannot promise to see new rows ([paging](reads.md#paging)). | Not planned. |
-| Statistics and logging for the reader | Nothing counts or reports reads yet. | With the writer's, [roadmap R-18](agents/roadmap.md#other-items). |
+| Statistics for the reader | Nothing counts reads for a host yet. The reader can [log warnings](logging.md#warnings-from-the-writers-and-the-reader). | With the writer's, [roadmap R-18](agents/roadmap.md#other-items). |
 | A read, tail or archive API over the JSONL files | The host reads its own files; the data file is opened so that readers may read it on Unix. | [Roadmap R-24](agents/roadmap.md#other-items). |
 | A `DbContext`, a migrations history and applying a migration | The host owns its context and its history. The package never calls `EnsureCreated` or `Migrate`. | Use the helper or a script ([Migrations](migrations.md)); for another provider, the migration your tooling generates from the model. |
 | The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |

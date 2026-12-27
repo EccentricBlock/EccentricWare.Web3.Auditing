@@ -143,6 +143,7 @@ A number outside its bounds throws `ArgumentOutOfRangeException` before any cont
 | `MaxConcurrentReads` | `int` | `DefaultMaxConcurrentReads` (8) | 1 to the largest. |
 | `MaxWaitingReads` | `int` | `DefaultMaxWaitingReads` (64) | 0 to the largest. A read beyond both is `Saturated`, having created no context. |
 | `ReadTimeout` | `TimeSpan` | `DefaultTimeoutSeconds` (5 seconds) | Positive, at most the largest. It covers the whole call, waiting included, and is, rounded up to whole seconds, the command timeout. |
+| `Logger` | `ILogger?` | `null` | Where the reader warns of refused reads (`StorageUnavailable` among them), integrity violations and reads over a second ([Logging](logging.md#warnings-from-the-writers-and-the-reader)). `null` logs nothing. |
 
 ## Outcomes and errors
 
@@ -172,7 +173,7 @@ The reader does not trust the database's string comparison. A case-insensitive c
 
 Every value goes to the database as a parameter. A command's text is built from constants and from the table and column names of the host's EF model, delimited by the provider, so a model that puts the table in a PostgreSQL schema (with `HasDefaultSchema`, or `ToTable`) is followed. A factory may hand out contexts with different models, for example one schema per tenant: each model has its own texts.
 
-**Stored text is untrusted.** Do not log, render or forward a row's values as if they were checked; a stored string can contain control characters written to forge a log line. Do not turn on EF Core's sensitive data logging on the audit context: the parameter values are identifiers and, for the writer, the whole record.
+**Stored text is untrusted.** Do not log, render or forward a row's values as if they were checked; a stored string can contain control characters written to forge a log line. Do not turn on EF Core's sensitive data logging on the audit context: the parameter values are identifiers and, for the writer, the whole record ([why](ef-writer.md#sensitive-data-logging)).
 
 ## Behaviour by provider
 
@@ -186,7 +187,7 @@ Every value goes to the database as a parameter. A command's text is built from 
 - **Rate-limit per scope.** The admission limit is per reader, so one tenant can fill every slot.
 - **What the package does not set:** it holds no connection-string option. Npgsql's `Max Auto Prepare` is the host's choice.
 - **What EF Core does not see.** Every read, of rows or of validated events, is the reader's own command on the context's connection. EF Core's command interceptors, command logging and execution-strategy retries do not apply to it; connection interceptors do.
-- **No statistics, tracing or logging** of reads is built yet.
+- **No statistics or tracing** of reads is built. With a `Logger` set, refused reads, integrity violations and slow reads are [logged as warnings](logging.md#warnings-from-the-writers-and-the-reader); a successful read is not.
 
 The reader keeps no thread, timer or queue of its own, apart from the runtime's timer behind the read timeout.
 

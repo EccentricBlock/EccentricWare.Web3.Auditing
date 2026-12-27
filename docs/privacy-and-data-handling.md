@@ -68,6 +68,8 @@ The [EF Core writer](ef-writer.md) and `StageWeb3Audit` store the same allowlist
 - **The package cannot delete or redact a log entry.** A deletion request reaches the pipeline through your own means.
 - **The content checks are a typo guard, not a security control** ([above](#the-sensitive-input-backstop)). What the host put into an event is what a `Full` entry holds.
 
+The [warnings of the writers and the reader](logging.md#warnings-from-the-writers-and-the-reader) are a different thing: they carry nothing of an event, a request or a row, and no exception message.
+
 ## Retention and your responsibilities
 
 - Events in the memory writer live in process memory until evicted or until the process ends. The memory writer does not encrypt, expire or redact.

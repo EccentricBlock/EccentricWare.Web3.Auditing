@@ -65,6 +65,14 @@ internal static class DocSamples
     });
     #endregion
 
+    #region sample:log-warnings
+    public static JsonlAuditWriter CreateWriterThatWarns(string directory, ILoggerFactory loggerFactory) => new(new JsonlAuditWriterOptions
+    {
+        DirectoryPath = directory,
+        Logger = loggerFactory.CreateLogger("EccentricWare.Web3.Auditing"),
+    });
+    #endregion
+
     #region sample:verification-event
     public static Web3AuditEvent StandaloneVerification() => new(
         Web3AuditEventKind.Verification,

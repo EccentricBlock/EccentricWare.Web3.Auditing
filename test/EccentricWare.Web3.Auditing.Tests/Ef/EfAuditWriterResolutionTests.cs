@@ -150,6 +150,42 @@ public sealed class EfAuditWriterResolutionTests
         Assert.AreEqual(ConnectionState.Closed, host.Database.GetDbConnection().State);
     }
 
+    // A host may rewrite what it saves, here the record itself.
+    private sealed class RewritesTheRecord : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            foreach (var row in eventData.Context!.ChangeTracker.Entries<Web3AuditRecord>())
+            {
+                var record = row.Property(r => r.Record);
+                record.CurrentValue = "host:" + record.CurrentValue;
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    // The stored record is compared with the row as it was saved, not with what the writer built. A logger changes which of the two
+    // ways the writer keeps the row, so both are run.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ARecordTheHostsInterceptorRewrites_IsStillADuplicateRetryTheSecondTime(bool logged)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TestContextFactory factory = file.NewFactory(b => b.AddInterceptors(new RewritesTheRecord()));
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory, new EfAuditWriterOptions { Logger = logged ? new CapturingLogger() : null });
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt first = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt second = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (first.Status, first.Reason));
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), (second.Status, second.Reason));
+        Assert.StartsWith("host:", Assert.ContainsSingle(file.Records(entry.Scope, entry.EventId)), "the interceptor did not rewrite the record, so this test proves nothing");
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task ARowThatLandedWithALostAcknowledgement_IsCommittedAsDuplicateRetry_AfterExactlyOneRead()

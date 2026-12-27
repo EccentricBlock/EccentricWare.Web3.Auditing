@@ -36,3 +36,9 @@ public enum AuditReadStatus
     /// <summary>The factory, the connection or the query failed.</summary>
     StorageUnavailable = 9,
 }
+
+// What both page types say of a read, for the log.
+internal interface IAuditReadOutcome
+{
+    AuditReadStatus Status { get; }
+}

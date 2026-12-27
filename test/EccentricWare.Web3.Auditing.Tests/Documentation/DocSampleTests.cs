@@ -59,6 +59,19 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    public void LogWarningsSample_GivesTheWriterALoggerUnderThePackagesCategory_AndItWarns()
+    {
+        using TempDirectory dir = new();
+        File.WriteAllText(dir.Combine("audit-20261226T100000000Z-000000.jsonl"), "{\"cut");
+        CapturingLogger log = new();
+
+        using JsonlAuditWriter writer = DocSamples.CreateWriterThatWarns(dir.Path, log);
+
+        CollectionAssert.AreEqual(new[] { "EccentricWare.Web3.Auditing" }, log.Categories.ToArray());
+        Assert.AreEqual(2000, Assert.ContainsSingle(log.Entries).Id.Id);
+    }
+
+    [TestMethod]
     public void VerificationAndPlannedDispatchSamples_BuildValidEvents()
     {
         Web3AuditEvent verification = DocSamples.StandaloneVerification();

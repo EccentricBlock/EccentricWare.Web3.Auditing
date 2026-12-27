@@ -672,6 +672,40 @@ The maintainer's words fix that the adapter is both a writer and diagnostics ([r
 | It has no size limit and no admission limit. | Every valid event is bounded, and the writer holds nothing. | Awaiting confirmation |
 | `TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages` now requires all three references, and the threading scan's test is renamed `TheWritersOutsideEf_...` and covers the mirror. | Code now uses the third package. The scan's self-check asks the mirror for its level check instead of a lock it does not have. | Awaiting confirmation |
 
+### Decided during implementation (third increment): operational diagnostics
+
+The maintainer asked for the adapter to be both a writer and diagnostics. The signals are those of the [proposed logging contract](#proposed-logging-contract): a degraded JSONL writer and failed deletions; the EF writer's UNKNOWN, unverified durability and saturation; the reader's refusals, integrity violations and reads over one second. They are a proposal: the maintainer answered "yes" to accepting the remaining proposals ([question 11](#questions-for-the-maintainer)), whose list of topics does not name diagnostics. The rows below are the implementing agent's choices. The contract is on [the logging page](../logging.md#warnings-from-the-writers-and-the-reader). This supersedes, in [the third runtime dependency](#decided-during-implementation-third-increment-the-third-runtime-dependency), that the diagnostics are not built and that the package has no logging support.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| Public surface: an `ILogger? Logger` property on `JsonlAuditWriterOptions`, `EfAuditWriterOptions` and `EfAuditReaderOptions`. No other member; the clock that spaces entries is internal. | The smallest surface that configures the warnings. | Awaiting confirmation |
+| Every entry is a `Warning`. Event IDs 2000 and 2001 (JSONL), 2100 to 2102 (EF writer), 3000 to 3002 (reader). The range 4000 to 4999 stays unused. | One level to filter on. The schema helper is a static method with no options to carry a logger, and reports by exception. | Awaiting confirmation |
+| No warning for `StorageUnavailable`, `Conflict` or `EventTooLarge`, for the JSONL writer's saturation, or from the memory writer and the log mirror. | Not among the proposed signals. A database or directory that cannot be reached is therefore silent in the log and visible only in receipts: adding a `StorageUnavailable` warning is the maintainer's call. | Awaiting confirmation: whether to add `StorageUnavailable` |
+| "Refusals" of the reader are every status but success, the caller's cancellation and the integrity violation, each limited on its own; the integrity violation has its own event. | A caller's cancellation is not a fault, and one limit for all statuses would let a burst of saturation hide a corrupt row. | Awaiting confirmation |
+| A signal logs its first occurrence at once; the JSONL degradation is limited for each cause. A condition's count reaches the log only with a later occurrence. | No timer is allowed. | Awaiting confirmation |
+| Every `Log` call is made after the writer or reader has given back its locks, admission places and connections. The EF writer keeps an UNKNOWN write's exceptions until then; the reader is logged by a method around the read. `IsEnabled` is still asked inside the EF writer's place, when a save, or something before it, fails. | A stuck sink must not change what another write or read returns (found in review: UNKNOWN and refused reads were logged while a place was held). | Awaiting confirmation |
+| `SqlState` is passed on only when it is five ASCII letters or digits, and `ExceptionType` is the database exception found in the chain, or else the thrown type, looking through EF Core's `DbUpdateException` only. | A provider can put anything in the property, and EF Core's wrapper type says nothing. | Awaiting confirmation |
+| With a logger whose `Warning` is enabled, each read is timed and logged by a second asynchronous method, which added about 360 bytes a read on PostgreSQL and 96 on SQLite, and a write whose save fails keeps the exception (32 bytes) ([raw output](../performance-data/diagnostics-allocations.txt)). Without a logger, or with `Warning` disabled, allocation is as before. | The one-second signal needs a start time across the read, and a refusal its exception; holding either in the read itself would cost every read, logged or not. | Awaiting confirmation |
+| The EF page's sensitive-data note became a section that also covers Npgsql's error detail and parameter logging. | A unique violation's detail names key values, and parameters are the row. | Awaiting confirmation |
+| A departure from the logging rules set for the work: the reader's `Query` field is a constant string (`Point`, `Operation` or `Time`), which is outside the list of what a diagnostic field may hold (the writer ID, enum names, numbers, durations, counts, the provider name, an exception's type name and a database error code). | It says which kind of read failed and can hold nothing of a request. Making it an enum would bring it inside the list. | Awaiting confirmation |
+
+### Decided by the maintainer: the `StorageUnavailable` warning and the reader's `Query` field
+
+Provenance: the maintainer's answers on 27 December 2026 to two direct questions about rows of [the operational diagnostics](#decided-during-implementation-third-increment-operational-diagnostics). The answers and the first question are quoted; the second question is paraphrased. This supersedes, among those rows, the status "Awaiting confirmation: whether to add `StorageUnavailable`" and its decision not to warn for `StorageUnavailable`, and the "Awaiting confirmation" status of the row about the reader's `Query` field. The rest of that row stands: there is still no warning for `Conflict` or `EventTooLarge`, for the JSONL writer's saturation, or from the memory writer and the log mirror.
+
+| Question | The maintainer's answer | Effect |
+| --- | --- | --- |
+| "Diagnostics currently log nothing when a write or read fails because the database or directory is unavailable (StorageUnavailable). It was not among the approved warnings. Add it?" | "Add it (Recommended)", described to the maintainer as "One rate-limited warning, with no identifiers or provider messages. Without it, an outage shows only in receipts and read outcomes." | The JSONL writer logs `JsonlWriterUnavailable` (2002) and the EF Core writer `EfWriterUnavailable` (2103). The reader already reported the status through `EfReaderRefused` (3000), so it has no second warning. |
+| The reader's warnings include a `Query` field, naming which of the three queries was slow or refused, which is outside the listed diagnostic fields. It carries no data from the table or the caller. Keep it? | "Keep it (Recommended)" | The `Query` field stays as a constant string. |
+
+The implementing agent's choices within the first answer:
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| Both warnings carry the writer ID, as the other writer warnings do; the JSONL one adds the exception's type name, and the EF one the type name, `ErrorCode` and `SqlState`, both with `Suppressed`. | The fields the other warnings already have. The writer ID is the writer's own identity, not an identifier of an event or a row. | Awaiting confirmation |
+| Each warning has its own limit: one a minute for each writer, whatever the cause. | As for the other warnings without a cause or a status. | Awaiting confirmation |
+| A write its caller cancelled before the save is answered FAILED / `Cancelled` and is not warned about. | A caller's cancellation is not a fault. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

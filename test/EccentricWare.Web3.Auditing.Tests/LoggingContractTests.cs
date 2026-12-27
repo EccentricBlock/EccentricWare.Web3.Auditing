@@ -14,6 +14,9 @@ public sealed class LoggingContractTests
     private static readonly Dictionary<string, (int First, int Last)> Ranges = new(StringComparer.Ordinal)
     {
         ["LogMirrorAuditWriter"] = (1000, 1099),
+        ["JsonlWriterLog"] = (2000, 2099),
+        ["EfWriterLog"] = (2100, 2199),
+        ["EfReaderLog"] = (3000, 3999),
     };
 
     internal static IReadOnlyList<(Type Source, MethodInfo Method, LoggerMessageAttribute Message)> Messages() =>

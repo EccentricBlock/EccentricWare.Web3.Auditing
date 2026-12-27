@@ -2,7 +2,10 @@ using System.Text;
 
 namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
 
-/// <summary>A clock a test moves by hand. The writer reads it for file names and for age expiry.</summary>
+/// <summary>
+/// A clock a test moves by hand. The writer reads it for file names and for age expiry, and the writers and reader read its
+/// timestamps to space their log entries and time reads.
+/// </summary>
 internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
 {
     private static readonly TimeZoneInfo OffsetZone = TimeZoneInfo.CreateCustomTimeZone("test-plus-5-30", new TimeSpan(5, 30, 0), "test", "test");
@@ -15,6 +18,19 @@ internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
     public override TimeZoneInfo LocalTimeZone => OffsetZone;
 
     public void Advance(TimeSpan by) => _now += by;
+
+    private int _timestampsRead;
+
+    /// <summary>How many timestamps were read.</summary>
+    public int TimestampsRead => Volatile.Read(ref _timestampsRead);
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp()
+    {
+        Interlocked.Increment(ref _timestampsRead);
+        return _now.UtcTicks;
+    }
 }
 
 /// <summary>One audit file as a reader sees it.</summary>

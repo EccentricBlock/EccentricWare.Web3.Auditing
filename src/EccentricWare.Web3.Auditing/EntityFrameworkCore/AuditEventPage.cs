@@ -7,7 +7,7 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// through the constructor of <see cref="Web3AuditEvent"/>, its record is canonical and every column agrees with it. That detects
 /// damage, not tampering: whoever can update a row can write a consistent one. It is not a receipt.
 /// </summary>
-public sealed class AuditEventPage
+public sealed class AuditEventPage : IAuditReadOutcome
 {
     internal AuditEventPage(AuditReadStatus status, ImmutableArray<Web3AuditEvent> events, string? nextCursor)
     {
