@@ -1,0 +1,29 @@
+# read-path cold 2026-12-27T16:03Z
+# load_before=25.54 21.85 16.69
+cold: pg_buffercache_evict_all(), then posix_fadvise(DONTNEED) on every data file (dd iflag=nocache), then a new connection pool; warm: the same calls again. A host's or hypervisor's cache below the container is not dropped.
+waited_for_quiet seconds=345 load=10.58 14.76 15.11
+cache scenario=point_row distribution=hot state=cold callers=1 samples=500 first_us=79328 p50_us=3115 p99_us=7272 max_us=79328 total_ms=1721 load_before=10.54 14.68 15.08 load_after=10.54 14.68 15.08
+cache scenario=point_row distribution=hot state=warm callers=1 samples=500 first_us=1946 p50_us=1671 p99_us=4321 max_us=5480 total_ms=918 load_before=10.54 14.68 15.08 load_after=10.54 14.68 15.08
+cache scenario=point_row distribution=small state=cold callers=1 samples=500 first_us=69779 p50_us=3281 p99_us=8871 max_us=69779 total_ms=1819 load_before=10.25 14.55 15.04 load_after=10.39 14.51 15.02
+cache scenario=point_row distribution=small state=warm callers=1 samples=500 first_us=1616 p50_us=1646 p99_us=3957 max_us=6663 total_ms=880 load_before=10.39 14.51 15.02 load_after=10.39 14.51 15.02
+cache scenario=operation_rows_50 distribution=hot state=cold callers=1 samples=500 first_us=84877 p50_us=5870 p99_us=10616 max_us=84877 total_ms=3093 load_before=10.28 14.42 14.99 load_after=10.28 14.42 14.99
+cache scenario=operation_rows_50 distribution=hot state=warm callers=1 samples=500 first_us=2066 p50_us=1877 p99_us=5019 max_us=5796 total_ms=998 load_before=10.28 14.42 14.99 load_after=10.58 14.41 14.99
+cache scenario=operation_rows_50 distribution=small state=cold callers=1 samples=500 first_us=101631 p50_us=27235 p99_us=37970 max_us=101631 total_ms=13224 load_before=10.58 14.41 14.99 load_after=10.93 14.29 14.94
+cache scenario=operation_rows_50 distribution=small state=warm callers=1 samples=500 first_us=3535 p50_us=3418 p99_us=8169 max_us=9656 total_ms=1828 load_before=10.93 14.29 14.94 load_after=10.93 14.29 14.94
+cache scenario=time_rows_50 distribution=hot state=cold callers=1 samples=500 first_us=76134 p50_us=5491 p99_us=9342 max_us=76134 total_ms=2823 load_before=11.01 14.26 14.92 load_after=10.93 14.18 14.90
+cache scenario=time_rows_50 distribution=hot state=warm callers=1 samples=500 first_us=1672 p50_us=1931 p99_us=5336 max_us=7796 total_ms=1049 load_before=10.93 14.18 14.90 load_after=10.93 14.18 14.90
+cache scenario=time_rows_50 distribution=small state=cold callers=1 samples=500 first_us=89235 p50_us=27010 p99_us=37151 max_us=89235 total_ms=13168 load_before=11.10 14.16 14.89 load_after=11.88 14.23 14.90
+cache scenario=time_rows_50 distribution=small state=warm callers=1 samples=500 first_us=3135 p50_us=2977 p99_us=5472 max_us=5991 total_ms=1503 load_before=11.88 14.23 14.90 load_after=11.65 14.14 14.87
+cache scenario=operation_rows_1000 distribution=hot state=cold callers=1 samples=500 first_us=103095 p50_us=5332 p99_us=29048 max_us=103095 total_ms=3459 load_before=12.08 14.19 14.88 load_after=12.08 14.19 14.88
+cache scenario=operation_rows_1000 distribution=hot state=warm callers=1 samples=500 first_us=6493 p50_us=4489 p99_us=8490 max_us=10824 total_ms=2320 load_before=12.08 14.19 14.88 load_after=12.07 14.15 14.86
+cache scenario=time_rows_1000 distribution=hot state=cold callers=1 samples=500 first_us=89939 p50_us=13575 p99_us=27467 max_us=89939 total_ms=6987 load_before=12.23 14.15 14.86 load_after=12.05 14.08 14.83
+cache scenario=time_rows_1000 distribution=hot state=warm callers=1 samples=500 first_us=8932 p50_us=7745 p99_us=13308 max_us=16277 total_ms=4013 load_before=12.05 14.08 14.83 load_after=11.97 14.03 14.81
+cache scenario=point_event distribution=hot state=cold callers=1 samples=500 first_us=74444 p50_us=3276 p99_us=7013 max_us=74444 total_ms=1775 load_before=12.05 14.01 14.80 load_after=12.05 14.01 14.80
+cache scenario=point_event distribution=hot state=warm callers=1 samples=500 first_us=1851 p50_us=1756 p99_us=5706 max_us=7098 total_ms=986 load_before=12.05 14.01 14.80 load_after=12.05 14.01 14.80
+cache scenario=time_events_50 distribution=hot state=cold callers=1 samples=500 first_us=74800 p50_us=5996 p99_us=12514 max_us=74800 total_ms=3158 load_before=13.01 14.18 14.85 load_after=13.17 14.19 14.85
+cache scenario=time_events_50 distribution=hot state=warm callers=1 samples=500 first_us=4021 p50_us=2439 p99_us=5096 max_us=5814 total_ms=1263 load_before=13.17 14.19 14.85 load_after=13.17 14.19 14.85
+cache scenario=time_events_50 distribution=small state=cold callers=1 samples=500 first_us=107904 p50_us=27845 p99_us=41879 max_us=107904 total_ms=13596 load_before=12.75 14.09 14.81 load_after=12.10 13.90 14.75
+cache scenario=time_events_50 distribution=small state=warm callers=1 samples=500 first_us=2866 p50_us=3551 p99_us=8028 max_us=9476 total_ms=1883 load_before=12.10 13.90 14.75 load_after=12.25 13.91 14.74
+cache scenario=operation_events_50 distribution=hot state=cold callers=1 samples=500 first_us=75731 p50_us=6146 p99_us=11212 max_us=75731 total_ms=3193 load_before=12.25 13.91 14.74 load_after=12.63 13.96 14.75
+cache scenario=operation_events_50 distribution=hot state=warm callers=1 samples=500 first_us=2535 p50_us=2327 p99_us=5710 max_us=6869 total_ms=1230 load_before=12.63 13.96 14.75 load_after=12.63 13.96 14.75
+# load_after=12.63 13.96 14.75

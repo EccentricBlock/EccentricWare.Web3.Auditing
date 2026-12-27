@@ -191,6 +191,8 @@ Every value goes to the database as a parameter. A command's text is built from 
 
 The reader keeps no thread, timer or queue of its own, apart from the runtime's timer behind the read timeout.
 
+What a read allocates and how long it took on one machine, against the approved budgets, is on [the performance page](performance.md#reads-and-the-ef-write-on-postgresql).
+
 ## Compiled models, trimming and Native AOT
 
 A compiled model (`dotnet ef dbcontext optimize`) makes a host's first use of its context faster. It is the host's to generate, from the host's context, and to regenerate whenever the model changes; a context with its own `IModelCacheKeyFactory` cannot have one. The writer and reader work with one (tested on SQLite). It does not make a read faster after start-up.

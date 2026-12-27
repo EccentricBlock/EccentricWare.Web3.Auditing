@@ -17,11 +17,11 @@ internal sealed class Output : IDisposable
 {
     private readonly StreamWriter _writer;
 
-    public Output(string directory, string name)
+    public Output(string directory, string name, string kind = "spike")
     {
         Directory.CreateDirectory(directory);
-        _writer = new StreamWriter(Path.Combine(directory, "spike-" + name + ".txt")) { AutoFlush = true };
-        Line("# spike " + name + " " + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mmZ", CultureInfo.InvariantCulture));
+        _writer = new StreamWriter(Path.Combine(directory, kind + "-" + name + ".txt")) { AutoFlush = true };
+        Line("# " + kind + " " + name + " " + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mmZ", CultureInfo.InvariantCulture));
         Line("# load_before=" + Load());
     }
 

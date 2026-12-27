@@ -5,6 +5,7 @@ using EccentricWare.Web3.Auditing.Benchmarks;
 // `-- contended [seconds]` measures one shared writer at 1, 8 and 32 threads.
 // `-- jsonl-rotation [writes]` runs the JSONL writer under a small quota, so it rotates and deletes many times.
 // `-- spike <name> <directory>` runs one exploratory measurement of the read and PostgreSQL work (Spikes/); some start a container.
+// `-- read-path <directory> [phase...]` measures the read path and the EF write path on PostgreSQL (ReadPath/); it starts a container.
 // Anything else goes to BenchmarkDotNet, for example `-- --filter '*Append*'`.
 if (args.Length > 0 && args[0] == "retained")
 {
@@ -25,6 +26,11 @@ if (args.Length > 0 && args[0] == "jsonl-rotation")
     int writes = args.Length > 1 && int.TryParse(args[1], out int parsed) && parsed > 0 ? parsed : 200_000;
     JsonlRotationScenario.Run(writes);
     return 0;
+}
+
+if (args.Length > 1 && args[0] == "read-path")
+{
+    return await EccentricWare.Web3.Auditing.Benchmarks.ReadPath.ReadPathProgram.RunAsync(args[1], args[2..]);
 }
 
 if (args.Length > 2 && args[0] == "spike")

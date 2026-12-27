@@ -1,0 +1,561 @@
+# read-path allocation 2026-12-27T14:45Z
+# load_before=18.65 17.89 19.62
+allocation class=PointReadAllocationBenchmarks method=PointRow pooled=False bytes_per_call=43254 calls=128 mean_us=3107.0
+  WorkloadActual   1: 128 op, 422269660.00 ns, 3.2990 ms/op
+  WorkloadActual   2: 128 op, 416132136.00 ns, 3.2510 ms/op
+  WorkloadActual   3: 128 op, 386181326.00 ns, 3.0170 ms/op
+  WorkloadActual   4: 128 op, 361212934.00 ns, 2.8220 ms/op
+  WorkloadActual   5: 128 op, 366412853.00 ns, 2.8626 ms/op
+  WorkloadActual   6: 128 op, 387532831.00 ns, 3.0276 ms/op
+  WorkloadActual   7: 128 op, 444467742.00 ns, 3.4724 ms/op
+  WorkloadActual   8: 128 op, 397366867.00 ns, 3.1044 ms/op
+allocation class=PointReadAllocationBenchmarks method=PointEvent pooled=False bytes_per_call=44534 calls=256 mean_us=4451.0
+  WorkloadActual   1: 256 op, 1180144258.00 ns, 4.6099 ms/op
+  WorkloadActual   2: 256 op, 1213536580.00 ns, 4.7404 ms/op
+  WorkloadActual   3: 256 op, 1169130117.00 ns, 4.5669 ms/op
+  WorkloadActual   4: 256 op, 1675335585.00 ns, 6.5443 ms/op
+  WorkloadActual   5: 256 op, 1173282632.00 ns, 4.5831 ms/op
+  WorkloadActual   6: 256 op, 1364532639.00 ns, 5.3302 ms/op
+  WorkloadActual   7: 256 op, 799126551.00 ns, 3.1216 ms/op
+  WorkloadActual   8: 256 op, 1076451074.00 ns, 4.2049 ms/op
+allocation class=PointReadAllocationBenchmarks method=PointRow pooled=True bytes_per_call=3265 calls=256 mean_us=3406.5
+  WorkloadActual   1: 256 op, 881010652.00 ns, 3.4414 ms/op
+  WorkloadActual   2: 256 op, 1007046518.00 ns, 3.9338 ms/op
+  WorkloadActual   3: 256 op, 766611131.00 ns, 2.9946 ms/op
+  WorkloadActual   4: 256 op, 869203110.00 ns, 3.3953 ms/op
+  WorkloadActual   5: 256 op, 726001980.00 ns, 2.8359 ms/op
+  WorkloadActual   6: 256 op, 925826018.00 ns, 3.6165 ms/op
+  WorkloadActual   7: 256 op, 1199995130.00 ns, 4.6875 ms/op
+  WorkloadActual   8: 256 op, 928777329.00 ns, 3.6280 ms/op
+allocation class=PointReadAllocationBenchmarks method=PointEvent pooled=True bytes_per_call=4585 calls=256 mean_us=3027.1
+  WorkloadActual   1: 256 op, 737745424.00 ns, 2.8818 ms/op
+  WorkloadActual   2: 256 op, 828790460.00 ns, 3.2375 ms/op
+  WorkloadActual   3: 256 op, 877895941.00 ns, 3.4293 ms/op
+  WorkloadActual   4: 256 op, 719210856.00 ns, 2.8094 ms/op
+  WorkloadActual   5: 256 op, 812083599.00 ns, 3.1722 ms/op
+  WorkloadActual   6: 256 op, 734078111.00 ns, 2.8675 ms/op
+  WorkloadActual   7: 256 op, 703025995.00 ns, 2.7462 ms/op
+  WorkloadActual   8: 256 op, 786643004.00 ns, 3.0728 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeFirst size=1 pooled=False bytes_per_call=43634 calls=256 mean_us=4178.2
+  WorkloadActual   1: 256 op, 985432239.00 ns, 3.8493 ms/op
+  WorkloadActual   2: 256 op, 936995759.00 ns, 3.6601 ms/op
+  WorkloadActual   3: 256 op, 1168722315.00 ns, 4.5653 ms/op
+  WorkloadActual   4: 256 op, 1077885180.00 ns, 4.2105 ms/op
+  WorkloadActual   5: 256 op, 945019389.00 ns, 3.6915 ms/op
+  WorkloadActual   6: 256 op, 934878252.00 ns, 3.6519 ms/op
+  WorkloadActual   7: 256 op, 1185831078.00 ns, 4.6322 ms/op
+  WorkloadActual   8: 256 op, 1322324882.00 ns, 5.1653 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeNext size=1 pooled=False bytes_per_call=44529 calls=128 mean_us=3917.4
+  WorkloadActual   1: 128 op, 551986138.00 ns, 4.3124 ms/op
+  WorkloadActual   2: 128 op, 638173557.00 ns, 4.9857 ms/op
+  WorkloadActual   3: 128 op, 478987868.00 ns, 3.7421 ms/op
+  WorkloadActual   4: 128 op, 505776567.00 ns, 3.9514 ms/op
+  WorkloadActual   5: 128 op, 494095524.00 ns, 3.8601 ms/op
+  WorkloadActual   6: 128 op, 506309269.00 ns, 3.9555 ms/op
+  WorkloadActual   7: 128 op, 462282807.00 ns, 3.6116 ms/op
+  WorkloadActual   8: 128 op, 510621786.00 ns, 3.9892 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationFirst size=1 pooled=False bytes_per_call=44040 calls=256 mean_us=4239.5
+  WorkloadActual   1: 256 op, 1000124992.00 ns, 3.9067 ms/op
+  WorkloadActual   2: 256 op, 1107249988.00 ns, 4.3252 ms/op
+  WorkloadActual   3: 256 op, 1313048349.00 ns, 5.1291 ms/op
+  WorkloadActual   4: 256 op, 1002353001.00 ns, 3.9154 ms/op
+  WorkloadActual   5: 256 op, 962012252.00 ns, 3.7579 ms/op
+  WorkloadActual   6: 256 op, 1165190402.00 ns, 4.5515 ms/op
+  WorkloadActual   7: 256 op, 1164259699.00 ns, 4.5479 ms/op
+  WorkloadActual   8: 256 op, 968349175.00 ns, 3.7826 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationNext size=1 pooled=False bytes_per_call=44481 calls=128 mean_us=3500.5
+  WorkloadActual   1: 128 op, 605092535.00 ns, 4.7273 ms/op
+  WorkloadActual   2: 128 op, 468464029.00 ns, 3.6599 ms/op
+  WorkloadActual   3: 128 op, 445266344.00 ns, 3.4786 ms/op
+  WorkloadActual   4: 128 op, 426256974.00 ns, 3.3301 ms/op
+  WorkloadActual   5: 128 op, 430598790.00 ns, 3.3641 ms/op
+  WorkloadActual   6: 128 op, 474116451.00 ns, 3.7040 ms/op
+  WorkloadActual   7: 128 op, 460102899.00 ns, 3.5946 ms/op
+  WorkloadActual   8: 128 op, 431733794.00 ns, 3.3729 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeFirst size=1 pooled=True bytes_per_call=3930 calls=128 mean_us=2740.7
+  WorkloadActual   1: 128 op, 371147670.00 ns, 2.8996 ms/op
+  WorkloadActual   2: 128 op, 334902737.00 ns, 2.6164 ms/op
+  WorkloadActual   3: 128 op, 355134211.00 ns, 2.7745 ms/op
+  WorkloadActual   4: 128 op, 341444560.00 ns, 2.6675 ms/op
+  WorkloadActual   5: 128 op, 345808277.00 ns, 2.7016 ms/op
+  WorkloadActual   6: 128 op, 351967399.00 ns, 2.7497 ms/op
+  WorkloadActual   7: 128 op, 365607850.00 ns, 2.8563 ms/op
+  WorkloadActual   8: 128 op, 340478157.00 ns, 2.6600 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeNext size=1 pooled=True bytes_per_call=4357 calls=256 mean_us=3824.5
+  WorkloadActual   1: 256 op, 1173095530.00 ns, 4.5824 ms/op
+  WorkloadActual   2: 256 op, 1111596204.00 ns, 4.3422 ms/op
+  WorkloadActual   3: 256 op, 1059724413.00 ns, 4.1395 ms/op
+  WorkloadActual   4: 256 op, 1125825157.00 ns, 4.3978 ms/op
+  WorkloadActual   5: 256 op, 898470118.00 ns, 3.5096 ms/op
+  WorkloadActual   6: 256 op, 981920525.00 ns, 3.8356 ms/op
+  WorkloadActual   7: 256 op, 729469493.00 ns, 2.8495 ms/op
+  WorkloadActual   8: 256 op, 752534178.00 ns, 2.9396 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationFirst size=1 pooled=True bytes_per_call=4097 calls=256 mean_us=2858.4
+  WorkloadActual   1: 256 op, 673191885.00 ns, 2.6297 ms/op
+  WorkloadActual   2: 256 op, 765037525.00 ns, 2.9884 ms/op
+  WorkloadActual   3: 256 op, 828022957.00 ns, 3.2345 ms/op
+  WorkloadActual   4: 256 op, 681466716.00 ns, 2.6620 ms/op
+  WorkloadActual   5: 256 op, 686025833.00 ns, 2.6798 ms/op
+  WorkloadActual   6: 256 op, 683382124.00 ns, 2.6695 ms/op
+  WorkloadActual   7: 256 op, 767738034.00 ns, 2.9990 ms/op
+  WorkloadActual   8: 256 op, 769305140.00 ns, 3.0051 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationNext size=1 pooled=True bytes_per_call=4367 calls=256 mean_us=3492.7
+  WorkloadActual   1: 256 op, 981347824.00 ns, 3.8334 ms/op
+  WorkloadActual   2: 256 op, 931502939.00 ns, 3.6387 ms/op
+  WorkloadActual   3: 256 op, 723427771.00 ns, 2.8259 ms/op
+  WorkloadActual   4: 256 op, 824758245.00 ns, 3.2217 ms/op
+  WorkloadActual   5: 256 op, 887334677.00 ns, 3.4662 ms/op
+  WorkloadActual   6: 256 op, 932156142.00 ns, 3.6412 ms/op
+  WorkloadActual   7: 256 op, 1004696210.00 ns, 3.9246 ms/op
+  WorkloadActual   8: 256 op, 867962505.00 ns, 3.3905 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeFirst size=50 pooled=False bytes_per_call=43983 calls=128 mean_us=4178.8
+  WorkloadActual   1: 128 op, 451512967.00 ns, 3.5274 ms/op
+  WorkloadActual   2: 128 op, 451463067.00 ns, 3.5271 ms/op
+  WorkloadActual   3: 128 op, 532258164.00 ns, 4.1583 ms/op
+  WorkloadActual   4: 128 op, 539396792.00 ns, 4.2140 ms/op
+  WorkloadActual   5: 128 op, 590320380.00 ns, 4.6119 ms/op
+  WorkloadActual   6: 128 op, 576418628.00 ns, 4.5033 ms/op
+  WorkloadActual   7: 128 op, 568990300.00 ns, 4.4452 ms/op
+  WorkloadActual   8: 128 op, 568834400.00 ns, 4.4440 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeNext size=50 pooled=False bytes_per_call=44438 calls=256 mean_us=3987.3
+  WorkloadActual   1: 256 op, 806904379.00 ns, 3.1520 ms/op
+  WorkloadActual   2: 256 op, 903989938.00 ns, 3.5312 ms/op
+  WorkloadActual   3: 256 op, 993090866.00 ns, 3.8793 ms/op
+  WorkloadActual   4: 256 op, 928815330.00 ns, 3.6282 ms/op
+  WorkloadActual   5: 256 op, 1171421225.00 ns, 4.5759 ms/op
+  WorkloadActual   6: 256 op, 1328821506.00 ns, 5.1907 ms/op
+  WorkloadActual   7: 256 op, 962996756.00 ns, 3.7617 ms/op
+  WorkloadActual   8: 256 op, 1070033050.00 ns, 4.1798 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationFirst size=50 pooled=False bytes_per_call=44090 calls=256 mean_us=3345.8
+  WorkloadActual   1: 256 op, 785695101.00 ns, 3.0691 ms/op
+  WorkloadActual   2: 256 op, 924549713.00 ns, 3.6115 ms/op
+  WorkloadActual   3: 256 op, 977754310.00 ns, 3.8194 ms/op
+  WorkloadActual   4: 256 op, 839688600.00 ns, 3.2800 ms/op
+  WorkloadActual   5: 256 op, 920416498.00 ns, 3.5954 ms/op
+  WorkloadActual   6: 256 op, 797097443.00 ns, 3.1137 ms/op
+  WorkloadActual   7: 256 op, 812305599.00 ns, 3.1731 ms/op
+  WorkloadActual   8: 256 op, 794835335.00 ns, 3.1048 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationNext size=50 pooled=False bytes_per_call=44464 calls=256 mean_us=3304.4
+  WorkloadActual   1: 256 op, 884640066.00 ns, 3.4556 ms/op
+  WorkloadActual   2: 256 op, 921526703.00 ns, 3.5997 ms/op
+  WorkloadActual   3: 256 op, 811755797.00 ns, 3.1709 ms/op
+  WorkloadActual   4: 256 op, 858467470.00 ns, 3.3534 ms/op
+  WorkloadActual   5: 256 op, 927917927.00 ns, 3.6247 ms/op
+  WorkloadActual   6: 256 op, 800174254.00 ns, 3.1257 ms/op
+  WorkloadActual   7: 256 op, 783915094.00 ns, 3.0622 ms/op
+  WorkloadActual   8: 256 op, 779094777.00 ns, 3.0433 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeFirst size=50 pooled=True bytes_per_call=3990 calls=256 mean_us=2528.2
+  WorkloadActual   1: 256 op, 654144616.00 ns, 2.5553 ms/op
+  WorkloadActual   2: 256 op, 628288119.00 ns, 2.4543 ms/op
+  WorkloadActual   3: 256 op, 666872862.00 ns, 2.6050 ms/op
+  WorkloadActual   4: 256 op, 672090881.00 ns, 2.6254 ms/op
+  WorkloadActual   5: 256 op, 679978710.00 ns, 2.6562 ms/op
+  WorkloadActual   6: 256 op, 607424543.00 ns, 2.3728 ms/op
+  WorkloadActual   7: 256 op, 656789625.00 ns, 2.5656 ms/op
+  WorkloadActual   8: 256 op, 612288761.00 ns, 2.3918 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeNext size=50 pooled=True bytes_per_call=4408 calls=256 mean_us=2676.3
+  WorkloadActual   1: 256 op, 605959738.00 ns, 2.3670 ms/op
+  WorkloadActual   2: 256 op, 620428790.00 ns, 2.4235 ms/op
+  WorkloadActual   3: 256 op, 626490213.00 ns, 2.4472 ms/op
+  WorkloadActual   4: 256 op, 644350879.00 ns, 2.5170 ms/op
+  WorkloadActual   5: 256 op, 699217781.00 ns, 2.7313 ms/op
+  WorkloadActual   6: 256 op, 699007381.00 ns, 2.7305 ms/op
+  WorkloadActual   7: 256 op, 820757130.00 ns, 3.2061 ms/op
+  WorkloadActual   8: 256 op, 764824024.00 ns, 2.9876 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationFirst size=50 pooled=True bytes_per_call=4233 calls=256 mean_us=2625.6
+  WorkloadActual   1: 256 op, 667203863.00 ns, 2.6063 ms/op
+  WorkloadActual   2: 256 op, 708784817.00 ns, 2.7687 ms/op
+  WorkloadActual   3: 256 op, 711679428.00 ns, 2.7800 ms/op
+  WorkloadActual   4: 256 op, 661521442.00 ns, 2.5841 ms/op
+  WorkloadActual   5: 256 op, 697626575.00 ns, 2.7251 ms/op
+  WorkloadActual   6: 256 op, 649216298.00 ns, 2.5360 ms/op
+  WorkloadActual   7: 256 op, 643405976.00 ns, 2.5133 ms/op
+  WorkloadActual   8: 256 op, 637788655.00 ns, 2.4914 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationNext size=50 pooled=True bytes_per_call=4347 calls=256 mean_us=2466.4
+  WorkloadActual   1: 256 op, 624783606.00 ns, 2.4406 ms/op
+  WorkloadActual   2: 256 op, 628172219.00 ns, 2.4538 ms/op
+  WorkloadActual   3: 256 op, 632759837.00 ns, 2.4717 ms/op
+  WorkloadActual   4: 256 op, 639534362.00 ns, 2.4982 ms/op
+  WorkloadActual   5: 256 op, 616427376.00 ns, 2.4079 ms/op
+  WorkloadActual   6: 256 op, 609956952.00 ns, 2.3826 ms/op
+  WorkloadActual   7: 256 op, 645978185.00 ns, 2.5234 ms/op
+  WorkloadActual   8: 256 op, 653572013.00 ns, 2.5530 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeFirst size=1000 pooled=False bytes_per_call=44317 calls=128 mean_us=5812.4
+  WorkloadActual   1: 128 op, 739746431.00 ns, 5.7793 ms/op
+  WorkloadActual   2: 128 op, 684255027.00 ns, 5.3457 ms/op
+  WorkloadActual   3: 128 op, 668570269.00 ns, 5.2232 ms/op
+  WorkloadActual   4: 128 op, 674240489.00 ns, 5.2675 ms/op
+  WorkloadActual   5: 128 op, 743520745.00 ns, 5.8088 ms/op
+  WorkloadActual   6: 128 op, 862328284.00 ns, 6.7369 ms/op
+  WorkloadActual   7: 128 op, 760221507.00 ns, 5.9392 ms/op
+  WorkloadActual   8: 128 op, 819058624.00 ns, 6.3989 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeNext size=1000 pooled=False bytes_per_call=44737 calls=128 mean_us=7386.0
+  WorkloadActual   1: 128 op, 921274702.00 ns, 7.1975 ms/op
+  WorkloadActual   2: 128 op, 978775213.00 ns, 7.6467 ms/op
+  WorkloadActual   3: 128 op, 983241930.00 ns, 7.6816 ms/op
+  WorkloadActual   4: 128 op, 990885758.00 ns, 7.7413 ms/op
+  WorkloadActual   5: 128 op, 929668633.00 ns, 7.2630 ms/op
+  WorkloadActual   6: 128 op, 927457824.00 ns, 7.2458 ms/op
+  WorkloadActual   7: 128 op, 904231639.00 ns, 7.0643 ms/op
+  WorkloadActual   8: 128 op, 927773826.00 ns, 7.2482 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationFirst size=1000 pooled=False bytes_per_call=45889 calls=128 mean_us=6124.6
+  WorkloadActual   1: 128 op, 864640693.00 ns, 6.7550 ms/op
+  WorkloadActual   2: 128 op, 773182355.00 ns, 6.0405 ms/op
+  WorkloadActual   3: 128 op, 818947924.00 ns, 6.3980 ms/op
+  WorkloadActual   4: 128 op, 802975665.00 ns, 6.2732 ms/op
+  WorkloadActual   5: 128 op, 794953136.00 ns, 6.2106 ms/op
+  WorkloadActual   6: 128 op, 750207170.00 ns, 5.8610 ms/op
+  WorkloadActual   7: 128 op, 723449371.00 ns, 5.6519 ms/op
+  WorkloadActual   8: 128 op, 743320545.00 ns, 5.8072 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationNext size=1000 pooled=False bytes_per_call=44678 calls=128 mean_us=6834.6
+  WorkloadActual   1: 128 op, 871487118.00 ns, 6.8085 ms/op
+  WorkloadActual   2: 128 op, 914079575.00 ns, 7.1412 ms/op
+  WorkloadActual   3: 128 op, 908014753.00 ns, 7.0939 ms/op
+  WorkloadActual   4: 128 op, 855312158.00 ns, 6.6821 ms/op
+  WorkloadActual   5: 128 op, 913091172.00 ns, 7.1335 ms/op
+  WorkloadActual   6: 128 op, 851370343.00 ns, 6.6513 ms/op
+  WorkloadActual   7: 128 op, 864558792.00 ns, 6.7544 ms/op
+  WorkloadActual   8: 128 op, 820787731.00 ns, 6.4124 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeFirst size=1000 pooled=True bytes_per_call=4387 calls=128 mean_us=5275.6
+  WorkloadActual   1: 128 op, 654869218.00 ns, 5.1162 ms/op
+  WorkloadActual   2: 128 op, 682024219.00 ns, 5.3283 ms/op
+  WorkloadActual   3: 128 op, 698949780.00 ns, 5.4605 ms/op
+  WorkloadActual   4: 128 op, 665194256.00 ns, 5.1968 ms/op
+  WorkloadActual   5: 128 op, 661654943.00 ns, 5.1692 ms/op
+  WorkloadActual   6: 128 op, 636206849.00 ns, 4.9704 ms/op
+  WorkloadActual   7: 128 op, 713819735.00 ns, 5.5767 ms/op
+  WorkloadActual   8: 128 op, 689549846.00 ns, 5.3871 ms/op
+allocation class=RowPageAllocationBenchmarks method=TimeNext size=1000 pooled=True bytes_per_call=4606 calls=128 mean_us=6271.4
+  WorkloadActual   1: 128 op, 884150665.00 ns, 6.9074 ms/op
+  WorkloadActual   2: 128 op, 854616656.00 ns, 6.6767 ms/op
+  WorkloadActual   3: 128 op, 802720564.00 ns, 6.2713 ms/op
+  WorkloadActual   4: 128 op, 780084580.00 ns, 6.0944 ms/op
+  WorkloadActual   5: 128 op, 746630156.00 ns, 5.8330 ms/op
+  WorkloadActual   6: 128 op, 775571763.00 ns, 6.0592 ms/op
+  WorkloadActual   7: 128 op, 768372237.00 ns, 6.0029 ms/op
+  WorkloadActual   8: 128 op, 809865090.00 ns, 6.3271 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationFirst size=1000 pooled=True bytes_per_call=4648 calls=128 mean_us=5468.2
+  WorkloadActual   1: 128 op, 674993093.00 ns, 5.2734 ms/op
+  WorkloadActual   2: 128 op, 722386267.00 ns, 5.6436 ms/op
+  WorkloadActual   3: 128 op, 723218971.00 ns, 5.6501 ms/op
+  WorkloadActual   4: 128 op, 732231904.00 ns, 5.7206 ms/op
+  WorkloadActual   5: 128 op, 701203289.00 ns, 5.4782 ms/op
+  WorkloadActual   6: 128 op, 637421454.00 ns, 4.9799 ms/op
+  WorkloadActual   7: 128 op, 715311641.00 ns, 5.5884 ms/op
+  WorkloadActual   8: 128 op, 692715958.00 ns, 5.4118 ms/op
+allocation class=RowPageAllocationBenchmarks method=OperationNext size=1000 pooled=True bytes_per_call=4587 calls=128 mean_us=5947.2
+  WorkloadActual   1: 128 op, 814541907.00 ns, 6.3636 ms/op
+  WorkloadActual   2: 128 op, 738375227.00 ns, 5.7686 ms/op
+  WorkloadActual   3: 128 op, 794403934.00 ns, 6.2063 ms/op
+  WorkloadActual   4: 128 op, 744842850.00 ns, 5.8191 ms/op
+  WorkloadActual   5: 128 op, 715386241.00 ns, 5.5890 ms/op
+  WorkloadActual   6: 128 op, 737670424.00 ns, 5.7631 ms/op
+  WorkloadActual   7: 128 op, 755490590.00 ns, 5.9023 ms/op
+  WorkloadActual   8: 128 op, 789245114.00 ns, 6.1660 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeFirst size=1 pooled=False bytes_per_call=45177 calls=256 mean_us=2732.8
+  WorkloadActual   1: 256 op, 709328918.00 ns, 2.7708 ms/op
+  WorkloadActual   2: 256 op, 689658346.00 ns, 2.6940 ms/op
+  WorkloadActual   3: 256 op, 720486660.00 ns, 2.8144 ms/op
+  WorkloadActual   4: 256 op, 727315986.00 ns, 2.8411 ms/op
+  WorkloadActual   5: 256 op, 624859207.00 ns, 2.4409 ms/op
+  WorkloadActual   6: 256 op, 716218644.00 ns, 2.7977 ms/op
+  WorkloadActual   7: 256 op, 731085499.00 ns, 2.8558 ms/op
+  WorkloadActual   8: 256 op, 677945304.00 ns, 2.6482 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeNext size=1 pooled=False bytes_per_call=45669 calls=256 mean_us=4579.4
+  WorkloadActual   1: 256 op, 973133893.00 ns, 3.8013 ms/op
+  WorkloadActual   2: 256 op, 1119637334.00 ns, 4.3736 ms/op
+  WorkloadActual   3: 256 op, 1328022504.00 ns, 5.1876 ms/op
+  WorkloadActual   4: 256 op, 1215245387.00 ns, 4.7471 ms/op
+  WorkloadActual   5: 256 op, 1137487300.00 ns, 4.4433 ms/op
+  WorkloadActual   6: 256 op, 1164669501.00 ns, 4.5495 ms/op
+  WorkloadActual   7: 256 op, 1185885279.00 ns, 4.6324 ms/op
+  WorkloadActual   8: 256 op, 1254508432.00 ns, 4.9004 ms/op
+allocation class=EventPageAllocationBenchmarks method=OperationFirst size=1 pooled=False bytes_per_call=45283 calls=128 mean_us=4290.1
+  WorkloadActual   1: 128 op, 464938716.00 ns, 3.6323 ms/op
+  WorkloadActual   2: 128 op, 700991388.00 ns, 5.4765 ms/op
+  WorkloadActual   3: 128 op, 729587594.00 ns, 5.6999 ms/op
+  WorkloadActual   4: 128 op, 632123934.00 ns, 4.9385 ms/op
+  WorkloadActual   5: 128 op, 494064624.00 ns, 3.8599 ms/op
+  WorkloadActual   6: 128 op, 417307340.00 ns, 3.2602 ms/op
+  WorkloadActual   7: 128 op, 483247085.00 ns, 3.7754 ms/op
+  WorkloadActual   8: 128 op, 470866138.00 ns, 3.6786 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeFirst size=1 pooled=True bytes_per_call=5162 calls=256 mean_us=2967.9
+  WorkloadActual   1: 256 op, 840992505.00 ns, 3.2851 ms/op
+  WorkloadActual   2: 256 op, 843862215.00 ns, 3.2963 ms/op
+  WorkloadActual   3: 256 op, 766583930.00 ns, 2.9945 ms/op
+  WorkloadActual   4: 256 op, 652530210.00 ns, 2.5489 ms/op
+  WorkloadActual   5: 256 op, 803843968.00 ns, 3.1400 ms/op
+  WorkloadActual   6: 256 op, 803193565.00 ns, 3.1375 ms/op
+  WorkloadActual   7: 256 op, 677331100.00 ns, 2.6458 ms/op
+  WorkloadActual   8: 256 op, 690094448.00 ns, 2.6957 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeNext size=1 pooled=True bytes_per_call=5613 calls=256 mean_us=2921.7
+  WorkloadActual   1: 256 op, 764317022.00 ns, 2.9856 ms/op
+  WorkloadActual   2: 256 op, 846709126.00 ns, 3.3075 ms/op
+  WorkloadActual   3: 256 op, 991017759.00 ns, 3.8712 ms/op
+  WorkloadActual   4: 256 op, 699965385.00 ns, 2.7342 ms/op
+  WorkloadActual   5: 256 op, 754921687.00 ns, 2.9489 ms/op
+  WorkloadActual   6: 256 op, 743275244.00 ns, 2.9034 ms/op
+  WorkloadActual   7: 256 op, 737140521.00 ns, 2.8795 ms/op
+  WorkloadActual   8: 256 op, 689501946.00 ns, 2.6934 ms/op
+allocation class=EventPageAllocationBenchmarks method=OperationFirst size=1 pooled=True bytes_per_call=5275 calls=256 mean_us=2823.0
+  WorkloadActual   1: 256 op, 720855862.00 ns, 2.8158 ms/op
+  WorkloadActual   2: 256 op, 684768329.00 ns, 2.6749 ms/op
+  WorkloadActual   3: 256 op, 639990264.00 ns, 2.5000 ms/op
+  WorkloadActual   4: 256 op, 674285790.00 ns, 2.6339 ms/op
+  WorkloadActual   5: 256 op, 751164773.00 ns, 2.9342 ms/op
+  WorkloadActual   6: 256 op, 803761067.00 ns, 3.1397 ms/op
+  WorkloadActual   7: 256 op, 760573909.00 ns, 2.9710 ms/op
+  WorkloadActual   8: 256 op, 746191056.00 ns, 2.9148 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeFirst size=50 pooled=False bytes_per_call=99304 calls=128 mean_us=5223.3
+  WorkloadActual   1: 128 op, 661235641.00 ns, 5.1659 ms/op
+  WorkloadActual   2: 128 op, 692640758.00 ns, 5.4113 ms/op
+  WorkloadActual   3: 128 op, 637127652.00 ns, 4.9776 ms/op
+  WorkloadActual   4: 128 op, 684125426.00 ns, 5.3447 ms/op
+  WorkloadActual   5: 128 op, 631887034.00 ns, 4.9366 ms/op
+  WorkloadActual   6: 128 op, 672213382.00 ns, 5.2517 ms/op
+  WorkloadActual   7: 128 op, 720654861.00 ns, 5.6301 ms/op
+  WorkloadActual   8: 128 op, 648838896.00 ns, 5.0691 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeNext size=50 pooled=False bytes_per_call=99935 calls=128 mean_us=4886.8
+  WorkloadActual   1: 128 op, 657940329.00 ns, 5.1402 ms/op
+  WorkloadActual   2: 128 op, 658352230.00 ns, 5.1434 ms/op
+  WorkloadActual   3: 128 op, 584451258.00 ns, 4.5660 ms/op
+  WorkloadActual   4: 128 op, 647137590.00 ns, 5.0558 ms/op
+  WorkloadActual   5: 128 op, 615895374.00 ns, 4.8117 ms/op
+  WorkloadActual   6: 128 op, 594540895.00 ns, 4.6449 ms/op
+  WorkloadActual   7: 128 op, 643876277.00 ns, 5.0303 ms/op
+  WorkloadActual   8: 128 op, 602007823.00 ns, 4.7032 ms/op
+allocation class=EventPageAllocationBenchmarks method=OperationFirst size=50 pooled=False bytes_per_call=99490 calls=128 mean_us=4852.7
+  WorkloadActual   1: 128 op, 627003215.00 ns, 4.8985 ms/op
+  WorkloadActual   2: 128 op, 556219653.00 ns, 4.3455 ms/op
+  WorkloadActual   3: 128 op, 616747377.00 ns, 4.8183 ms/op
+  WorkloadActual   4: 128 op, 615491372.00 ns, 4.8085 ms/op
+  WorkloadActual   5: 128 op, 609147850.00 ns, 4.7590 ms/op
+  WorkloadActual   6: 128 op, 652495109.00 ns, 5.0976 ms/op
+  WorkloadActual   7: 128 op, 658054830.00 ns, 5.1411 ms/op
+  WorkloadActual   8: 128 op, 634026141.00 ns, 4.9533 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeFirst size=50 pooled=True bytes_per_call=59336 calls=256 mean_us=3124.7
+  WorkloadActual   1: 256 op, 760192206.00 ns, 2.9695 ms/op
+  WorkloadActual   2: 256 op, 762634016.00 ns, 2.9790 ms/op
+  WorkloadActual   3: 256 op, 761874413.00 ns, 2.9761 ms/op
+  WorkloadActual   4: 256 op, 810818094.00 ns, 3.1673 ms/op
+  WorkloadActual   5: 256 op, 800476755.00 ns, 3.1269 ms/op
+  WorkloadActual   6: 256 op, 812099899.00 ns, 3.1723 ms/op
+  WorkloadActual   7: 256 op, 876252236.00 ns, 3.4229 ms/op
+  WorkloadActual   8: 256 op, 815191610.00 ns, 3.1843 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeNext size=50 pooled=True bytes_per_call=59853 calls=256 mean_us=3107.1
+  WorkloadActual   1: 256 op, 871277517.00 ns, 3.4034 ms/op
+  WorkloadActual   2: 256 op, 775254963.00 ns, 3.0283 ms/op
+  WorkloadActual   3: 256 op, 809389188.00 ns, 3.1617 ms/op
+  WorkloadActual   4: 256 op, 760923609.00 ns, 2.9724 ms/op
+  WorkloadActual   5: 256 op, 756215992.00 ns, 2.9540 ms/op
+  WorkloadActual   6: 256 op, 756050891.00 ns, 2.9533 ms/op
+  WorkloadActual   7: 256 op, 860433377.00 ns, 3.3611 ms/op
+  WorkloadActual   8: 256 op, 773960958.00 ns, 3.0233 ms/op
+allocation class=EventPageAllocationBenchmarks method=OperationFirst size=50 pooled=True bytes_per_call=59524 calls=256 mean_us=2987.9
+  WorkloadActual   1: 256 op, 944868088.00 ns, 3.6909 ms/op
+  WorkloadActual   2: 256 op, 885943271.00 ns, 3.4607 ms/op
+  WorkloadActual   3: 256 op, 784090895.00 ns, 3.0629 ms/op
+  WorkloadActual   4: 256 op, 732382804.00 ns, 2.8609 ms/op
+  WorkloadActual   5: 256 op, 784202095.00 ns, 3.0633 ms/op
+  WorkloadActual   6: 256 op, 758543901.00 ns, 2.9631 ms/op
+  WorkloadActual   7: 256 op, 766172229.00 ns, 2.9929 ms/op
+  WorkloadActual   8: 256 op, 764146922.00 ns, 2.9849 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeFirst size=200 pooled=False bytes_per_call=265180 calls=128 mean_us=5668.7
+  WorkloadActual   1: 128 op, 739695031.00 ns, 5.7789 ms/op
+  WorkloadActual   2: 128 op, 735124514.00 ns, 5.7432 ms/op
+  WorkloadActual   3: 128 op, 774843561.00 ns, 6.0535 ms/op
+  WorkloadActual   4: 128 op, 750811972.00 ns, 5.8657 ms/op
+  WorkloadActual   5: 128 op, 718953754.00 ns, 5.6168 ms/op
+  WorkloadActual   6: 128 op, 673389486.00 ns, 5.2609 ms/op
+  WorkloadActual   7: 128 op, 674997892.00 ns, 5.2734 ms/op
+  WorkloadActual   8: 128 op, 737026421.00 ns, 5.7580 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeNext size=200 pooled=False bytes_per_call=265833 calls=128 mean_us=5290.6
+  WorkloadActual   1: 128 op, 718078051.00 ns, 5.6100 ms/op
+  WorkloadActual   2: 128 op, 687032737.00 ns, 5.3674 ms/op
+  WorkloadActual   3: 128 op, 700736687.00 ns, 5.4745 ms/op
+  WorkloadActual   4: 128 op, 679343009.00 ns, 5.3074 ms/op
+  WorkloadActual   5: 128 op, 666755762.00 ns, 5.2090 ms/op
+  WorkloadActual   6: 128 op, 665414557.00 ns, 5.1986 ms/op
+  WorkloadActual   7: 128 op, 664291752.00 ns, 5.1898 ms/op
+  WorkloadActual   8: 128 op, 635996848.00 ns, 4.9687 ms/op
+allocation class=EventPageAllocationBenchmarks method=OperationFirst size=200 pooled=False bytes_per_call=265391 calls=128 mean_us=5082.4
+  WorkloadActual   1: 128 op, 653388513.00 ns, 5.1046 ms/op
+  WorkloadActual   2: 128 op, 658875432.00 ns, 5.1475 ms/op
+  WorkloadActual   3: 128 op, 658606232.00 ns, 5.1454 ms/op
+  WorkloadActual   4: 128 op, 650131901.00 ns, 5.0792 ms/op
+  WorkloadActual   5: 128 op, 656427824.00 ns, 5.1283 ms/op
+  WorkloadActual   6: 128 op, 643388975.00 ns, 5.0265 ms/op
+  WorkloadActual   7: 128 op, 633078537.00 ns, 4.9459 ms/op
+  WorkloadActual   8: 128 op, 693685261.00 ns, 5.4194 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeFirst size=200 pooled=True bytes_per_call=225098 calls=128 mean_us=4934.3
+  WorkloadActual   1: 128 op, 609150949.00 ns, 4.7590 ms/op
+  WorkloadActual   2: 128 op, 584592259.00 ns, 4.5671 ms/op
+  WorkloadActual   3: 128 op, 592497088.00 ns, 4.6289 ms/op
+  WorkloadActual   4: 128 op, 599549414.00 ns, 4.6840 ms/op
+  WorkloadActual   5: 128 op, 644685581.00 ns, 5.0366 ms/op
+  WorkloadActual   6: 128 op, 640873267.00 ns, 5.0068 ms/op
+  WorkloadActual   7: 128 op, 698219178.00 ns, 5.4548 ms/op
+  WorkloadActual   8: 128 op, 683205023.00 ns, 5.3375 ms/op
+allocation class=EventPageAllocationBenchmarks method=TimeNext size=200 pooled=True bytes_per_call=225657 calls=128 mean_us=5094.2
+  WorkloadActual   1: 128 op, 669590592.00 ns, 5.2312 ms/op
+  WorkloadActual   2: 128 op, 622922119.00 ns, 4.8666 ms/op
+  WorkloadActual   3: 128 op, 669741494.00 ns, 5.2324 ms/op
+  WorkloadActual   4: 128 op, 737888647.00 ns, 5.7648 ms/op
+  WorkloadActual   5: 128 op, 656715645.00 ns, 5.1306 ms/op
+  WorkloadActual   6: 128 op, 660003557.00 ns, 5.1563 ms/op
+  WorkloadActual   7: 128 op, 646524307.00 ns, 5.0510 ms/op
+  WorkloadActual   8: 128 op, 638959478.00 ns, 4.9919 ms/op
+allocation class=EventPageAllocationBenchmarks method=OperationFirst size=200 pooled=True bytes_per_call=225378 calls=128 mean_us=4828.2
+  WorkloadActual   1: 128 op, 640871186.00 ns, 5.0068 ms/op
+  WorkloadActual   2: 128 op, 631434851.00 ns, 4.9331 ms/op
+  WorkloadActual   3: 128 op, 596665222.00 ns, 4.6614 ms/op
+  WorkloadActual   4: 128 op, 608125564.00 ns, 4.7510 ms/op
+  WorkloadActual   5: 128 op, 615188890.00 ns, 4.8062 ms/op
+  WorkloadActual   6: 128 op, 609021767.00 ns, 4.7580 ms/op
+  WorkloadActual   7: 128 op, 631344951.00 ns, 4.9324 ms/op
+  WorkloadActual   8: 128 op, 611460976.00 ns, 4.7770 ms/op
+# load_after=14.76 18.17 19.54
+
+# BenchmarkDotNet's summary sections from the console output of the same run, in its own words.
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host] : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=ReadInProcess  Toolchain=InProcessEmitToolchain  IterationCount=8  
+LaunchCount=1  WarmupCount=6  
+
+| Method     | Pooled | Mean     | Error     | StdDev    | Allocated |
+|----------- |------- |---------:|----------:|----------:|----------:|
+| PointRow   | False  | 3.107 ms | 0.4254 ms | 0.2225 ms |  42.24 KB |
+| PointEvent | False  | 4.451 ms | 1.5222 ms | 0.6759 ms |  43.49 KB |
+| PointRow   | True   | 3.406 ms | 0.8565 ms | 0.3803 ms |   3.19 KB |
+| PointEvent | True   | 3.027 ms | 0.4582 ms | 0.2396 ms |   4.48 KB |
+
+// * Hints *
+Outliers
+  PointReadAllocationBenchmarks.PointEvent: ReadInProcess -> 1 outlier  was  removed, 2 outliers were detected (3.12 ms, 6.54 ms)
+  PointReadAllocationBenchmarks.PointRow: ReadInProcess   -> 1 outlier  was  removed (4.69 ms)
+
+// * Legends *
+  Pooled    : Value of the 'Pooled' parameter
+  Mean      : Arithmetic mean of all measurements
+  Error     : Half of 99.9% confidence interval
+  StdDev    : Standard deviation of all measurements
+  Allocated : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  1 ms      : 1 Millisecond (0.001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host] : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=ReadInProcess  Toolchain=InProcessEmitToolchain  IterationCount=8  
+LaunchCount=1  WarmupCount=6  
+
+| Method         | Size | Pooled | Mean     | Error     | StdDev    | Allocated |
+|--------------- |----- |------- |---------:|----------:|----------:|----------:|
+| TimeFirst      | 1    | False  | 4.178 ms | 1.0772 ms | 0.5634 ms |  42.61 KB |
+| TimeNext       | 1    | False  | 3.917 ms | 0.4963 ms | 0.2203 ms |  43.49 KB |
+| OperationFirst | 1    | False  | 4.240 ms | 0.9276 ms | 0.4852 ms |  43.01 KB |
+| OperationNext  | 1    | False  | 3.501 ms | 0.3441 ms | 0.1528 ms |  43.44 KB |
+| TimeFirst      | 1    | True   | 2.741 ms | 0.1894 ms | 0.0990 ms |   3.84 KB |
+| TimeNext       | 1    | True   | 3.824 ms | 1.2730 ms | 0.6658 ms |   4.25 KB |
+| OperationFirst | 1    | True   | 2.858 ms | 0.4325 ms | 0.2262 ms |      4 KB |
+| OperationNext  | 1    | True   | 3.493 ms | 0.6761 ms | 0.3536 ms |   4.26 KB |
+| TimeFirst      | 50   | False  | 4.179 ms | 0.8191 ms | 0.4284 ms |  42.95 KB |
+| TimeNext       | 50   | False  | 3.987 ms | 1.2368 ms | 0.6469 ms |   43.4 KB |
+| OperationFirst | 50   | False  | 3.346 ms | 0.5503 ms | 0.2878 ms |  43.06 KB |
+| OperationNext  | 50   | False  | 3.304 ms | 0.4523 ms | 0.2365 ms |  43.42 KB |
+| TimeFirst      | 50   | True   | 2.528 ms | 0.2070 ms | 0.1083 ms |    3.9 KB |
+| TimeNext       | 50   | True   | 2.676 ms | 0.5694 ms | 0.2978 ms |    4.3 KB |
+| OperationFirst | 50   | True   | 2.626 ms | 0.2227 ms | 0.1165 ms |   4.13 KB |
+| OperationNext  | 50   | True   | 2.466 ms | 0.1097 ms | 0.0574 ms |   4.25 KB |
+| TimeFirst      | 1000 | False  | 5.812 ms | 1.0417 ms | 0.5448 ms |  43.28 KB |
+| TimeNext       | 1000 | False  | 7.386 ms | 0.4977 ms | 0.2603 ms |  43.69 KB |
+| OperationFirst | 1000 | False  | 6.125 ms | 0.6865 ms | 0.3590 ms |  44.81 KB |
+| OperationNext  | 1000 | False  | 6.835 ms | 0.5073 ms | 0.2653 ms |  43.63 KB |
+| TimeFirst      | 1000 | True   | 5.276 ms | 0.3798 ms | 0.1986 ms |   4.28 KB |
+| TimeNext       | 1000 | True   | 6.271 ms | 0.6903 ms | 0.3611 ms |    4.5 KB |
+| OperationFirst | 1000 | True   | 5.468 ms | 0.4693 ms | 0.2455 ms |   4.54 KB |
+| OperationNext  | 1000 | True   | 5.947 ms | 0.5115 ms | 0.2675 ms |   4.48 KB |
+
+// * Hints *
+Outliers
+  RowPageAllocationBenchmarks.TimeNext: ReadInProcess      -> 1 outlier  was  removed (4.99 ms)
+  RowPageAllocationBenchmarks.OperationNext: ReadInProcess -> 1 outlier  was  removed (4.73 ms)
+  RowPageAllocationBenchmarks.OperationNext: ReadInProcess -> 1 outlier  was  detected (2.83 ms)
+
+// * Legends *
+  Size      : Value of the 'Size' parameter
+  Pooled    : Value of the 'Pooled' parameter
+  Mean      : Arithmetic mean of all measurements
+  Error     : Half of 99.9% confidence interval
+  StdDev    : Standard deviation of all measurements
+  Allocated : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  1 ms      : 1 Millisecond (0.001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host] : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=ReadInProcess  Toolchain=InProcessEmitToolchain  IterationCount=8  
+LaunchCount=1  WarmupCount=6  
+
+| Method         | Size | Pooled | Mean     | Error     | StdDev    | Gen0    | Allocated |
+|--------------- |----- |------- |---------:|----------:|----------:|--------:|----------:|
+| TimeFirst      | 1    | False  | 2.733 ms | 0.2636 ms | 0.1379 ms |       - |  44.12 KB |
+| TimeNext       | 1    | False  | 4.579 ms | 0.7820 ms | 0.4090 ms |       - |   44.6 KB |
+| OperationFirst | 1    | False  | 4.290 ms | 1.7896 ms | 0.9360 ms |       - |  44.22 KB |
+| TimeFirst      | 1    | True   | 2.968 ms | 0.5695 ms | 0.2978 ms |       - |   5.04 KB |
+| TimeNext       | 1    | True   | 2.922 ms | 0.4533 ms | 0.2013 ms |       - |   5.48 KB |
+| OperationFirst | 1    | True   | 2.823 ms | 0.3992 ms | 0.2088 ms |       - |   5.15 KB |
+| TimeFirst      | 50   | False  | 5.223 ms | 0.4490 ms | 0.2348 ms |  7.8125 |  96.98 KB |
+| TimeNext       | 50   | False  | 4.887 ms | 0.4454 ms | 0.2330 ms |  7.8125 |  97.59 KB |
+| OperationFirst | 50   | False  | 4.853 ms | 0.4709 ms | 0.2463 ms |  7.8125 |  97.16 KB |
+| TimeFirst      | 50   | True   | 3.125 ms | 0.2926 ms | 0.1530 ms |  3.9063 |  57.95 KB |
+| TimeNext       | 50   | True   | 3.107 ms | 0.3494 ms | 0.1827 ms |  3.9063 |  58.45 KB |
+| OperationFirst | 50   | True   | 2.988 ms | 0.2102 ms | 0.0750 ms |  3.9063 |  58.13 KB |
+| TimeFirst      | 200  | False  | 5.669 ms | 0.5300 ms | 0.2772 ms | 15.6250 | 258.96 KB |
+| TimeNext       | 200  | False  | 5.291 ms | 0.3761 ms | 0.1967 ms | 15.6250 |  259.6 KB |
+| OperationFirst | 200  | False  | 5.082 ms | 0.1659 ms | 0.0737 ms | 15.6250 | 259.17 KB |
+| TimeFirst      | 200  | True   | 4.934 ms | 0.6344 ms | 0.3318 ms | 15.6250 | 219.82 KB |
+| TimeNext       | 200  | True   | 5.094 ms | 0.3010 ms | 0.1337 ms | 15.6250 | 220.37 KB |
+| OperationFirst | 200  | True   | 4.828 ms | 0.2234 ms | 0.1168 ms | 15.6250 |  220.1 KB |
+
+// * Hints *
+Outliers
+  EventPageAllocationBenchmarks.TimeFirst: ReadInProcess      -> 1 outlier  was  detected (2.44 ms)
+  EventPageAllocationBenchmarks.TimeNext: ReadInProcess       -> 1 outlier  was  detected (3.80 ms)
+  EventPageAllocationBenchmarks.TimeNext: ReadInProcess       -> 1 outlier  was  removed (3.87 ms)
+  EventPageAllocationBenchmarks.OperationFirst: ReadInProcess -> 1 outlier  was  detected (4.35 ms)
+  EventPageAllocationBenchmarks.OperationFirst: ReadInProcess -> 2 outliers were removed (3.46 ms, 3.69 ms)
+  EventPageAllocationBenchmarks.OperationFirst: ReadInProcess -> 1 outlier  was  removed, 2 outliers were detected (4.95 ms, 5.42 ms)
+  EventPageAllocationBenchmarks.TimeNext: ReadInProcess       -> 1 outlier  was  removed (5.76 ms)
+
+// * Legends *
+  Size      : Value of the 'Size' parameter
+  Pooled    : Value of the 'Pooled' parameter
+  Mean      : Arithmetic mean of all measurements
+  Error     : Half of 99.9% confidence interval
+  StdDev    : Standard deviation of all measurements
+  Gen0      : GC Generation 0 collects per 1000 operations
+  Allocated : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  1 ms      : 1 Millisecond (0.001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+

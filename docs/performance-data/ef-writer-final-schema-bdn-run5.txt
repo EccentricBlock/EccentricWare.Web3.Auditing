@@ -1,0 +1,104 @@
+EfWriterBenchmarks, run 5 of 8, 27 December 2026: the schema with both indexes, the tree as delivered.
+BenchmarkDotNet's summary sections, then the benchmark, setup, iteration and tally lines of its console output; its build lines are left out because they carry local paths.
+Started 2026-12-27T17:02:26Z, ended 2026-12-27T17:03:32Z; load average before 15.58 14.89 12.96 7/11649 681273, after 11.47 13.80 12.71 7/11656 717561.
+```
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]       : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  EfSqliteFull : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=EfSqliteFull  InvocationCount=128  IterationCount=15  
+LaunchCount=1  RunStrategy=Throughput  WarmupCount=3  
+
+| Method                                                          | JournalMode | Mean     | Error     | StdDev    | Allocated |
+|---------------------------------------------------------------- |------------ |---------:|----------:|----------:|----------:|
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | delete      | 7.626 ms | 0.7042 ms | 0.6587 ms |  67.65 KB |
+| 'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)' | wal         | 3.479 ms | 0.3047 ms | 0.2851 ms |  67.64 KB |
+
+// * Warnings *
+MultimodalDistribution
+  EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull -> It seems that the distribution is bimodal (mValue = 3.33)
+
+// * Legends *
+  JournalMode : Value of the 'JournalMode' parameter
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  1 ms        : 1 Millisecond (0.001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+```
+```
+// Benchmark: EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull(InvocationCount=128, IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=3) [JournalMode=delete]
+// EF setup: effective journal_mode=delete, synchronous=2
+WorkloadActual   1: 128 op, 1104370374.00 ns, 8.6279 ms/op
+WorkloadActual   2: 128 op, 1004792199.00 ns, 7.8499 ms/op
+WorkloadActual   3: 128 op, 1060582509.00 ns, 8.2858 ms/op
+WorkloadActual   4: 128 op, 1001491686.00 ns, 7.8242 ms/op
+WorkloadActual   5: 128 op, 1023056167.00 ns, 7.9926 ms/op
+WorkloadActual   6: 128 op, 1153722561.00 ns, 9.0135 ms/op
+WorkloadActual   7: 128 op, 943449367.00 ns, 7.3707 ms/op
+WorkloadActual   8: 128 op, 919263974.00 ns, 7.1817 ms/op
+WorkloadActual   9: 128 op, 921586684.00 ns, 7.1999 ms/op
+WorkloadActual  10: 128 op, 989435741.00 ns, 7.7300 ms/op
+WorkloadActual  11: 128 op, 976583792.00 ns, 7.6296 ms/op
+WorkloadActual  12: 128 op, 908755836.00 ns, 7.0997 ms/op
+WorkloadActual  13: 128 op, 877990119.00 ns, 6.8593 ms/op
+WorkloadActual  14: 128 op, 887115954.00 ns, 6.9306 ms/op
+WorkloadActual  15: 128 op, 870283590.00 ns, 6.7991 ms/op
+WorkloadResult   1: 128 op, 1104363773.00 ns, 8.6278 ms/op
+WorkloadResult   2: 128 op, 1004785598.00 ns, 7.8499 ms/op
+WorkloadResult   3: 128 op, 1060575908.00 ns, 8.2857 ms/op
+WorkloadResult   4: 128 op, 1001485085.00 ns, 7.8241 ms/op
+WorkloadResult   5: 128 op, 1023049566.00 ns, 7.9926 ms/op
+WorkloadResult   6: 128 op, 1153715960.00 ns, 9.0134 ms/op
+WorkloadResult   7: 128 op, 943442766.00 ns, 7.3706 ms/op
+WorkloadResult   8: 128 op, 919257373.00 ns, 7.1817 ms/op
+WorkloadResult   9: 128 op, 921580083.00 ns, 7.1998 ms/op
+WorkloadResult  10: 128 op, 989429140.00 ns, 7.7299 ms/op
+WorkloadResult  11: 128 op, 976577191.00 ns, 7.6295 ms/op
+WorkloadResult  12: 128 op, 908749235.00 ns, 7.0996 ms/op
+WorkloadResult  13: 128 op, 877983518.00 ns, 6.8592 ms/op
+WorkloadResult  14: 128 op, 887109353.00 ns, 6.9305 ms/op
+WorkloadResult  15: 128 op, 870276989.00 ns, 6.7990 ms/op
+// EF tally (delete): writes 2,448, receipts other than COMMITTED/Retained 0
+// Benchmark: EfWriterBenchmarks.'EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)': EfSqliteFull(InvocationCount=128, IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=3) [JournalMode=wal]
+// EF setup: effective journal_mode=wal, synchronous=2
+WorkloadActual   1: 128 op, 460463041.00 ns, 3.5974 ms/op
+WorkloadActual   2: 128 op, 477102204.00 ns, 3.7274 ms/op
+WorkloadActual   3: 128 op, 479379112.00 ns, 3.7451 ms/op
+WorkloadActual   4: 128 op, 478686709.00 ns, 3.7397 ms/op
+WorkloadActual   5: 128 op, 433091137.00 ns, 3.3835 ms/op
+WorkloadActual   6: 128 op, 431022829.00 ns, 3.3674 ms/op
+WorkloadActual   7: 128 op, 407032738.00 ns, 3.1799 ms/op
+WorkloadActual   8: 128 op, 429314723.00 ns, 3.3540 ms/op
+WorkloadActual   9: 128 op, 423005999.00 ns, 3.3047 ms/op
+WorkloadActual  10: 128 op, 415361771.00 ns, 3.2450 ms/op
+WorkloadActual  11: 128 op, 534847422.00 ns, 4.1785 ms/op
+WorkloadActual  12: 128 op, 464786857.00 ns, 3.6311 ms/op
+WorkloadActual  13: 128 op, 427363415.00 ns, 3.3388 ms/op
+WorkloadActual  14: 128 op, 395740595.00 ns, 3.0917 ms/op
+WorkloadActual  15: 128 op, 423436001.00 ns, 3.3081 ms/op
+WorkloadResult   1: 128 op, 460456591.00 ns, 3.5973 ms/op
+WorkloadResult   2: 128 op, 477095754.00 ns, 3.7273 ms/op
+WorkloadResult   3: 128 op, 479372662.00 ns, 3.7451 ms/op
+WorkloadResult   4: 128 op, 478680259.00 ns, 3.7397 ms/op
+WorkloadResult   5: 128 op, 433084687.00 ns, 3.3835 ms/op
+WorkloadResult   6: 128 op, 431016379.00 ns, 3.3673 ms/op
+WorkloadResult   7: 128 op, 407026288.00 ns, 3.1799 ms/op
+WorkloadResult   8: 128 op, 429308273.00 ns, 3.3540 ms/op
+WorkloadResult   9: 128 op, 422999549.00 ns, 3.3047 ms/op
+WorkloadResult  10: 128 op, 415355321.00 ns, 3.2450 ms/op
+WorkloadResult  11: 128 op, 534840972.00 ns, 4.1784 ms/op
+WorkloadResult  12: 128 op, 464780407.00 ns, 3.6311 ms/op
+WorkloadResult  13: 128 op, 427356965.00 ns, 3.3387 ms/op
+WorkloadResult  14: 128 op, 395734145.00 ns, 3.0917 ms/op
+WorkloadResult  15: 128 op, 423429551.00 ns, 3.3080 ms/op
+// EF tally (wal): writes 2,448, receipts other than COMMITTED/Retained 0
+```

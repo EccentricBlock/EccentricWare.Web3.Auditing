@@ -237,7 +237,7 @@ What the tests show there:
 
 **How long a write can take.** `CommandTimeout` does not limit the wait for a connection: the connection string's `Timeout` does (15 s is Npgsql's default), and so does the caller's token. A write that gets no connection returns FAILED when that wait ends. With `EnableRetryOnFailure` the limit applies to each attempt, and the opening and the save are each retried, so the total is longer (not measured). After a save that fails, the resolution read may wait for a connection again, up to `ResolutionTimeout`.
 
-Not tested: a transaction-mode pooler such as PgBouncer, a standby, crash recovery, a retrying execution strategy beyond those two retries, and any other PostgreSQL or Npgsql version. No PostgreSQL performance is claimed.
+Not tested: a transaction-mode pooler such as PgBouncer, a standby, crash recovery, a retrying execution strategy beyond those two retries, and any other PostgreSQL or Npgsql version. No PostgreSQL performance is claimed; what one machine measured is on [the performance page](performance.md#reads-and-the-ef-write-on-postgresql).
 
 ## Sizing
 

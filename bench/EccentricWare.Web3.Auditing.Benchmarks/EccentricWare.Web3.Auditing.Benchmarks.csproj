@@ -23,4 +23,9 @@
     <Compile Include="..\..\test\EccentricWare.Web3.Auditing.Tests\TestSupport\PostgresServer.cs" Link="Spikes\PostgresServer.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The read-path measurements create the table with the checked-in script, so that they measure the shipped schema. -->
+    <None Include="..\..\docs\sql\postgresql\web3_audit_events.v1.sql" Link="web3_audit_events.v1.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

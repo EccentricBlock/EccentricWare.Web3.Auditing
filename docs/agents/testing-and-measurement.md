@@ -854,6 +854,21 @@ Run on 27 December 2026 on the tree with the soak run added (Linux x64, SDK 10.0
 
 Ten consecutive runs, the vulnerable-package check, the pack and the Native AOT publishes were not repeated: the change adds a test and documentation, and no package or library code.
 
+### Results of the run for the read-path measurements
+
+Run on 27 December 2026 on the tree with the `read-path` measurements added (Linux x64, SDK 10.0.116, `MSBUILDDISABLENODEREUSE=1`, a shared machine at load averages of about 8 to 12, Docker available), in a scratch copy, before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, one run | 1,234 passed, 0 failed, 3 skipped (the large PostgreSQL tests) |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,183 passed, 54 skipped by design, 0 failed |
+| The documentation tests from a path containing "scratchpad" | passed as part of the runs above |
+| `dotnet msbuild -getItem` for the benchmark project | no `deps/`, `docs/specs` or `scratchpad` input; the one new item is the checked-in PostgreSQL script |
+| The measurements | every `read-path` phase ran, the timing phases twice; results, and which timings are only indicative, in [performance](../performance.md#reads-and-the-ef-write-on-postgresql) |
+
+Ten consecutive runs, the large PostgreSQL tests, the vulnerable-package check, the pack and the Native AOT publishes were not repeated: the change adds measurement code and documentation, and no package or library code.
+
 ## Continuous integration
 
 Two workflows exist in `.github/workflows` on the feature branch. **`release.yml` has not run on GitHub**, and its first run is the first release (or a dry run once it is on `main`). `ci.yml` has run once, on the pull request (run 51766212123, 25 December 2026): all eleven steps passed on an `ubuntu-24.04` runner. What follows is what the workflows are written to do, checked locally by running each shell step with the same flags and by `actionlint`; the one recorded run is that CI run.
@@ -881,8 +896,19 @@ dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- 
 AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*JsonlWriterBenchmarks*' '*EfWriterBenchmarks*' --artifacts artifacts/bdn
 AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- jsonl-rotation 200000
 AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- spike <name> <output directory>
+AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- read-path <output directory>
 ```
 
+- **`read-path <directory> [phase...]`** (`ReadPath/`): the read path and the EF write path on PostgreSQL, measured against the approved budgets. It needs a Docker daemon and creates the table with the checked-in script. Without a phase it runs them all, the load-independent ones first, and each writes `read-path-<phase>.txt` into the directory, beside `read-path-environment.txt` (image, limits, server settings). The kept outputs are `docs/performance-data/read-path-*.txt`, and [performance](../performance.md#reads-and-the-ef-write-on-postgresql) owns the figures.
+  - `allocation`: BenchmarkDotNet `MemoryDiagnoser`, in this process so that one server serves every case; each kind of read, first and continuation pages, a pooled and a non-pooled factory. Append the `Summary` and `Hints` blocks of the console output to the kept file.
+  - `allocation-floor`: the smallest and the median of 400 single calls of the same cases. A budget of 2 bytes a further row is finer than BenchmarkDotNet's mean, which carries what else the process allocated.
+  - `index-cost`: WAL and index bytes of one server-side insert of 500,000 rows with the primary key alone, with each secondary index, and with both.
+  - `write-profile`: bytes of one EF write and of its parts on PostgreSQL and SQLite, and the types the runtime's allocation sampling sees during writes.
+  - `latency`: 2,000,000 rows (one scope of 1,000,000, and 10,000 scopes of 100). Each read in a closed loop with 1 and 8 callers (service times; client CPU is the whole process's CPU divided by calls) and in an open loop at two fixed arrival rates (each latency counted from the time the call was due), 10,000 calls each, with `SELECT 1` through the same path first and last. The 1,000-row pages by operation come only from the first 100,000 rows of the hot scope and those by time from all of it, so the two are [not comparable](../performance.md#the-1000-row-pages-by-operation-and-by-time).
+  - `cold`: each read with PostgreSQL's buffers and the operating system's cache of the data files dropped, then again.
+  - `throughput`: reads of 50 rows a second with 8 readers, and the writer's rate beside 0, 1 and 8 readers, in reversed order in the second round.
+
+  `AUDITING_BENCH_CPUSET=0-3` pins the container; start the program under `taskset -c 4-15` to keep the load generator off those CPUs. Run `latency`, `cold` and `throughput` only when the one-minute load average is below about 6; every line records the load. With `AUDITING_BENCH_WAIT_MINUTES=60` each of these phases first waits, after the table is loaded, for that average, until 60 minutes after the first wait began, and then measures whatever the load is.
 - **BenchmarkDotNet, the memory writer (`AppendBenchmarks` and `FirstPassBenchmarks`; the second isolates the once-per-event size and fingerprint pass with a per-iteration batch of fresh events)**: warm append cost and allocation (events prebuilt, a pool larger than the capacity forces one eviction per append), duplicate retries (same and equal-but-distinct instance), cached reads, and the cold costs of constructing an event, its first size and fingerprint pass, and a first append.
 - **BenchmarkDotNet, the JSONL writer (`JsonlWriterBenchmarks`)**: a warmed append on default options, in a directory on disk, from a pool of 1,024 distinct events (larger than the 256-key window, so no call is a duplicate). Event construction and the first size and fingerprint pass are in setup. The writer's own byte encoding, the write and the flush are inside the measured call, and so is the amortised rotation (about one per 30,000 appends). A cleanup check fails the run if any measured receipt was not ACCEPTED / `Retained`, or if any was a duplicate.
 - **BenchmarkDotNet, the EF Core writer (`EfWriterBenchmarks`)**: one write to a SQLite file, `synchronous` FULL, once with `journal_mode=delete` and once with `wal` (`[Params("delete", "wal")]`, run in that order). Setup sets the mode explicitly (EF Core's `EnsureCreated` leaves a new file in WAL, so leaving it alone would run both parameters in WAL: the first version did), then reads `journal_mode` and `synchronous` back on a connection from the measured factory and fails the run if they are not what the parameter names. Check the `// EF setup: effective journal_mode=...` lines in the log. The factory builds its options once, as `AddDbContextFactory` would (the documented sample factory builds them on every call, which was not measured), and adds no interceptor: the writer verifies `synchronous` and `journal_mode` itself on every measured write (three PRAGMA reads, inside the measured call). Every stored event needs a new key, so each iteration (exactly 128 invocations, `invocationCount`) is preceded by an `[IterationSetup]` that builds fresh events and warms their size and fingerprint; that setup is outside the measured region. The setup write must be COMMITTED, and the cleanup check fails the run if any measured receipt was not COMMITTED / `Retained`. The schema is created by `EnsureCreated` in benchmark setup only. The benchmark project references `Microsoft.EntityFrameworkCore.Sqlite` (the approved test and benchmark pin); `TheSqliteProviderIsATestAndBenchmarkDependencyOnly` keeps it out of every other project.
