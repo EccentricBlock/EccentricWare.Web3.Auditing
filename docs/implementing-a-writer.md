@@ -40,6 +40,8 @@ Caveats of default interface members, verified by experiment ([roadmap R-1](agen
 
 ## Behaviour to implement
 
+One writer of the package does not meet the first two points: [the log mirror](logging.md) keeps no key set, because it stores nothing, so it answers ACCEPTED to a repeat and to different content alike. That is acceptable only for a copy that no gate and no reader of evidence relies on.
+
 - **Idempotency by (scope, event ID).** The same event again is not a second record. Decide that two events have the same content by comparing them with `Web3AuditEvent.Equals`, or by comparing the stored canonical record with the event's record. `ContentFingerprint` is only an index key or a quick reject: FNV-1a is not collision-resistant, so a matching fingerprint is never the proof of identical content.
 - **Content conflict.** Different content for a stored key is FAILED with `Conflict`, never an overwrite.
 - **Verify prior content before COMMITTED on an identical retry.** Read the stored record back and compare it with the event (`Equals`, or the canonical record) before answering COMMITTED / `DuplicateRetry`. A retry after an ambiguous failure may find a different record or nothing. The EF Core writer does this with one read on a fresh context, ordinally comparing the stored `record` text with the event's canonical record, and answers `Failed` / `Conflict` for a different record and UNKNOWN for an absent one ([the rule](ef-writer.md#the-one-resolution-rule)).

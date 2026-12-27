@@ -17,7 +17,10 @@ public enum AuditWriterDurability
     /// </summary>
     Unspecified = 0,
 
-    /// <summary>The events are held in process memory only and are lost when the process exits. Never returns <see cref="AuditReceiptStatus.Committed"/>.</summary>
+    /// <summary>
+    /// The events are held in process memory only, or handed to a pipeline whose persistence the writer cannot see: nothing is
+    /// promised to survive the process. Never returns <see cref="AuditReceiptStatus.Committed"/>.
+    /// </summary>
     Volatile = 1,
 
     /// <summary>

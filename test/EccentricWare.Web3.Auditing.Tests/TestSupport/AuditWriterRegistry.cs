@@ -53,6 +53,13 @@ internal static class AuditWriterRegistry
             typeof(EntityFrameworkCore.EfAuditWriter<>),
             AuditWriterDurability.Durable,
             CreateEf),
+        new(
+            "log mirror",
+            typeof(LogMirrorAuditWriter),
+            AuditWriterDurability.Volatile,
+            // An enabled logger that keeps the entries, so that the battery reaches ACCEPTED. The mirror has no size limit, so the
+            // oversized event does not reach EventTooLarge: LogMirrorAuditWriterTests covers the receipts the battery cannot reach.
+            () => new WriterFixture(new LogMirrorAuditWriter(new LogMirrorAuditWriterOptions { LoggerFactory = new CapturingLogger() }))),
     ];
 
     // A real SQLite file with the schema created by test code, deleted (with its pool entries) when the fixture is disposed. The

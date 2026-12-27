@@ -41,6 +41,24 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    public async Task LogMirrorSample_MirrorsTheDecisionWithItsKeys_AndTheGateLooksOnlyAtTheAuthoritativeWriter()
+    {
+        CapturingLogger log = new();
+        LogMirrorAuditWriter mirror = DocSamples.CreateMirror(log);
+        (Web3AuditEvent decision, _) = DocSamples.PlannedDispatch();
+        MemoryAuditWriter authoritative = TestEvents.Writer(writerId: "memory:test");
+        using CancellationTokenSource request = new();
+        request.Cancel();
+
+        bool mayDispatch = await DocSamples.RecordAndMirrorAsync(authoritative, "memory:test", mirror, decision, request.Token);
+
+        Assert.IsFalse(mayDispatch, "neither a cancelled write nor a mirror opens the gate");
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries);
+        Assert.AreEqual(decision.EventId, entry["AuditEventId"]);
+        Assert.IsFalse(entry.Fields.Contains("CanonicalRecord"));
+    }
+
+    [TestMethod]
     public void VerificationAndPlannedDispatchSamples_BuildValidEvents()
     {
         Web3AuditEvent verification = DocSamples.StandaloneVerification();

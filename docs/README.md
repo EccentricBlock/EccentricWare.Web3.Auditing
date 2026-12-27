@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing documentation
 
-Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, and a bounded in-memory writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
 
 Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
 
@@ -20,6 +20,7 @@ The short consumer contract is the [package README](../src/EccentricWare.Web3.Au
 | [Migrations](migrations.md) | Create the audit table with your own EF Core migrations or a SQL script, on SQLite or PostgreSQL, in a chosen schema. |
 | [Reading the audit table](reads.md) | Look up events by ID, operation or time: queries, pages and cursors, limits, outcomes, scope isolation and how to run it under load. |
 | [Memory writer](memory-writer.md) | Configure limits and understand eviction, retries, conflicts and counters. |
+| [Logging](logging.md) | Mirror events to `ILogger`: what ACCEPTED means there, content levels, event IDs and what the log pipeline changes about the data. |
 | [Privacy and data handling](privacy-and-data-handling.md) | See what the package refuses to store and what the checks cannot catch. |
 | [Errors and outcomes](errors-and-outcomes.md) | Find every exception and receipt outcome and what to do about it. |
 | [Troubleshooting](troubleshooting.md) | Answer "why was this rejected" and "why is this a conflict". |

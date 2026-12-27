@@ -24,10 +24,10 @@ For a planned dispatch, write the decision first, then the outcome. Never merge 
 
 | Status | Meaning | Returned by |
 | --- | --- | --- |
-| COMMITTED | The exact event is committed to a store by an authoritative writer that had checked the settings that make a commit durable. It is a claim bounded by what the writer can check, not proof that the bytes are on the disk. | A durable writer only: `EfAuditWriter<TContext>`, and only when its durability checks pass. `MemoryAuditWriter` and `JsonlAuditWriter` never return it. |
-| ACCEPTED | The event is stored, but not verified durable: a volatile or best-effort destination holds it, or a durable writer stored it and could not verify durability. Not durable evidence. | `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. `EfAuditWriter<TContext>`, when the row is stored but durability could not be verified. `MemoryAuditWriter`, on retention and on an identical retry. |
-| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `JsonlAuditWriter` and `EfAuditWriter<TContext>`, on cancellation, conflict and oversize, on a full admission limit and on storage that could not be used before anything was sent. `MemoryAuditWriter`, on cancellation, conflict and oversize only. |
-| UNKNOWN | The result is ambiguous: the event may or may not be stored. For a database it is a failed save that one read could not settle (a timeout, a lost acknowledgement); for a file it is a write that failed during or after the call (the line may be complete, partial or absent). This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and `EfAuditWriter<TContext>`, when a save failed and one read could not find the row. `MemoryAuditWriter` never returns it. |
+| COMMITTED | The exact event is committed to a store by an authoritative writer that had checked the settings that make a commit durable. It is a claim bounded by what the writer can check, not proof that the bytes are on the disk. | A durable writer only: `EfAuditWriter<TContext>`, and only when its durability checks pass. `MemoryAuditWriter`, `JsonlAuditWriter` and `LogMirrorAuditWriter` never return it. |
+| ACCEPTED | The event is stored or handed on, but not verified durable: a volatile or best-effort destination holds it, a durable writer stored it and could not verify durability, or the log mirror handed it to a pipeline it cannot see. Not durable evidence. | `JsonlAuditWriter`, once the line is written and flushed to the operating system, and on an identical retry. `EfAuditWriter<TContext>`, when the row is stored but durability could not be verified. `MemoryAuditWriter`, on retention and on an identical retry. `LogMirrorAuditWriter`, when the logger call returned, **which says nothing about whether anything was stored**. |
+| FAILED | **This append stored nothing.** A copy from an earlier append can still be retained: a pre-cancelled retry of a retained event is FAILED while the original stays. | `JsonlAuditWriter` and `EfAuditWriter<TContext>`, on cancellation, conflict and oversize, on a full admission limit and on storage that could not be used before anything was sent. `MemoryAuditWriter`, on cancellation, conflict and oversize only. `LogMirrorAuditWriter`, on cancellation and when its log level is disabled. |
+| UNKNOWN | The result is ambiguous: the event may or may not be stored. For a database it is a failed save that one read could not settle (a timeout, a lost acknowledgement); for a file it is a write that failed during or after the call (the line may be complete, partial or absent). This is also `default(AuditReceiptStatus)`, so an unset status never reads as success. | `JsonlAuditWriter`, on a failure during or after the write, and `EfAuditWriter<TContext>`, when a save failed and one read could not find the row. `LogMirrorAuditWriter`, when the logger threw. `MemoryAuditWriter` never returns it. |
 
 The reason (`Retained`, `DuplicateRetry`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable`, `None`) says why. FAILED means this append stored nothing and UNKNOWN means it may have. [Errors and outcomes](errors-and-outcomes.md) says which pairs are valid and what to do with each.
 
@@ -63,6 +63,10 @@ It can claim COMMITTED when a save succeeded **and** it has checked, on every wr
 
 It can claim that it retained the event now, or that it recognised an identical event it already holds. It cannot claim durability: the data lives in process memory and can be lost to eviction, process exit or a crash. So it reports `Volatile` and returns ACCEPTED or FAILED, never COMMITTED or UNKNOWN. Its failures are `Cancelled`, `Conflict` and `EventTooLarge` only. It suits tests, local inspection and routes that explicitly accept best-effort evidence, and it never satisfies a route that requires durable evidence ([Requiring durable evidence](durable-evidence.md)). Eviction is counted, never silent, and an earlier ACCEPTED receipt does not promise that the event is still retained.
 
+## What the log mirror can and cannot claim
+
+It can claim that the logger call returned (ACCEPTED), that nothing was handed over (FAILED, for a cancelled token or a disabled log level) or that it cannot tell (UNKNOWN, when the logger threw). **Its ACCEPTED does not mean that the event is stored**: the logging pipeline can filter, sample, buffer or drop it. So it reports `Volatile`, never returns COMMITTED, and is a copy beside the writer that holds the evidence, never in its place. It keeps no key set, so it never answers `DuplicateRetry` or `Conflict`. Details: [Logging](logging.md).
+
 ## Routes and what to expect
 
 | Route | Writer | If the write does not succeed |
@@ -76,7 +80,7 @@ The EF Core writer is the one writer in this package that reports `Durable` and 
 
 ## Switching writers
 
-The three writers keep the same receipt contract, but they do not behave the same way. Check this section before you move a host from one writer to another, or run two side by side. `WriterSwitchingTests` runs each statement below against the real writers.
+The three writers that store events (memory, JSONL and EF Core) keep the same receipt contract, but they do not behave the same way. Check this section before you move a host from one writer to another, or run two side by side. `WriterSwitchingTests` runs each statement below against the real writers. The [log mirror](logging.md) stores nothing and is not one to move to.
 
 **The order in which each writer looks at a write.** The first check that applies decides the receipt.
 
@@ -122,6 +126,7 @@ One list, one line each. The page named in each bullet owns the detail.
 - **COMMITTED is a checked claim, not proof of durability.** The EF writer cannot check the file system, a network file system or the disk's write cache ([EF Core writer: known limits](ef-writer.md#known-limits)).
 - **The JSONL writer does not call `fsync`.** ACCEPTED survives the process exiting, not a power loss ([JSONL writer: receipts](jsonl-writer.md#receipts)).
 - **The memory writer loses data by design**, and eviction ends its deduplication ([Memory writer](memory-writer.md#eviction-ends-local-deduplication)).
+- **The log mirror's ACCEPTED does not mean stored.** It means the event was handed to logging, whose persistence the writer cannot see ([Logging](logging.md)).
 - **Exactly-once is not promised across a restart or past a window.** The JSONL files can hold an event twice ([JSONL writer: deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits)).
 - **Nothing is carried between writers**: no shared deduplication, no import of JSONL files ([Switching writers](#switching-writers)).
 - **SQLite and PostgreSQL 18 are tested** ([EF Core writer: PostgreSQL](ef-writer.md#postgresql)), and the writer verifies durability on SQLite only. Windows is untested ([JSONL writer: ownership](jsonl-writer.md#ownership)). EF Core versions other than 10.0.15 are unverified ([compatibility](compatibility-and-versioning.md#compatibility-with-the-other-packages)), and the EF types are not trim or Native AOT safe ([trimming and Native AOT](compatibility-and-versioning.md#trimming-and-native-aot)).

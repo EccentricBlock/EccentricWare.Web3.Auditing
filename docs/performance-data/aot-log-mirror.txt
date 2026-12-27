@@ -1,0 +1,70 @@
+Native AOT check: a consumer of the log mirror writer, warnings as errors
+Date: 26 December 2026, by hand, run once. Evidence for docs/compatibility-and-versioning.md ("Trimming and Native AOT"). Not an automated test.
+Machine and tools: Linux x64, shared and busy; .NET SDK 10.0.116; ILCompiler (Microsoft.DotNet.ILCompiler) 10.0.16, `-r linux-x64`.
+Project: a scratch copy of the shipping project (the working tree with the log mirror, not a packed package) referenced by ProjectReference from a scratch consumer, under the repository's Directory.Build.props (warnings as errors) and central package pins. Restore used a NuGet.config with ONE source, the local package cache.
+Limits: one platform (linux-x64), one SDK, one run. The logger is the consumer's own; no provider package was used.
+
+Consumer program:
+using EccentricWare.Web3.Auditing;
+using Microsoft.Extensions.Logging;
+
+Web3AuditEvent entry = new(
+    Web3AuditEventKind.Decision, "tenant-a", "security.engine", "evt-00000001", "op-00000001", 0, "attempt-1",
+    new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero),
+    disposition: AuditDisposition.Deny, comparison: AuditComparison.Mismatch, actionWithheld: true,
+    expectationLink: AuditExpectationLink.Linked, requestReference: "req:1", findingCodes: ["AMOUNT_MISMATCH"], evidenceReferences: ["evidence:capture-17"]);
+
+using Printing printing = new();
+foreach (LogMirrorContent content in new[] { LogMirrorContent.Outcome, LogMirrorContent.Keys, LogMirrorContent.Full })
+{
+    LogMirrorAuditWriter mirror = new(new LogMirrorAuditWriterOptions { LoggerFactory = printing, Content = content, WriterId = "log:aot" });
+    AuditReceipt receipt = await mirror.WriteAsync(entry, CancellationToken.None).ConfigureAwait(false);
+    Console.WriteLine($"mirror {content}: {receipt.Status} / {receipt.Reason}");
+}
+
+return 0;
+
+// A factory and logger that print the message and every structured value, so the run shows both.
+internal sealed class Printing : ILoggerFactory, ILogger
+{
+    public ILogger CreateLogger(string categoryName) => this;
+
+    public void AddProvider(ILoggerProvider provider)
+    {
+    }
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        Console.WriteLine($"  {eventId.Id} {eventId.Name}: {formatter(state, exception)}");
+        if (state is IReadOnlyList<KeyValuePair<string, object?>> pairs)
+        {
+            Console.WriteLine("  fields: " + string.Join(", ", pairs.Select(p => p.Key == "{OriginalFormat}" ? p.Key : $"{p.Key}={(p.Value is IEnumerable<string> list ? "[" + string.Join("|", list) + "]" : p.Value)}")));
+        }
+    }
+
+    public void Dispose()
+    {
+    }
+}
+
+Command:
+dotnet publish mirror/mirror.csproj -c Release -r linux-x64 -p:PublishAot=true -o out/aot
+
+Result:
+- Exit code 0. Lines containing "warning" in the publish output: 0 (warnings are errors here).
+- The executable is 1747496 bytes.
+- Run output of the binary (exit code 0):
+  1000 AuditMirrorOutcome: Audit event mirrored by log:aot: Decision, disposition Deny, observed outcome None, action withheld True, 361 canonical bytes.
+  fields: WriterId=log:aot, Kind=Decision, Disposition=Deny, ObservedOutcome=None, ActionWithheld=True, EncodedSize=361, {OriginalFormat}
+mirror Outcome: Accepted / Retained
+  1001 AuditMirrorKeys: Audit event mirrored by log:aot: Decision, disposition Deny, observed outcome None, action withheld True, 361 canonical bytes; scope tenant-a, event evt-00000001, operation op-00000001, item 0, attempt attempt-1, producer security.engine, parent .
+  fields: WriterId=log:aot, Kind=Decision, Disposition=Deny, ObservedOutcome=None, ActionWithheld=True, EncodedSize=361, Scope=tenant-a, AuditEventId=evt-00000001, OperationId=op-00000001, ItemOrdinal=0, AttemptId=attempt-1, Producer=security.engine, ParentEventId=, {OriginalFormat}
+mirror Keys: Accepted / Retained
+  1002 AuditMirrorFull: Audit event mirrored by log:aot: Decision, disposition Deny, observed outcome None, action withheld True, 361 canonical bytes; scope tenant-a, event evt-00000001, operation op-00000001, item 0, attempt attempt-1, producer security.engine, parent ; findings [AMOUNT_MISMATCH], gaps [], evidence [evidence:capture-17], request req:1, expectation , policy , facts , engine , pack , fingerprint ad6ee13d4e2fdb9a, record {"v":1,"kind":"decision","scope":"tenant-a","producer":"security.engine","eventId":"evt-00000001","operationId":"op-00000001","item":0,"attemptId":"attempt-1","observedAt":1798279200000,"disposition":"deny","comparison":"mismatch","withheld":true,"expectationLink":"linked","requestRef":"req:1","findings":["AMOUNT_MISMATCH"],"evidence":["evidence:capture-17"]}
+  fields: WriterId=log:aot, Kind=Decision, Disposition=Deny, ObservedOutcome=None, ActionWithheld=True, EncodedSize=361, Scope=tenant-a, AuditEventId=evt-00000001, OperationId=op-00000001, ItemOrdinal=0, AttemptId=attempt-1, Producer=security.engine, ParentEventId=, FindingCodes=[AMOUNT_MISMATCH], GapCodes=[], EvidenceReferences=[evidence:capture-17], RequestReference=req:1, ExpectationReference=, PolicyReference=, FactsReference=, EngineReference=, PackReference=, ContentFingerprint=ad6ee13d4e2fdb9a, CanonicalRecord={"v":1,"kind":"decision","scope":"tenant-a","producer":"security.engine","eventId":"evt-00000001","operationId":"op-00000001","item":0,"attemptId":"attempt-1","observedAt":1798279200000,"disposition":"deny","comparison":"mismatch","withheld":true,"expectationLink":"linked","requestRef":"req:1","findings":["AMOUNT_MISMATCH"],"evidence":["evidence:capture-17"]}, {OriginalFormat}
+mirror Full: Accepted / Retained

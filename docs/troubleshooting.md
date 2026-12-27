@@ -50,6 +50,14 @@ The route accepts only a writer that reports `Durable`, with the identity you co
 
 Both mean this append stored nothing. `Saturated`: the writer was at its admission limit and refused the append before touching anything. `StorageUnavailable`: the file or connection could not be used. The memory writer never returns either; the JSONL writer and the EF Core writer do ([JSONL](#jsonl-writer), [EF Core](#ef-core-writer)). See [Errors and outcomes](errors-and-outcomes.md#receipt-outcomes-from-the-memory-writer).
 
+## Why does the log mirror answer FAILED / `StorageUnavailable`?
+
+`Information` is not enabled for the category `EccentricWare.Web3.Auditing.Mirror`, so nothing was handed over. Check the host's log filters. A rule for `EccentricWare.Web3.Auditing` matches by prefix and covers the mirror too: add a rule for the mirror's own category ([Logging](logging.md#receipts)).
+
+## Why does the log mirror answer UNKNOWN?
+
+The logger or one of its providers threw, so the writer cannot tell whether the entry was emitted. The exception does not reach the caller: look for the failure in the provider's own diagnostics.
+
 ## JSONL writer
 
 The [JSONL writer page](jsonl-writer.md) owns the behaviour. Short answers:

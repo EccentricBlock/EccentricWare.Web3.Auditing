@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing
 
-An immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer (the default), an EF Core writer and a bounded in-memory writer, for recording EVM verification and decision evidence. "Default" means the recommended starting point: the package registers no writer and selects none for you. Targets `net10.0`. Three runtime package dependencies, `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` (minimum 10.0.15, no upper bound): **a host that uses only the JSONL and memory writers receives them too**, because there is one package, the EF code included. See the [EF Core writer page](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/ef-writer.md#dependencies-and-native-aot).
+An immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer (the default), an EF Core writer, a bounded in-memory writer and a log mirror, for recording EVM verification and decision evidence. "Default" means the recommended starting point: the package registers no writer and selects none for you. Targets `net10.0`. Three runtime package dependencies, `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` (minimum 10.0.15, no upper bound): **a host that uses only the JSONL and memory writers receives them too**, because there is one package, the EF code included. See the [EF Core writer page](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/ef-writer.md#dependencies-and-native-aot).
 
 ## Usage
 
@@ -56,7 +56,7 @@ AuditWriterDurability IAuditWriter.Durability       // default interface member,
 
 One event in, one receipt out. Await the returned `ValueTask` exactly once; call `AsTask()` once to keep it or to combine it with other work. Cancellation, conflicts, oversize, a full writer (`Saturated`) and unusable storage (`StorageUnavailable`) come back as receipts, not exceptions. `WriterId` and `Durability` say who a writer is and what it can promise, so a host can reject an unsuitable writer when it starts. The four levels and what each allows are defined once, in [Requiring durable evidence](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/durable-evidence.md#choosing-and-checking-the-authoritative-writer). They are claims, not proof: gate every action on `IsCommittedFor`.
 
-Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `JsonlAuditWriter`, `JsonlAuditWriterOptions`, `JsonlAuditWriterStatistics`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`, and, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`, `EfAuditWriter<TContext>`, `EfAuditWriterOptions`, `EfAuditReader<TContext>`, `EfAuditReaderOptions`, `AuditRowPage`, `AuditRow`, `AuditEventPage`, `AuditReadStatus`, `Web3AuditRecord`, `Web3AuditModelBuilderExtensions`, `Web3AuditMigrationBuilderExtensions` and `Web3AuditDbContextExtensions`.
+Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `AuditComparison`, `AuditObservedOutcome`, `AuditExpectationLink`, `AuditReceipt`, `AuditReceiptStatus`, `AuditReceiptReason`, `AuditWriterDurability`, `IAuditWriter`, `JsonlAuditWriter`, `JsonlAuditWriterOptions`, `JsonlAuditWriterStatistics`, `MemoryAuditWriter`, `MemoryAuditWriterOptions`, `MemoryAuditWriterStatistics`, `LogMirrorAuditWriter`, `LogMirrorAuditWriterOptions`, `LogMirrorContent`, and, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`, `EfAuditWriter<TContext>`, `EfAuditWriterOptions`, `EfAuditReader<TContext>`, `EfAuditReaderOptions`, `AuditRowPage`, `AuditRow`, `AuditEventPage`, `AuditReadStatus`, `Web3AuditRecord`, `Web3AuditModelBuilderExtensions`, `Web3AuditMigrationBuilderExtensions` and `Web3AuditDbContextExtensions`.
 
 ## Delivery semantics
 
@@ -115,9 +115,13 @@ The table is checked against the constants in code. The writer defaults are tria
 - Do not put personal data in identifiers.
 - Details and what the checks cannot catch: [privacy and data handling](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/privacy-and-data-handling.md).
 
+## The log mirror
+
+`LogMirrorAuditWriter` copies each event to `ILogger`, beside the writer that holds the evidence. It never returns COMMITTED, and its ACCEPTED means only that the logger call returned, not that anything is stored. Its default content level copies no scope or identifier. See [Logging](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/logging.md).
+
 ## Deferred
 
-An `ILogger` adapter, integrity checkpoints and signing, the Security engine and its projection, RPC adapters, host integration, EF Core statistics, a PostgreSQL durability check, a package-owned `DbContext` or applied migration, and a read API for the JSONL files are not in this package. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
+Integrity checkpoints and signing, the Security engine and its projection, RPC adapters, host integration, EF Core statistics, a PostgreSQL durability check, a package-owned `DbContext` or applied migration, and a read API for the JSONL files are not in this package. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/deferred-and-compatibility.md).
 
 ## More documentation
 

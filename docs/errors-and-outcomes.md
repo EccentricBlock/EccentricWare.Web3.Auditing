@@ -71,6 +71,17 @@ Dropping the audit record because the event could not be built is an evidence ga
 
 `WriteAsync` does not throw for cancellation, duplicates, conflicts or size. It returns a receipt.
 
+### `LogMirrorAuditWriter`
+
+| Condition | Exception |
+| --- | --- |
+| `options` or its `LoggerFactory` is `null` | `ArgumentNullException` |
+| `Content` is not a defined value | `ArgumentOutOfRangeException` (parameter `Content`) |
+| `WriterId` is not a valid identifier | `ArgumentException` |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before anything is returned |
+
+An exception from the factory while it creates the logger reaches the caller of the constructor. `WriteAsync` does not throw for the logger: what it throws becomes an UNKNOWN receipt ([below](#receipt-outcomes-from-the-log-mirror)).
+
 ### `JsonlAuditWriter`
 
 | Condition | Exception |
@@ -137,6 +148,10 @@ The memory writer never returns the next two reasons: it has no admission limit 
 | FAILED | `StorageUnavailable` | No | The storage could not be used (a file or connection failed before anything was sent). Nothing was stored. Withhold if the route requires audit, raise a health signal and retry later. A failure after a write may have reached the storage is UNKNOWN, not this. |
 
 A durable writer may also return FAILED with reason `None`, and UNKNOWN after a timeout or a lost acknowledgement. Handle UNKNOWN as "may or may not be stored": do not assume either. Reconcile by scope and event ID on an authoritative store.
+
+## Receipt outcomes from the log mirror
+
+The [log mirror](logging.md#receipts) returns ACCEPTED / `Retained` when the logger call returned, FAILED / `Cancelled` for a cancelled token, FAILED / `StorageUnavailable` when `Information` is disabled for its category and UNKNOWN when the logger threw. **ACCEPTED there means handed to the logging pipeline, not stored.** It never returns COMMITTED, `DuplicateRetry`, `Conflict`, `EventTooLarge` or `Saturated`. Do not act on its receipt and do not retry to make it authoritative: it is a copy for diagnostics.
 
 ## Receipt outcomes from the JSONL writer
 

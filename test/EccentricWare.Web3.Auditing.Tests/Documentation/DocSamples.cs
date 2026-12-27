@@ -2,6 +2,7 @@ using System.Text.Json;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
@@ -41,6 +42,27 @@ internal static class DocSamples
         // COMMITTED, so a route that requires durable evidence cannot use it.
         return receipt;
     }
+    #endregion
+
+    #region sample:log-mirror
+    public static async Task<bool> RecordAndMirrorAsync(
+        IAuditWriter authoritative, string authoritativeWriterId, LogMirrorAuditWriter mirror, Web3AuditEvent decision, CancellationToken cancellationToken)
+    {
+        AuditReceipt receipt = await authoritative.WriteAsync(decision, cancellationToken);
+
+        // A copy for the log. Its receipt is never COMMITTED, and the gate below does not look at it. It is not cancelled with the
+        // request, so a decision that was recorded is also mirrored.
+        _ = await mirror.WriteAsync(decision, CancellationToken.None);
+
+        return receipt.IsCommittedFor(authoritativeWriterId, decision);
+    }
+
+    public static LogMirrorAuditWriter CreateMirror(ILoggerFactory loggerFactory) => new(new LogMirrorAuditWriterOptions
+    {
+        LoggerFactory = loggerFactory,
+        // Outcome is the default and copies no scope or identifier. Keys adds them, and Full adds the whole event.
+        Content = LogMirrorContent.Keys,
+    });
     #endregion
 
     #region sample:verification-event

@@ -611,6 +611,7 @@ public sealed partial class DocumentationTests
             "docs/ef-writer.md",
             "docs/migrations.md",
             "docs/reads.md",
+            "docs/logging.md",
             "docs/implementing-a-writer.md",
             "docs/privacy-and-data-handling.md",
             "docs/errors-and-outcomes.md",

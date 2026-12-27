@@ -9,7 +9,7 @@ The user documentation is self-contained. The design documents behind this packa
 - **Security** (`EccentricWare.Web3.Security`): a separate package that evaluates a bounded request against trusted facts and policy. It will project its results into audit events. This package does not depend on it.
 - **RPC** (`EccentricWare.Web3.RPC`): a separate JSON-RPC 2.0 request codec package with an event sink. The host adapts its sink. This package does not depend on it.
 - **DataTypes** (`EccentricWare.Web3.DataTypes`): a separate package of EVM data types. This package does not depend on it.
-- **Package family:** this package is the shared contract. The JSONL writer and the EF Core writer are in it. A logging adapter and the Security projection are later work ([Deferred features](deferred-and-compatibility.md)).
+- **Package family:** this package is the shared contract. The JSONL writer, the EF Core writer and the log mirror are in it. The Security projection is later work ([Deferred features](deferred-and-compatibility.md)).
 
 ## Terms
 
@@ -22,6 +22,7 @@ The user documentation is self-contained. The design documents behind this packa
 - **Finding code, gap code:** short ASCII codes for what was found and for what evidence was missing.
 - **Withheld:** the host did not let the action proceed. A denied or incomplete decision should be withheld by the host (the type does not enforce it: a `Deny` with `ActionWithheld` false constructs, and means a shadow or inspection route). A decision that was allowed can still be withheld, for example when durable evidence is required and unavailable.
 - **Writer:** an `IAuditWriter`: something that takes an event and returns a receipt.
+- **Log mirror (`LogMirrorAuditWriter`):** the writer that hands each event to `ILogger`. A copy for diagnostics, never evidence. See [Logging](logging.md).
 - **Receipt:** the writer's answer for one append: a status, a reason, the writer's identity and a copy of the event's identity and fingerprint.
 - **COMMITTED, ACCEPTED, FAILED, UNKNOWN:** the four receipt statuses. COMMITTED: committed by an authoritative writer that had checked the settings that make a commit durable. ACCEPTED: stored, but not verified durable (a volatile or best-effort destination, or a durable writer that could not verify). FAILED: this append stored nothing. UNKNOWN: ambiguous. See [Concepts](concepts.md#receipts).
 - **Writer identity (`WriterId`):** the string a writer stamps on its receipts. `IAuditWriter.WriterId` exposes it (default `null`). A host compares it with the identity it configured. It is a claim, not authentication.

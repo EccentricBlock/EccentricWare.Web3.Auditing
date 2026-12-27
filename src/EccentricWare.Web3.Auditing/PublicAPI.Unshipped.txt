@@ -322,3 +322,21 @@ EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.MaxWaitingR
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.MaxWaitingReads.init -> void
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.ReadTimeout.get -> System.TimeSpan
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReaderOptions.ReadTimeout.init -> void
+const EccentricWare.Web3.Auditing.LogMirrorAuditWriter.CategoryName = "EccentricWare.Web3.Auditing.Mirror" -> string!
+EccentricWare.Web3.Auditing.LogMirrorAuditWriter
+EccentricWare.Web3.Auditing.LogMirrorAuditWriter.Durability.get -> EccentricWare.Web3.Auditing.AuditWriterDurability
+EccentricWare.Web3.Auditing.LogMirrorAuditWriter.LogMirrorAuditWriter(EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions! options) -> void
+EccentricWare.Web3.Auditing.LogMirrorAuditWriter.WriteAsync(EccentricWare.Web3.Auditing.Web3AuditEvent! entry, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<EccentricWare.Web3.Auditing.AuditReceipt!>
+EccentricWare.Web3.Auditing.LogMirrorAuditWriter.WriterId.get -> string!
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.Content.get -> EccentricWare.Web3.Auditing.LogMirrorContent
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.Content.init -> void
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.LogMirrorAuditWriterOptions() -> void
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.LoggerFactory.get -> Microsoft.Extensions.Logging.ILoggerFactory!
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.LoggerFactory.init -> void
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.WriterId.get -> string?
+EccentricWare.Web3.Auditing.LogMirrorAuditWriterOptions.WriterId.init -> void
+EccentricWare.Web3.Auditing.LogMirrorContent
+EccentricWare.Web3.Auditing.LogMirrorContent.Full = 2 -> EccentricWare.Web3.Auditing.LogMirrorContent
+EccentricWare.Web3.Auditing.LogMirrorContent.Keys = 1 -> EccentricWare.Web3.Auditing.LogMirrorContent
+EccentricWare.Web3.Auditing.LogMirrorContent.Outcome = 0 -> EccentricWare.Web3.Auditing.LogMirrorContent

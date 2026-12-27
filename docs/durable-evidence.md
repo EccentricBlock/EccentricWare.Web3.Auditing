@@ -1,6 +1,6 @@
 # Requiring durable evidence
 
-Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The JSONL file writer (the default) and the memory writer cannot satisfy such a route, and the package is built so that neither ever appears to. The EF Core writer is the one writer in this package that can, and only for a write whose durability settings it has checked (see [what is available today](#what-is-available-today)); it cannot check the file system or the disk's write cache. Terms are in the [glossary](glossary-and-context.md).
+Some routes must not act unless the audit record is durable. This page is for the host that makes that decision. The JSONL file writer (the default), the memory writer and the log mirror cannot satisfy such a route, and the package is built so that none of them ever appears to. The EF Core writer is the one writer in this package that can, and only for a write whose durability settings it has checked (see [what is available today](#what-is-available-today)); it cannot check the file system or the disk's write cache. Terms are in the [glossary](glossary-and-context.md).
 
 ## The rule
 
@@ -33,7 +33,7 @@ Where `authoritativeWriterId` comes from: it is the identity you configured for 
 | Level | Value | Meaning | May return COMMITTED |
 | --- | ---: | --- | --- |
 | `Unspecified` | 0 | The writer does not say. Every older one-method writer reports this. | Not by this rule: it is not `Durable`. |
-| `Volatile` | 1 | In-process memory only, lost when the process exits (`MemoryAuditWriter`). | No |
+| `Volatile` | 1 | In process memory only, or handed to a pipeline whose persistence the writer cannot see: nothing is promised to survive the process (`MemoryAuditWriter`, [`LogMirrorAuditWriter`](logging.md)). | No |
 | `BestEffortPersistent` | 2 | Survives the process exiting when the operating system flushes, but the writer does not establish durable commit. For file evidence on routes that accept best effort (`JsonlAuditWriter`). | No |
 | `Durable` | 3 | May return COMMITTED, and does so only for an append whose durability settings it has checked; otherwise it answers ACCEPTED (`EfAuditWriter<TContext>`). | Yes, when its durability checks pass |
 

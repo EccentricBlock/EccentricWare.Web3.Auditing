@@ -10,6 +10,7 @@
 - `CreateWeb3AuditTable` and `DropWeb3AuditTable` for a host's own migrations, and SQL scripts in the repository, for SQLite and PostgreSQL ([Migrations](migrations.md)).
 - `EfAuditReader<TContext>`: reads of the audit table on SQLite and PostgreSQL, by event ID, operation or time, as rows or validated events ([Reading the audit table](reads.md)).
 - `MemoryAuditWriter`, its options and its statistics: one bounded in-memory writer.
+- `LogMirrorAuditWriter`, its options and `LogMirrorContent`: a copy of each event to `ILogger`, never evidence ([Logging](logging.md)).
 - The canonical encoded-size model and the content fingerprint.
 
 ## Deferred
@@ -27,7 +28,7 @@ These are deliberately not in this package. Each row says whether it is planned 
 | A read, tail or archive API over the JSONL files | The host reads its own files; the data file is opened so that readers may read it on Unix. | [Roadmap R-24](agents/roadmap.md#other-items). |
 | A `DbContext`, a migrations history and applying a migration | The host owns its context and its history. The package never calls `EnsureCreated` or `Migrate`. | Use the helper or a script ([Migrations](migrations.md)); for another provider, the migration your tooling generates from the model. |
 | The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |
-| `ILogger` adapter | Diagnostics stay separate from the audit trail. | Logging filters and rate limits cannot account for every decision. |
+| A logger as the audit trail | Logging filters and rate limits cannot account for every decision, so the [log mirror](logging.md) is a copy that never returns COMMITTED. | Not planned. |
 | Integrity checkpoints and signing | Need independent retention and gap verification. | The base design gives no tamper-evidence guarantee. |
 | The Security engine and its projection | A separate package, `EccentricWare.Web3.Security`. | It will call this package through an explicit, optional projection. |
 | An adapter for the RPC event sink | Lives in the host. | Keeps the RPC package unchanged. |

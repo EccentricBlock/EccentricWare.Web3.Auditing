@@ -649,6 +649,29 @@ Provenance: the maintainer's choices on 26 December 2026, relayed to the impleme
 | How is the validated point lookup read? | "Raw command (Recommended)", described to the maintainer as "Fixes the damaged-row gap, should fit the budget (about 5 KiB, estimated, not measured) and should work under Native AOT. Departs from 'compiled where possible' for this one query." | `ReadEventAsync` reads with the reader's own command on both providers. This supersedes "compiled ... validated point lookup" in the row for [question 7](#decided-by-the-maintainer-answers-to-the-proposals-questions), for the point lookup only: the writer's resolution read stays a compiled query. Measured afterwards: 4.1 KiB a call, and it works under Native AOT with a compiled model ([compatibility](../compatibility-and-versioning.md#trimming-and-native-aot)). |
 | How much may a factory that does not pool add? | "Raise to 40 KiB (Recommended)" | At most 40 KiB a call, in place of the 35 KiB of the [proposed budgets](#proposed-budgets). |
 
+### Decided by the maintainer: the log mirror writer's departures
+
+Provenance: the maintainer's answer on 27 December 2026 to a direct question about the two places where the [log mirror writer](#decided-during-implementation-third-increment-the-log-mirror-writer) departs from the logging rules set for the work. This supersedes the "Awaiting confirmation" status of the two matching rows below.
+
+| Question | The maintainer's answer | Effect |
+| --- | --- | --- |
+| The options take an `ILoggerFactory` rather than an `ILogger`, so that the log category is fixed; and the `Keys` and `Full` levels log more than six message fields, because the fields the rules list cannot fit in six. Accept both? | "Accept both (Recommended)" | Both stand. The question said `Full` logs 29 fields; the count is 24, so the departure is smaller than the question put it. |
+
+### Decided during implementation (third increment): the log mirror writer
+
+The maintainer's words fix that the adapter is both a writer and diagnostics ([request](#decided-by-the-maintainer-third-increment)), that the mirror reports `Volatile` (question 9, "yes") and, with the other remaining proposals, the content levels (question 11, "yes"), which the [proposed logging contract](#proposed-logging-contract) describes with the category, the level and the receipts. The rows below are the implementing agent's choices within that. The contract is on [the logging page](../logging.md). This supersedes, in [the third runtime dependency](#decided-during-implementation-third-increment-the-third-runtime-dependency), that the mirror writer is not built and that no type uses the reference.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| Public surface: `LogMirrorAuditWriter` (the constant `CategoryName`), `LogMirrorAuditWriterOptions` (`LoggerFactory`, `Content`, `WriterId`) and the enum `LogMirrorContent` (`Outcome` 0, `Keys` 1, `Full` 2). | The smallest set that carries the proposal. | Awaiting confirmation |
+| The options take an `ILoggerFactory`, not an `ILogger`: the writer creates its logger under its own category. | The category is a property of the logger, so a logger handed in could have any, and a host's routing and retention for the mirrored events would rest on convention. The proposal's `ILogger` option property is about diagnostics. | Awaiting confirmation |
+| Event IDs 1000, 1001 and 1002, one for each level, named `AuditMirrorOutcome`, `AuditMirrorKeys` and `AuditMirrorFull`. The event ID of the audit event is the field `AuditEventId`. | A query can tell the levels apart, and `EventId` is a name some sinks use for the log event ID. | Awaiting confirmation |
+| `Full` also carries the comparison, expectation link and observation time only inside the record text, the fingerprint as 16 hexadecimal digits, and the lists as list values. | The levels name codes, references, fingerprint and record. The fingerprint matches the table's column. | Awaiting confirmation |
+| `Keys` (13 fields) and `Full` (24) send more than six message parameters, so their log methods are not the cheaper `LoggerMessage.Define` delegates the task's logging rules asked for. | The fields the same rules list for those levels cannot fit in six. A write allocates only its receipt at `Outcome` and `Keys`, and when the level is disabled. | Awaiting confirmation |
+| The mirror counts the writes in which the logger threw, in an internal counter that nothing public reads. | The contract says such a failure is counted; a statistics type is not asked for. | Awaiting confirmation |
+| It has no size limit and no admission limit. | Every valid event is bounded, and the writer holds nothing. | Awaiting confirmation |
+| `TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages` now requires all three references, and the threading scan's test is renamed `TheWritersOutsideEf_...` and covers the mirror. | Code now uses the third package. The scan's self-check asks the mirror for its level check instead of a lock it does not have. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

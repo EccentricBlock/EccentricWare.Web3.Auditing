@@ -28,6 +28,9 @@ public sealed class PublicSurfaceTests
         "JsonlAuditWriter",
         "JsonlAuditWriterOptions",
         "JsonlAuditWriterStatistics",
+        "LogMirrorAuditWriter",
+        "LogMirrorAuditWriterOptions",
+        "LogMirrorContent",
         "MemoryAuditWriter",
         "MemoryAuditWriterOptions",
         "MemoryAuditWriterStatistics",
@@ -60,8 +63,7 @@ public sealed class PublicSurfaceTests
     public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages()
     {
         // The package has three approved runtime packages, and their assemblies are the only references allowed beyond the base class
-        // library. The Sqlite provider is not among them. The EF Core assemblies must be referenced; the compiler records the logging
-        // abstractions only when code uses them, so that one is allowed and not required.
+        // library. The Sqlite provider is not among them. Code uses all three, so the compiler records all three.
         string[] references = typeof(Web3AuditEvent).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
         string[] efCore = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational"];
         string[] approved = [.. efCore, "Microsoft.Extensions.Logging.Abstractions"];
@@ -72,7 +74,7 @@ public sealed class PublicSurfaceTests
             Assert.IsTrue(name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard" or "mscorlib" || approved.Contains(name), $"unexpected reference {name}");
         }
 
-        CollectionAssert.IsSubsetOf(efCore, references);
+        CollectionAssert.IsSubsetOf(approved, references);
     }
 
     [TestMethod]
@@ -176,6 +178,32 @@ public sealed class PublicSurfaceTests
             MethodInfo method = Assert.ContainsSingle(extensions.GetMethods(BindingFlags.Public | BindingFlags.Static));
             Assert.IsTrue(method.IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), inherit: false), method.Name);
         }
+    }
+
+    [TestMethod]
+    public void LogMirrorAuditWriter_IsASealedAuditWriter_WithOnePublicConstructor_AndNoDisposal()
+    {
+        Type writer = typeof(LogMirrorAuditWriter);
+
+        Assert.IsTrue(writer.IsSealed);
+        Assert.IsTrue(typeof(IAuditWriter).IsAssignableFrom(writer));
+        Assert.IsFalse(typeof(IDisposable).IsAssignableFrom(writer), "the host owns the logger factory, and the writer owns nothing else");
+        ConstructorInfo only = Assert.ContainsSingle(writer.GetConstructors());
+        CollectionAssert.AreEqual(new[] { "options" }, only.GetParameters().Select(p => p.Name).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "WriteAsync", "get_Durability", "get_WriterId" },
+            writer.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray(),
+            "no public member beyond the interface and the two descriptive properties");
+
+        Type options = typeof(LogMirrorAuditWriterOptions);
+        PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        Assert.IsTrue(options.IsSealed);
+        Assert.HasCount(3, properties);
+        Assert.IsTrue(properties.All(p => p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))), "init-only");
+        CollectionAssert.AreEqual(
+            new[] { ("Outcome", 0), ("Keys", 1), ("Full", 2) },
+            Enum.GetValues<LogMirrorContent>().Select(v => (v.ToString(), (int)v)).ToArray(),
+            "the default of the enum is the level that copies no identity");
     }
 
     [TestMethod]

@@ -19,7 +19,7 @@ Every string is an identifier or a code. There is no free-text field. The exact 
 | Excluded | How it is kept out |
 | --- | --- |
 | Arbitrary payloads, dictionaries, property bags | No such member exists. |
-| Free text and diagnostic strings | No such member exists. Diagnostics belong in logging, outside the hot path. |
+| Free text and diagnostic strings | No such member exists. A host's own diagnostics belong in its logging, not in an event. |
 | Raw requests, JSON bodies | Braces, quotes, commas and whitespace are rejected. |
 | Exception text and stack traces | No such member exists, and whitespace and most punctuation are rejected. |
 | URLs | The allowlist rejects `/`, `?`, `=`, `&`, `#` and `%`, so a URL with a path, query or `//` cannot be stored. This is a heuristic, not a URL parser: a bare host name (`example.test`) or a value such as `https:example.test` passes, because it is only letters, digits, `.` and `:`. |
@@ -59,6 +59,14 @@ The [EF Core writer](ef-writer.md) and `StageWeb3Audit` store the same allowlist
 - **A page of rows holds pooled memory.** It is cleared when the page is disposed; a span kept beyond that can show another read's data ([lifetime](reads.md#a-page-of-rows-and-its-lifetime)).
 - **The record column repeats the other columns**, so a redaction or deletion has to cover both.
 - **Do not put personal data in identifiers**, for the same reason as above: the rows keep them until the host deletes them.
+
+## The log mirror
+
+[`LogMirrorAuditWriter`](logging.md) hands events to your logging pipeline, at the level of content you choose. The default, `Outcome`, carries no scope, identifier, code, reference, fingerprint or record. `Keys` adds the scope and identifiers and `Full` adds the whole event.
+
+- **The log pipeline has its own access control, retention and backups.** `Keys` and `Full` copy the tenant identity and identifiers out of the table's or the directory's controls into it, and identifiers can carry personal data. Route the category `EccentricWare.Web3.Auditing.Mirror` where the people who may see that data can read it, and keep it no longer than you may.
+- **The package cannot delete or redact a log entry.** A deletion request reaches the pipeline through your own means.
+- **The content checks are a typo guard, not a security control** ([above](#the-sensitive-input-backstop)). What the host put into an event is what a `Full` entry holds.
 
 ## Retention and your responsibilities
 
