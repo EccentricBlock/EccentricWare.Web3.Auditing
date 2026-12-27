@@ -1,6 +1,6 @@
 # Reading the audit table
 
-`EfAuditReader<TContext>` reads the table `web3_audit_events` for one scope at a time, through the host's `IDbContextFactory<TContext>`, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`. The table is the one the [EF Core writer](ef-writer.md#the-schema) writes and [the migration helper](migrations.md) creates. The providers are SQLite and [PostgreSQL 18](ef-writer.md#postgresql); any other provider is refused. There is no read API for the JSONL files or the memory writer.
+`EfAuditReader<TContext>` reads the table `web3_audit_events` for one scope at a time, through the host's `IDbContextFactory<TContext>`, in the namespace `EccentricWare.Web3.Auditing.EntityFrameworkCore`. The table is the one the [EF Core writer](ef-writer.md#the-schema) writes and [the migration helper](migrations.md) creates. The providers are SQLite and [PostgreSQL 18](ef-writer.md#postgresql); any other provider is refused. It does not read the JSONL files, which have no read API, or the memory writer, which offers a snapshot of what it retains (`GetRetainedEvents()`).
 
 ## Quick start
 

@@ -21,7 +21,7 @@ These are deliberately not in this package. Each row says whether it is planned 
 | Deferred | Why it is not here | Notes |
 | --- | --- | --- |
 | EF Core writer statistics | The writer counts nothing for a host yet. It can [log warnings](logging.md#warnings-from-the-writers-and-the-reader). | [Roadmap R-18](agents/roadmap.md#other-items). |
-| A durability check for PostgreSQL, and providers other than SQLite and PostgreSQL | The writer's receipts are tested on [PostgreSQL 18](ef-writer.md#postgresql), where it reads no server setting and returns ACCEPTED unless the host asserts durable commit. No other provider is tested. | [Roadmap R-15](agents/roadmap.md#other-items). |
+| A durability check for PostgreSQL, and providers other than SQLite and PostgreSQL | The writer's receipts are tested on [PostgreSQL 18](ef-writer.md#postgresql), where it reads no server setting and returns ACCEPTED unless the host asserts durable commit. No other provider, SQL Server among them, is tested. | [Roadmap R-15](agents/roadmap.md#other-items). |
 | Retention and purge of the audit table | Deleting evidence is a policy decision of the host, and a table partitioned by time would break the writer's duplicate and conflict detection ([growth and retention](migrations.md#growth-and-retention)). | Not planned. |
 | Other queries over the table: by parent, in descending order, by any other column, or a total count | No requirement; a by-parent query needs an index of its own, and a total count costs a scan. | A host can query the table itself, and scopes every such query. |
 | Following new rows of the table (tailing) | `observed_at_ms` is the host's statement and can be older than the insert, so a walk cannot promise to see new rows ([paging](reads.md#paging)). | Not planned. |
@@ -30,7 +30,7 @@ These are deliberately not in this package. Each row says whether it is planned 
 | A `DbContext`, a migrations history and applying a migration | The host owns its context and its history. The package never calls `EnsureCreated` or `Migrate`. | Use the helper or a script ([Migrations](migrations.md)); for another provider, the migration your tooling generates from the model. |
 | The EF code in its own package | One package, one assembly was decided. A host that uses only JSONL still receives EF Core. | [Roadmap R-16](agents/roadmap.md#other-items). |
 | A logger as the audit trail | Logging filters and rate limits cannot account for every decision, so the [log mirror](logging.md) is a copy that never returns COMMITTED. | Not planned. |
-| Integrity checkpoints and signing | Need independent retention and gap verification. | The base design gives no tamper-evidence guarantee. |
+| Integrity checkpoints and signing | Need independent retention. Events carry no sequence number or chain, so no check for missing events exists. | The base design gives no tamper-evidence guarantee. |
 | The Security engine and its projection | A separate package, `EccentricWare.Web3.Security`. | It will call this package through an explicit, optional projection. |
 | An adapter for the RPC event sink | Lives in the host. | Keeps the RPC package unchanged. |
 | Host integration and live traffic | The first runs use synthetic, no-key fixtures. | Nothing here dispatches a transaction. |

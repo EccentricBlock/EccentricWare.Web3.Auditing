@@ -125,7 +125,7 @@ Integrity checkpoints and signing, the Security engine and its projection, RPC a
 
 ## More documentation
 
-The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/README.md) covers getting started, concepts, the event reference, the encoded-size model, the JSONL, EF Core and memory writers, privacy, errors, troubleshooting, durable evidence, implementing a writer, compatibility and measured performance.
+The [documentation index](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/docs/README.md) covers getting started, concepts, the event reference, the encoded-size model, the JSONL, EF Core and memory writers, migrations, reads, logging, privacy, errors, troubleshooting, durable evidence, implementing a writer, compatibility and measured performance.
 
 ## Licence
 

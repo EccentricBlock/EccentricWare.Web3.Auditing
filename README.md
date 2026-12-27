@@ -114,6 +114,8 @@ The [documentation index](docs/README.md) lists every page. The ones you will wa
 | [JSONL writer](docs/jsonl-writer.md) | Options, file format, rotation, quota and expiry, ownership, reading the files |
 | [EF Core writer](docs/ef-writer.md) | The schema, staging versus the independent writer, COMMITTED rules, SQLite, dependencies |
 | [Migrations](docs/migrations.md) | The helper and SQL scripts for the audit table, PostgreSQL schemas and collation |
+| [Reading the audit table](docs/reads.md) | Queries, pages and cursors, limits, outcomes and scope isolation |
+| [Logging](docs/logging.md) | The log mirror and the warnings of the writers and the reader |
 | [Memory writer](docs/memory-writer.md) | Limits, eviction, retries and counters |
 | [Requiring durable evidence](docs/durable-evidence.md) | Building a host gate and checking a writer at start-up |
 | [Errors and outcomes](docs/errors-and-outcomes.md) | Every exception and receipt outcome |
@@ -131,7 +133,7 @@ dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-incremental
 dotnet test EccentricWare.Web3.Auditing.slnx -c Release
 ```
 
-Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use real SQLite files for the EF Core writer and temporary directories for the JSONL writer. The documentation tests compile and run every C# sample in these pages and check their links.
+Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use real SQLite files and PostgreSQL in a Docker container for the EF Core writer and reader (without a Docker daemon the PostgreSQL tests are inconclusive, and fail on GitHub Actions) and temporary directories for the JSONL writer. The documentation tests compile and run every C# sample in these pages and check their links.
 
 ## Repository layout
 
@@ -144,7 +146,7 @@ Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use r
 
 ## Status and compatibility
 
-Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. It is versioned but unpublished. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. The CI workflow has passed once on GitHub; the release workflow has not run. Tagging, publishing and releasing are the maintainer's decision. Until a release the public API can still change: [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the planned changes.
+Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. It is versioned but unpublished. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. The CI workflow has passed on GitHub; the release workflow has not run. Tagging, publishing and releasing are the maintainer's decision. Until a release the public API can still change: [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the planned changes.
 
 ## Contributing
 
