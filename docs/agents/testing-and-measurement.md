@@ -837,6 +837,16 @@ The counts below are of what the tables and lists on this page name. The areas c
 | The PostgreSQL COMMITTED rule | 34 | 34 | 0 | the 34 rows of its table |
 | **The branch** | **645** | **636** | **9** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 + 19 + 17 + 16 + 16 + 31 + 40 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 + 34 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 + 19 + 17 + 15 + 16 + 31 + 39 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 + 34 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 + 0 + 0 + 1 + 0 + 0 + 1 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 survived |
 
+### Enlisted-context check mutations
+
+Checked on 28 December 2026, one edit at a time, against the four rows of `AContextEnlistedInATransaction_Throws_AndNoInsertIsSent_...` only, not the whole suite.
+
+| Mutation | What failed |
+| --- | --- |
+| No check (the code before it) | all four rows |
+| The check made before the connection is opened | the two rows that enlist as the connection opens |
+| The check inside the `try` for failures before the save, so that it becomes a receipt | all four rows |
+
 ## Verification matrix
 
 What a pull request needs before it is ready, as a numbered procedure. Run it from the repository root, on a machine where no benchmark is running (never build or test beside one). Record what you ran and what it printed: a step you did not run is not passed.

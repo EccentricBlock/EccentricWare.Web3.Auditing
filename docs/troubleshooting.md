@@ -116,7 +116,7 @@ It could not verify durability for that write. On SQLite: `PRAGMA synchronous` i
 
 ### Why does `WriteAsync` throw `InvalidOperationException`?
 
-It is a misconfiguration, and the writer stored nothing. Three causes: an ambient `TransactionScope` is active (write outside it or inside a `TransactionScopeOption.Suppress` scope), the factory returned a context that already has a transaction (return a clean context on its own connection), or the context's model does not call `modelBuilder.AddWeb3Auditing()`. A context that cannot build its model at all, for example one with no database provider configured, throws the same exception through the returned task. See [Transactions](ef-writer.md#transactions).
+It is a misconfiguration, and the writer stored nothing. Four causes: an ambient `TransactionScope` is active (write outside it or inside a `TransactionScopeOption.Suppress` scope), the factory returned a context that already has a transaction (return a clean context on its own connection), the context is enlisted in a `System.Transactions` transaction with `Database.EnlistTransaction` (do not enlist the audit context), or the context's model does not call `modelBuilder.AddWeb3Auditing()`. A context that cannot build its model at all, for example one with no database provider configured, throws the same exception through the returned task. See [Transactions](ef-writer.md#transactions).
 
 ### Why FAILED / `StorageUnavailable` every time?
 

@@ -70,6 +70,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
 /// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
+/// context that EF Core reports as enlisted in a <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>, looked at
+/// after the connection is opened and before the save), a
 /// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
 /// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. In every case
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
@@ -194,8 +196,9 @@ public sealed class EfAuditWriter<
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
-    /// task: the factory returned a context that already has a transaction, the context's model lacks <see cref="Web3AuditRecord"/>,
-    /// the context has no provider configured, or the provider does not support transactions. Nothing was stored.
+    /// task: the factory returned a context that already has a transaction, or is one that EF Core reports as enlisted in a
+    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, the context has no provider configured, or the provider does not
+    /// support transactions. Nothing was stored.
     /// </exception>
     public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
@@ -345,6 +348,14 @@ public sealed class EfAuditWriter<
             catch (Exception ex)
             {
                 return NothingStored(entry, ex, ct);
+            }
+
+            // A transaction the context is enlisted in would take the row with its rollback, whatever the save reported. Looked at
+            // after the opening, so that an enlistment made as the connection opened is seen too, and outside the catch above, which
+            // would report this misconfiguration as a storage failure.
+            if (context.Database.GetEnlistedTransaction() is not null)
+            {
+                throw new InvalidOperationException("The context from the factory is enlisted in a System.Transactions transaction. An independent audit write must not join it. Return a context on a connection of its own that is not enlisted.");
             }
 
             try

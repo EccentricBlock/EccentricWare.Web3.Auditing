@@ -1,5 +1,8 @@
+using System.Data.Common;
 using System.Globalization;
+using System.Transactions;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
@@ -23,6 +26,16 @@ public sealed class EfAuditWriterPostgresTests
         {
             PostgresException error = Assert.IsInstanceOfType<PostgresException>(eventData.Exception.InnerException);
             Seen.Add((error.SqlState, error.ConstraintName));
+            return Task.CompletedTask;
+        }
+    }
+
+    // Enlists the context in the transaction while the writer is opening it: after anything the writer looked at before the open.
+    private sealed class EnlistOnOpen(Transaction transaction) : DbConnectionInterceptor
+    {
+        public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            eventData.Context!.Database.EnlistTransaction(transaction);
             return Task.CompletedTask;
         }
     }
@@ -75,6 +88,51 @@ public sealed class EfAuditWriterPostgresTests
         Assert.AreEqual((1, 0, 0), (script.Inserts, script.Selects, transactions.Started));
         Assert.AreEqual(1, factory.Creates);
         Assert.AreEqual(ReferenceEncoder.Encode(entry), Assert.ContainsSingle(await pg.RecordsAsync(TestContext!.CancellationToken)).Value);
+    }
+
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task AContextEnlistedInATransaction_Throws_AndNoInsertIsSent_WhetherItWasEnlistedBeforeOrAsTheWriterOpenedIt(bool strict, bool asItOpens)
+    {
+        // Not ambient: Transaction.Current stays null and Database.CurrentTransaction too, yet a save would be part of this
+        // transaction and go with its rollback.
+        await using PostgresScope pg = await ScopeAsync();
+        CommandScript script = new();
+        using CommittableTransaction transaction = new();
+        TestContextFactory factory = pg.NewFactory(b =>
+        {
+            b.AddInterceptors(script);
+            if (asItOpens)
+            {
+                b.AddInterceptors(new EnlistOnOpen(transaction));
+            }
+        });
+        List<AuditTestContext> created = [];
+        factory.OnCreated = context =>
+        {
+            created.Add(context);
+            if (!asItOpens)
+            {
+                context.Database.OpenConnection();
+                context.Database.EnlistTransaction(transaction);
+            }
+        };
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory, new EfAuditWriterOptions { AssertDurableCommit = true, StrictDurabilityCheck = strict });
+
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => writer.WriteAsync(pg.Event(1), CancellationToken.None).AsTask());
+
+        Assert.Contains("enlisted", error.Message);
+        Assert.AreEqual(0, script.Inserts);
+        Assert.AreEqual(1, factory.Creates, "no resolution read follows a misconfiguration");
+        Assert.ThrowsExactly<ObjectDisposedException>(() => Assert.ContainsSingle(created).ChangeTracker.Entries().ToList(), "the writer disposed the context it rejected");
+        Assert.AreEqual(0, writer.InFlightWrites);
+        transaction.Rollback();
+        Assert.IsEmpty(await pg.RecordsAsync(TestContext!.CancellationToken));
     }
 
     [TestMethod]
