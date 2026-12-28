@@ -49,7 +49,15 @@ internal sealed class PostgresServer : IAsyncDisposable
 
     internal string ContainerId => _container.Id;
 
-    internal static async Task<PostgresServer> StartAsync(bool durable, int? cpuLimit, string? cpuSet, CancellationToken cancellationToken)
+    /// <param name="durable">Whether the server must report the three durable settings.</param>
+    /// <param name="cpuLimit">The container's CPU limit, for a measurement; <see langword="null"/> for none.</param>
+    /// <param name="cpuSet">The CPUs the container is pinned to; <see langword="null"/> for any.</param>
+    /// <param name="cancellationToken">Ends the start.</param>
+    /// <param name="settableByReload">
+    /// For a durable server that a test reconfigures: nothing is stated on the command line, which <c>ALTER SYSTEM</c> cannot override,
+    /// so the settings are the image's own. They are read and checked like the others.
+    /// </param>
+    internal static async Task<PostgresServer> StartAsync(bool durable, int? cpuLimit, string? cpuSet, CancellationToken cancellationToken, bool settableByReload = false)
     {
         string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         PostgreSqlBuilder builder = new PostgreSqlBuilder(Image)
@@ -82,9 +90,11 @@ internal sealed class PostgresServer : IAsyncDisposable
         if (durable)
         {
             // Drop the module's three non-durable arguments (WithCommand appends otherwise), then state all three.
-            builder = builder
-                .WithCommand(new OverwriteEnumerable<string>(Array.Empty<string>()))
-                .WithCommand("-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on");
+            builder = builder.WithCommand(new OverwriteEnumerable<string>(Array.Empty<string>()));
+            if (!settableByReload)
+            {
+                builder = builder.WithCommand("-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on");
+            }
         }
 
         PostgreSqlContainer container = builder.Build();

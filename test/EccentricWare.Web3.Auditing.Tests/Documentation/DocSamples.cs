@@ -175,7 +175,7 @@ internal static class DocSamples
 
         if (receipt.IsCommittedFor(authoritativeWriterId, entry))
         {
-            return "committed, and the writer had checked the settings that make a commit durable";
+            return "committed: the writer checked the durability settings or, where it makes no check, took the host's assertion";
         }
 
         return (receipt.Status, receipt.Reason) switch

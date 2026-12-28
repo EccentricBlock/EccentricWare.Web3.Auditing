@@ -249,7 +249,7 @@ The finished read path against the budgets the maintainer [approved](agents/deci
 | Client CPU, point lookup and page of up to 50 rows | 700 µs with 1 caller, 300 µs with 8 | 2.77 to 3.80 ms; 0.94 to 1.37 ms | 2.57 to 3.90 ms; 0.93 to 1.39 ms | Not measurable here |
 | Client CPU, page of 1,000 rows (by operation, by time: [not comparable](#the-1000-row-pages-by-operation-and-by-time)) | 3 ms with 1 caller, 1.2 ms with 8 | 8.34, 13.53 ms; 3.58, 5.74 ms | 8.06, 12.85 ms; 3.76, 5.76 ms | Not measurable here |
 | Reads of 50 rows a second, 8 readers | at least 5,000 | 1,539 to 2,331 | 1,840 to 2,449 | Not measurable here |
-| Writer's rate beside 8 readers, against beside 1 | at least half | 0.58 and 0.58 | 0.60 and 0.56 | Met here at under half the budgeted read rate (contended, virtual machine) |
+| Writer's rate beside 8 readers, against beside 1 | at least half | 0.58 and 0.58 | 0.60 and 0.56 | Met here at under half the budgeted read rate (contended, virtual machine); with the opt-in [strict durability check](#the-postgresql-durability-check) on, 0.54 to 0.61 |
 
 **Allocation** is BenchmarkDotNet's `MemoryDiagnoser` mean, in process (`read-path-allocation.txt`), which counts the whole process. That mean moves by a few hundred bytes a call between cases, more than a budget of 2 B a row, so the per-row and unpooled lines rest also on the median of 400 single calls (`read-path-allocation-floor.txt`). The measured call includes the caller's `async` method around the read. A validated row costs about 1.1 KiB: the event and its strings.
 
@@ -278,7 +278,7 @@ In the latency table the page by time costs about 1.7 times the p50 of the page 
 
 **Client CPU** is the whole process's CPU time divided by calls. `SELECT 1` alone took 1.97 to 2.31 ms of it with one caller and 0.71 to 0.75 ms with eight, more than the point lookup's limits before any library code runs. A control (`read-path-cpu-control.txt`; a temporary variant of the latency phase on a 400,000-row table, which is not in the tree) found that pinning made no clear difference (within 7 per cent either way), and that stopping idle thread-pool threads from spin-waiting (`DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0`) cut client CPU by 56 to 68 per cent with one caller and by 43 to 47 per cent with eight, with p50 latency within 11 per cent either way. So more than half of the one-caller figures there went on idle threads spin-waiting, and less than half of the eight-caller ones. **Every read the control ran is still over its CPU limit with spin-wait off** (it did not run the 50-row page by operation): a point lookup 0.90 to 0.97 ms with one caller and 0.48 to 0.52 ms with eight (limits 0.7 and 0.3 ms), a 50-row page by time 1.00 to 1.12 and 0.57 to 0.61 ms, a 1,000-row page by operation 3.6 to 3.7 and 2.1 ms (limits 3 and 1.2 ms), and by time 5.2 and 2.1 ms (the two 1,000-row queries read [differently drawn pages](#the-1000-row-pages-by-operation-and-by-time)). The verdict stays not measurable here: with eight callers `SELECT 1` alone, spin-wait off, still cost 0.36 to 0.38 ms, more than the 0.3 ms limit. That reason does not reach the 1,000-row lines, whose 1.2 ms limit `SELECT 1` is well under: for them the verdict rests on the load of this machine alone, and a quiet one has to settle them. The setting served as a diagnosis and is not advice: what it does to throughput and latency elsewhere was not measured.
 
-**Throughput** (`read-path-throughput-run*.txt`, two rounds of 20-second cells in each run): in the second run 8 readers read 50 rows 2,340 to 2,406 times a second by time and 2,446 to 2,449 by operation in the hot scope, and 1,840 to 1,845 by time in small scopes; the first run read 1,539 to 2,331. `SELECT 1` itself reached 2,473 to 4,078 a second with 8 callers. The writer, one write at a time and ACCEPTED (its PostgreSQL durability check is not built), wrote 384 and 393 events a second alone, 362 and 365 beside one reader, and 219 and 206 beside eight in the second run. Beside the writer, the 8 readers managed 1,844 to 2,320 reads a second over both runs, under half the 5,000 the read budget names, so the writer's share was not tested at the budgeted read rate, and the ratio (0.56 to 0.60) is not far above the half it must keep.
+**Throughput** (`read-path-throughput-run*.txt`, two rounds of 20-second cells in each run): in the second run 8 readers read 50 rows 2,340 to 2,406 times a second by time and 2,446 to 2,449 by operation in the hot scope, and 1,840 to 1,845 by time in small scopes; the first run read 1,539 to 2,331. `SELECT 1` itself reached 2,473 to 4,078 a second with 8 callers. The writer, one write at a time and ACCEPTED (as the default still does; the opt-in [strict durability check](#the-postgresql-durability-check) about halved its rate here), wrote 384 and 393 events a second alone, 362 and 365 beside one reader, and 219 and 206 beside eight in the second run. Beside the writer, the 8 readers managed 1,844 to 2,320 reads a second over both runs, under half the 5,000 the read budget names, so the writer's share was not tested at the budgeted read rate, and the ratio (0.56 to 0.60) is not far above the half it must keep.
 
 **Cold and warm** (`read-path-cold-run*.txt`, 500 calls, one caller): each read first after PostgreSQL's buffers and the operating system's cache of the data files were dropped, then the same calls again. The p50 cold and warm, over both runs: point lookups 2.4 to 3.3 ms and 1.4 to 1.7 ms; 50-row pages of the hot scope 4.2 to 5.9 ms and 1.4 to 1.9 ms; of a small scope 21 to 27 ms and 2.3 to 3.4 ms, its rows lying on separate pages of the table; 1,000 rows by operation 3.8 to 5.3 ms and 3.6 to 4.5 ms, by time 10.6 to 13.6 ms and 6.2 to 7.7 ms ([drawn differently](#the-1000-row-pages-by-operation-and-by-time), so not a comparison of the two). The first call after the drop took 55 to 108 ms, opening a connection included. No budget covers the cold case, and a cache below the container may have stayed warm.
 
@@ -290,16 +290,51 @@ Bytes a call, the median of five batches of 200 calls, events built beforehand (
 
 | Call | PostgreSQL, pooled | PostgreSQL, not pooled | SQLite, pooled | SQLite, not pooled |
 | --- | ---: | ---: | ---: | ---: |
-| `EfAuditWriter.WriteAsync` | 26,680 | 63,452 | 30,992 | 69,327 |
+| `EfAuditWriter.WriteAsync` by default | 26,680 | 63,452 | 30,992 | 69,327 |
+| `EfAuditWriter.WriteAsync` with the [strict PostgreSQL check](#the-postgresql-durability-check), a later run | 29,400 | 65,853 | 31,016 | 69,207 |
 | A context created, a connection opened and closed | 182 | 33,342 | 5,640 | 42,320 |
 | A context, and the row staged (built and tracked) | 3,246 | 36,045 | 3,216 | 35,687 |
 | A context, the row staged and saved by EF Core | 25,117 | 60,679 | 27,552 | 65,005 |
 | A context, and a ready-built row inserted with a plain command | 6,214 | 41,124 | 10,304 | 47,040 |
 
 - **Without context pooling, most of the difference is the context's first use**: opening its connection allocates 33 KB on PostgreSQL. In the runtime's allocation sampling the largest type of an unpooled write is the dictionary entries of EF Core's per-context service cache, 22 per cent (about 14 KB).
-- **With pooling, most is EF Core's save**: about 22 KB of 27 KB on PostgreSQL. The writer's own part (the connection, the receipt, its state machines) is about 1.6 KB. The sampled types of a pooled write lead with `String` (24 per cent), `NpgsqlParameter` (11), EF Core's `ColumnModification` (8) and `char[]` (7). The sampled total, 26,975 B a write, agrees with the measured 26,680.
+- **With pooling, most is EF Core's save**: about 22 KB of 27 KB on PostgreSQL. The writer's own part (the connection, the receipt, its state machines) is about 1.6 KB by default; the strict PostgreSQL check adds about 2.7 KB. The sampled types of a pooled write lead with `String` (24 per cent), `NpgsqlParameter` (11), EF Core's `ColumnModification` (8) and `char[]` (7). The sampled total, 26,975 B a write, agrees with the measured 26,680.
 - **SQLite's three durability `PRAGMA` reads** cost about 2.1 KB of a pooled write.
 - The proposals that follow from this are in the [decision log](agents/decision-log.md#the-write-path-profile-and-proposals). None is implemented: no approved budget covers a write's allocation.
+
+### The PostgreSQL durability check
+
+With `EfAuditWriterOptions.StrictDurabilityCheck`, added on 27 December 2026 and off by default, a PostgreSQL write is one explicit transaction that reads the server's durability settings before its INSERT ([the check](ef-writer.md#the-postgresql-check)). Without it the write path is the one from before the check. The figures below are from a tree before the check, which stands for the default, and a tree with the check, then always on, which stands for the option on. The two trees were measured with `read-path write-profile` and then `read-path throughput`, old tree then new in each phase, in two sessions on the same server settings and shared virtual machine as above (`read-path-durability-check-environment.txt`). The first session's tree with the check did not yet send the savepoint with its `COMMIT`, which adds no round trip; the second session's did. **The machine was loaded by other work**, so the times and rates are indicative; allocation and round trips do not depend on load. The one-minute load average was 8 to 22 in the first session, and in the second 11 to 29 except in the throughput of the tree before the check, where it reached 43.
+
+| A write on PostgreSQL | Default (before the check), session 1 | With the check, session 1 | Default (before the check), session 2 | With the check, session 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Round trips to the server | 1 | 3 | 1 | 3 |
+| Allocation, pooled factory, bytes (median) | 26,684 | 29,288 | 26,686 | 29,400 |
+| Allocation, factory not pooled, bytes (median) | 65,357 | 65,871 | 63,392 | 65,853 |
+| Time, pooled, p50, ms | 1.99 | 4.33 | 2.59 | 5.12 |
+| Time, pooled, p99, ms | 4.12 | 7.18 | 6.20 | 9.66 |
+| Time, not pooled, p50, ms | 2.95 | 5.57 | 6.27 | 6.60 |
+| Writes a second, writer alone, two 20-second cells | 405, 430 | 219, 190 | 195, 339 | 215, 208 |
+| Writes a second beside 1 reader | 381, 397 | 170, 196 | 322, 372 | 176, 189 |
+| Writes a second beside 8 readers | 229, 207 | 104, 105 | 179, 203 | 99, 102 |
+| Reads of 50 rows a second, 8 readers beside the writer | 2,457, 2,272 | 2,308, 2,346 | 2,010, 2,212 | 2,264, 2,345 |
+
+With the check a pooled write allocates about 2.7 KB more, in three round trips for one (`BEGIN` with the settings read, the INSERT, `COMMIT`). In the first session, the one whose two halves ran under alike loads, the writer's rate about halved. The writer beside 8 readers kept at least half its rate beside 1 in all eight readings (0.52 to 0.61). SQLite's write is unchanged: 31,016 bytes pooled in both sessions, against 31,024.
+
+**The default path after the check became opt-in** was measured again, with `read-path write-profile`, twice for that tree and twice for the tree before the check, alternating, in one session on 28 December 2026 (`read-path-write-profile-default-run*.txt`, `read-path-write-profile-default-baseline-run*.txt`, `read-path-write-profile-default-environment.txt`). The medians in bytes of one `WriteAsync`, first and second run:
+
+| A write | Default | Before the check |
+| --- | ---: | ---: |
+| PostgreSQL, pooled factory | 26,454 and 26,496 | 26,601 and 26,593 |
+| PostgreSQL, factory not pooled | 65,214 and 65,212 | 64,212 and 65,350 |
+| SQLite, pooled factory | 29,960 and 30,768 | 30,880 and 30,880 |
+| SQLite, factory not pooled | 69,207 and 69,207 | 69,359 and 69,359 |
+
+Only one default figure is above the one it alternated with (the first run of the unpooled PostgreSQL write, by about 1 KiB), and the tree before the check itself moved by more than that between its two runs. So these runs show no extra allocation on the default path. They cannot show a difference of a few bytes: one tree's own figure moved by up to 1.1 KiB. The compiled async state machines of the writer have two fields that the tree before the check does not: the provider's name in `IsDurableAsync` and the PostgreSQL save object, not created by default, in `WriteAdmittedAsync`. Each is one reference, 8 bytes on this machine, in a write where that method suspends. The times in the raw files are not comparable (the one-minute load average around the timed writes was 7.6 to 14.8 and differed between the runs), and the rates were not measured again. The harness builds the writer with default options, so to measure the option on now, set `StrictDurabilityCheck` in `ReadPath/WriteProfile.cs` and `ReadPath/ReadThroughput.cs`.
+
+The raw output is `read-path-write-profile-before-check-run*.txt`, `read-path-write-profile-with-check-run*.txt`, `read-path-throughput-before-check-run*.txt` and `read-path-throughput-with-check-run*.txt`. The round trips were counted with a temporary TCP proxy that is not in the tree. It also showed five round trips when EF Core's automatic savepoint around the save was left on, which is why the writer turns it off.
+
+Before anything was measured, the maintainer accepted [an estimate of about 1.8 ms a write](agents/decision-log.md#decided-by-the-maintainer-answers-to-the-proposals-questions), taken from the [proposal's figures](agents/decision-log.md#proposed-postgresql-rule-for-committed). Here the pooled p50 rose by 2.3 and 2.5 ms. The proposal used another program at another load, so this shows neither that the cost grew nor that it did not. The measured figure has not been accepted as a budget; the maintainer made the cost [opt-in](agents/decision-log.md#decided-by-the-maintainer-the-postgresql-committed-check-is-opt-in).
 
 ## Limits of these measurements
 

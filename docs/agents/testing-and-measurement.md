@@ -21,17 +21,17 @@ The `Ef/*Postgres*` classes, and the PostgreSQL tests of the reader, run the EF 
 
 | Tier | Runs | Category | Holds |
 | --- | --- | --- | --- |
-| Light | In the default suite, so wherever the whole suite runs | `Postgres` | The migration helper, the script (also with the image's `psql`), a host's `Migrate`, schemas and collation, the receipt rules and the resolution read on a real key violation, concurrent writers, cancellation, command timeout, a terminated backend, connections that cannot be opened, a retrying execution strategy and a pooled context factory, the two fixtures' settings; the reader's contract tests, the warnings after a real unique violation and for a missing table, its isolation under a non-deterministic collation, its plans (custom and generic), cancellation, timeout and pool health, reads beside the writer, a schema of the host's own and the Npgsql byte accessor |
+| Light | In the default suite, so wherever the whole suite runs | `Postgres` | The migration helper, the script (also with the image's `psql`), a host's `Migrate`, schemas and collation, the receipt rules and the resolution read on a real key violation, concurrent writers, cancellation, command timeout, a terminated backend, connections that cannot be opened, a retrying execution strategy and a pooled context factory, that without `StrictDurabilityCheck` a write adds no transaction and no settings read, and with it when a write is COMMITTED (sessions, roles and servers that are and are not durable, settings reloaded between writes, a settings read that fails or answers something else, a `COMMIT` that fails or hangs, retried transactions), the two fixtures' settings; the reader's contract tests, the warnings after a real unique violation and for a missing table, its isolation under a non-deterministic collation, its plans (custom and generic), cancellation, timeout and pool health, reads beside the writer, a schema of the host's own and the Npgsql byte accessor |
 | Large | Only with `AUDITING_PG_HEAVY=1`; in CI only the `postgres-heavy` job | `PostgresHeavy` | Four writers writing 25,000 keys each, 100,000 writes; the reader's plans over one scope of 1,000,000 rows and 10,000 scopes of 100; [the soak run](#the-soak-run) |
 
-- **Two fixtures.** The durable one replaces the module's `fsync=off`, `full_page_writes=off` and `synchronous_commit=off` with `on`; the fast one keeps them and is for no claim about durability. Each start reads the settings back with `SHOW` and fails on any difference, and proves with `docker port` that the port is bound to the loopback address only. The password is random per run; never write a connection string to a message, a log or a file.
+- **Two fixtures and one server of a test's own.** The durable one replaces the module's `fsync=off`, `full_page_writes=off` and `synchronous_commit=off` with `on`; the fast one keeps them and is for no claim about durability. A command-line setting cannot be changed by `ALTER SYSTEM`, so the test that reloads the three between writes starts a server with none (`settableByReload`) and removes it. A test that changes the catalogue (it replaces `pg_catalog.current_setting` to make the writer's read fail, hang or answer something else) does so in a database of its own. Each start reads the settings back with `SHOW` and fails on any difference, and proves with `docker port` that the port is bound to the loopback address only. The password is random per run; never write a connection string to a message, a log or a file.
 - **Lifetime.** A container starts on the first use of its fixture, at most one per fixture per run, and the assembly cleanup removes it (Testcontainers' reaper, left enabled, removes it if the run dies). Each test class has its own database, copied from a template whose audit table is the checked-in PostgreSQL script (the business table is made with `EnsureCreated`); each test has its own scope and connection pool. The migration tests take databases that start empty (`EmptyScopeAsync`).
 - **Writing one.** Hold a statement in the server with `PostgresScope.LockTableAsync` and wait for `WaitForABlockedBackendAsync`; never sleep and hope. Give the test a `[Timeout]` without cooperative cancellation: a write that waits on a slot that was never returned ignores a cancelled test token.
-- **Cost.** On one shared 16-CPU machine (25 December 2026, load average 3 to 8, image already pulled) the light tier took 14 to 15 s on its own, and the whole suite went from 17 to 18 s without these tests to 30 to 33 s with them, so about 13 s on each full run and about two minutes on a ten-run series. The large test took 36 to 50 s. These are observed wall times with no raw output kept. [The soak run](#the-soak-run), added on 27 December 2026, took 1 m 43 s to 1 m 54 s on its own on the same machine at higher loads. A first run also pulls the two images. On the hosted runner, from the job logs on GitHub: at commit `c210230`, before the read tests, the default suite took 38 s and the one large test 1 m 1 s; at commit `ba18098` (27 December 2026, run 52150563087), with the read tests and the soak run, the default suite took 1 m 11 s (1,234 passed, 3 skipped), the invariant-globalization run 57 s (1,183 passed, 54 skipped) and the three large tests 3 m 22 s, in jobs of 2 m 59 s and 4 m 10 s. With the migration tests (26 December 2026, the same machine, load average 4 to 9), the `Postgres` category took 17 s on its own (43 tests run) and the whole suite 31 to 34 s in ten consecutive runs. With the reader's tests (the same day, load average 4 to 8) the whole suite took 44 to 46 s in ten consecutive runs, and the two large tests 1 m 1 s together.
+- **Cost.** On one shared 16-CPU machine (25 December 2026, load average 3 to 8, image already pulled) the light tier took 14 to 15 s on its own, and the whole suite went from 17 to 18 s without these tests to 30 to 33 s with them, so about 13 s on each full run and about two minutes on a ten-run series. The large test took 36 to 50 s. These are observed wall times with no raw output kept. [The soak run](#the-soak-run), added on 27 December 2026, took 1 m 43 s to 1 m 54 s on its own on the same machine at higher loads; since 28 December 2026 it runs twice, with the strict durability check off and on, 1 m 35 s and 1 m 30 s of test time. A first run also pulls the two images. On the hosted runner, from the job logs on GitHub: at commit `c210230`, before the read tests, the default suite took 38 s and the one large test 1 m 1 s; at commit `ba18098` (27 December 2026, run 52150563087), with the read tests and the soak run, the default suite took 1 m 11 s (1,234 passed, 3 skipped), the invariant-globalization run 57 s (1,183 passed, 54 skipped) and the three large tests 3 m 22 s, in jobs of 2 m 59 s and 4 m 10 s. With the migration tests (26 December 2026, the same machine, load average 4 to 9), the `Postgres` category took 17 s on its own (43 tests run) and the whole suite 31 to 34 s in ten consecutive runs. With the reader's tests (the same day, load average 4 to 8) the whole suite took 44 to 46 s in ten consecutive runs, and the two large tests 1 m 1 s together.
 
 ### The soak run
 
-`EfPostgresSoakTests`, in the large tier, runs writers and far more readers than the reader admits against one database on the durable fixture, for 90 seconds, and asserts that no invariant broke. To run it alone and see its report (the lines that start `soak|`):
+`EfPostgresSoakTests`, in the large tier, runs writers and far more readers than the reader admits against one database on the durable fixture, for 90 seconds, and asserts that no invariant broke. It runs twice, with `StrictDurabilityCheck` off (the default write path) and on, each run in a database of its own. To run it alone and see its report (the lines that start `soak|`):
 
 ```bash
 AUDITING_PG_HEAVY=1 dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~EfPostgresSoakTests" --logger "console;verbosity=detailed"
@@ -43,7 +43,7 @@ The run has two parts. First, every admitted read is held on its open connection
 
 **It asserts**, and nothing about time or rate:
 
-- every write is ACCEPTED, `Retained` for one call of each event and `DuplicateRetry` for a second one: no FAILED, no UNKNOWN and no COMMITTED (the writer does not assert a durable commit here);
+- every write is ACCEPTED by default and COMMITTED with `StrictDurabilityCheck`, `Retained` for one call of each event and `DuplicateRetry` for a second one, and no write has any other status (the server is durable and no durable commit is asserted);
 - every read is `Success`, `Saturated` or `Timeout` (a timeout is counted, not judged);
 - every returned row or event is the one written to the scope asked for under those keys, lies inside what was asked, and a walk never returns a row twice or out of order; a point read of an acknowledged event finds it;
 - no walk passes over an event of what was asked that was acknowledged before it began: not before or between the rows it returns, not after its last row when there is no next page, and a walk that stops at four pages with more to come has returned the event sought;
@@ -52,7 +52,7 @@ The run has two parts. First, every admitted read is held on its open connection
 
 **No fault is injected**, so any FAILED or UNKNOWN is a violation, whatever its cause. Lost acknowledgements, terminated backends, exhausted pools and cancellations are tested one at a time in the light tier, where each receipt has one known cause.
 
-**It records** the image digest, the server settings, the container limits, the load averages, throughput, receipts by status and reason, read statuses by query, the share of reads refused, the process's allocated bytes (the harness included, so not a cost per call), service-time percentiles, and the audit table's `pg_stat_user_tables` counters with the autovacuum settings. [The raw output of two runs](../performance-data/soak-postgres.txt), the second with added CPU load, is kept. Both come from a shared, busy machine; the service times are closed-loop and are no budget.
+**It records** the image digest, the server settings, the container limits, the load averages, throughput, receipts by status and reason, read statuses by query, the share of reads refused, the process's allocated bytes (the harness included, so not a cost per call), service-time percentiles, and the audit table's `pg_stat_user_tables` counters with the autovacuum settings. [The raw output of two runs](../performance-data/soak-postgres.txt), the second with added CPU load, is kept; they were taken before the writer could check PostgreSQL's durability, so they are of the default write path, whose receipts read ACCEPTED, and there is none of a run with the check on. Both come from a shared, busy machine; the service times are closed-loop and are no budget.
 
 **It does not show** behaviour across a network, with a standby or a replica, with more than one writer or reader instance on a pool, on a table of millions of rows, with larger events, or over hours.
 
@@ -755,6 +755,47 @@ The check that no walk passes over an acknowledged event was added later. The so
 
 The soak cannot see the two connection closes: without the explicit close, the connection still goes back to the pool when the context is disposed, and writes went on without a failure. The light tier kills both, so the totals count them as killed.
 
+### PostgreSQL COMMITTED rule mutations
+
+One edit at a time on `PostgresSave.cs`, `EfAuditWriter.cs` and `EfAuditWriterOptions.cs` in a scratch copy, the test project rebuilt with `--no-incremental` after each (warnings not as errors), run against the tests of the EF writer, its warnings and the PostgreSQL migrations, on a shared, loaded machine. 34 edits, each killed: the first 24 rows are of the rule and were run again on the final code, after the check became opt-in, the next 8 are of the option and of the findings of a review, and the last 2 were run on 28 December 2026, each only against the tests it names (the second needs `AUDITING_PG_HEAVY=1`). The three edits of [the PostgreSQL writer mutations](#postgresql-writer-mutations) about PostgreSQL going through the writer's own branch (the assertion always taken, never taken, and PostgreSQL treated as SQLite) were run again with them, and each was killed. An edit that needed two or three replacements in the file to compile counts once. The defect behind the savepoint row was found in self-review and was first shown by its test on the code without the savepoint.
+
+| Edit | Killed by (among others) |
+| --- | --- |
+| `synchronous_commit` of `off` treated as durable | `EachValueOfSynchronousCommit_ButOff_IsCommitted_AndTheHostsAssertionCannotChangeThat`, `ASettingOfTheRole_IsSeen` |
+| a listed value (`remote_apply`) not accepted | `EachValueOfSynchronousCommit_ButOff_IsCommitted_AndTheHostsAssertionCannotChangeThat`, `OnlyTheListedValues_AreDurable` |
+| the `fsync` check dropped | `ASettingReloadedBetweenTwoWrites_ChangesTheNextReceipt_BecauseNothingIsKept`, `ANullOrUnrecognisedAnswer_IsAccepted` |
+| the `full_page_writes` check dropped | `ASettingReloadedBetweenTwoWrites_ChangesTheNextReceipt_BecauseNothingIsKept`, `ANullOrUnrecognisedAnswer_IsAccepted` |
+| the first answer kept for the process and used afterwards (a cached setting) | `ASettingReloadedBetweenTwoWrites_ChangesTheNextReceipt_BecauseNothingIsKept`, `ASettingOfTheRole_IsSeen` |
+| the three functions named without their schema | `AFunctionOfTheSameNameOnTheSearchPath_DoesNotAnswerForTheServer` |
+| the settings read before the transaction begins | `SetLocalInTheTransactionBeforeTheCheck_IsSeen` |
+| the save accepts its changes (`acceptAllChangesOnSuccess: true`) | `ATransientFailureThatStoredNothing_IsRetried_AndTheRowIsReallyStored` |
+| a sent `COMMIT` not remembered | `ARetryThatCannotStart_IsFailedOnlyIfNoCommitWasSent` |
+| an earlier attempt that reached the save still counted | `ARetryThatCannotStart_IsFailedOnlyIfNoCommitWasSent` |
+| a failed INSERT counted as nothing inserted | `AnInsertThatFailedAfterItRan_IsUnknown_BecauseItsTransactionWasNeverCommitted` |
+| a later attempt may claim more than the attempt that sent the first `COMMIT` | `ACommitThatSucceededBeforeATransientError_IsADuplicateRetry_NeverOverclaimed` |
+| EF Core's automatic savepoint left on | `ASaveIsOneTransaction_OfOneSettingsReadAndOneInsert_WithNoSavepoint` |
+| the `COMMIT` without the command timeout | `ACommitThatDoesNotEnd_IsEndedByTheCommandTimeoutOrTheCallersToken_AndIsUnknown` |
+| the `COMMIT` without the caller's token | `ACancellation_IsFailedOnlyBeforeAnythingWasSent`, `ACommitThatDoesNotEnd_IsEndedByTheCommandTimeoutOrTheCallersToken_AndIsUnknown` |
+| the settings read without the command timeout | `ASettingsReadThatDoesNotAnswer_EndsAtTheCommandTimeoutOrTheCallersToken_AndNothingIsInserted` |
+| the transaction run outside the execution strategy | `WithARetryingStrategy_AWriteAndItsRetryAreCommitted` |
+| the savepoint before the `COMMIT` dropped | `HostCodeThatEndsOrAbortsTheTransactionAfterTheSave_IsNeverCommitted` |
+| the transaction of a failed attempt not disposed | `ATransientFailureThatStoredNothing_IsRetried_AndTheRowIsReallyStored` |
+| `AssertDurableCommit` honoured on PostgreSQL | `OnAServerThatIsNotDurable_AWriteAndItsRetryAreAccepted` |
+| `StrictDurabilityCheck` ignored: the check never runs | `ASaveIsOneTransaction_OfOneSettingsReadAndOneInsert_WithNoSavepoint`, `TheOptionChoosesBetweenTheServersSettingsAndTheHostsAssertion` |
+| a failure that inserted nothing resolved by the read | `ASettingsReadTheServerRefuses_IsFailed_AndNothingIsInserted` |
+| the check's result lost on the resolution path | `ACommitWhoseAcknowledgementIsLost_IsResolvedByTheRead_AfterTheSavesConnectionIsReleased` |
+| every successful save claimed durable | `OnAServerThatIsNotDurable_AWriteAndItsRetryAreAccepted`, `SetLocalInTheTransactionBeforeTheCheck_IsSeen` |
+| a start that fails keeps the opening EF Core counted (no close after `BeginTransactionAsync` throws) | `ATransactionThatCannotStart_LeavesNoOpeningCounted` |
+| the opening made for a lost connection not given back | `ARetriedAttemptThatOpensTheConnectionAgain_LeavesNoOpeningCounted` |
+| a lost connection not opened before the transaction starts | `ARetriedAttemptThatCannotOpenTheConnection_GivesBackNothingOfTheHosts` |
+| the provider name for the warning kept only where the strict check does not run | `EachValueOfSynchronousCommit_ButOff_IsCommitted_AndTheHostsAssertionCannotChangeThat` |
+| the disposal of the transaction not guarded | `ADisposalThatFailsAfterTheCommit_DoesNotChangeTheReceipt`, `ADisposalThatFailsAfterAFailedSave_DoesNotHideTheSavesFailure` |
+| `StrictDurabilityCheck` ignored: the check always runs | `TheOptionChoosesBetweenTheServersSettingsAndTheHostsAssertion`, `ByDefault_AWriteIsOneInsert_WithNoTransactionAndNoSettingsRead` |
+| the option on by default | `TheDefaults_AreTheDocumentedOnes`, `ByDefault_AWriteIsOneInsert_WithNoTransactionAndNoSettingsRead` |
+| the option applied to every provider | `ForSqlite_TheStrictDurabilityCheck_ChangesNothing`, `ForAnotherProvider_TheStrictDurabilityCheck_ChangesNothing` |
+| the row read back after a save that returned, so that an undone or suppressed INSERT would be seen | `HostCodeThatUndoesTheInsertWithoutAbortingTheTransaction_IsNotSeen`, `AnInterceptorOfTheHosts_ThatLeavesNoRow_IsNotSeen` (all seven rows) |
+| a write claimed durable without the assertion where the writer makes no check | `SaturatingReadersOnTheWritersPool_BreakNoWriteReceiptScopeOrRowInvariant` (the default write path) |
+
 ### Mutation totals for the branch
 
 The counts below are of what the tables and lists on this page name. The areas count differently (an edit, a clause of a table row, a table row), so the total adds the counts each area lists and is not a count of distinct source mutations. An edit that survived at first and was killed after a test was added counts as killed. Survivors are the edits that still survive.
@@ -786,7 +827,8 @@ The counts below are of what the tables and lists on this page name. The areas c
 | The `StorageUnavailable` warnings | 16 | 16 | 0 | the 16 rows of its table |
 | The warnings, second review | 7 | 7 | 0 | the 7 rows of its table |
 | The soak run | 21 | 21 | 0 | the 21 rows of its table; two of them survive the soak and are killed by light-tier tests |
-| **The branch** | **604** | **595** | **9** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 + 19 + 17 + 9 + 16 + 31 + 40 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 + 19 + 17 + 8 + 16 + 31 + 39 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 + 0 + 0 + 1 + 0 + 0 + 1 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 survived |
+| The PostgreSQL COMMITTED rule | 34 | 34 | 0 | the 34 rows of its table |
+| **The branch** | **638** | **629** | **9** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 + 19 + 17 + 9 + 16 + 31 + 40 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 + 34 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 + 19 + 17 + 8 + 16 + 31 + 39 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 + 34 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 + 0 + 0 + 1 + 0 + 0 + 1 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 survived |
 
 ## Verification matrix
 
@@ -868,6 +910,21 @@ Run on 27 December 2026 on the tree with the `read-path` measurements added (Lin
 | The measurements | every `read-path` phase ran, the timing phases twice; results, and which timings are only indicative, in [performance](../performance.md#reads-and-the-ef-write-on-postgresql) |
 
 Ten consecutive runs, the large PostgreSQL tests, the vulnerable-package check, the pack and the Native AOT publishes were not repeated: the change adds measurement code and documentation, and no package or library code.
+
+### Results of the run for the PostgreSQL COMMITTED rule
+
+Run on 28 December 2026 on the working tree with the change applied, the opt-in `StrictDurabilityCheck` included (Linux x64, SDK 10.0.116, a shared machine at one-minute load averages of about 6 to 42, Docker available), before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, one run | 1,331 passed, 0 failed, 4 skipped (the large PostgreSQL tests), 1 m 12 s |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,280 passed, 55 skipped by design, 0 failed |
+| The full suite with `AUDITING_PG_HEAVY=1` | 1,335 passed, 0 failed, 0 skipped, 5 m 33 s |
+| The `postgres-heavy` job's test command | 4 passed in 4 m 30 s, the soak run once with the check off and once with it on |
+| Native AOT publish of a consumer with the whole package rooted (`TrimmerRootAssembly`), warnings allowed, before and after | exit 0 both times, the same 124 distinct warning lines, none naming this package ([`aot-strict-check-rooted.txt`](../performance-data/aot-strict-check-rooted.txt)); the program only starts, so nothing about the PostgreSQL path at run time under Native AOT is claimed |
+
+Ten consecutive runs, the vulnerable-package check and the pack were not repeated: the change adds no package, and its new public API is the one option (two lines in `PublicAPI.Unshipped.txt`). The `write-profile` and `throughput` phases of `read-path` were run before and after the check, and `write-profile` again for the default path after the check became opt-in ([performance](../performance.md#the-postgresql-durability-check)). The exploratory spikes are unchanged by this work.
 
 ## Continuous integration
 

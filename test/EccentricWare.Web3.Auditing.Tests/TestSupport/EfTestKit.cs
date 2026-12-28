@@ -101,7 +101,8 @@ internal sealed class CommandScript : DbCommandInterceptor
 
     /// <summary>
     /// Runs after a command has executed, still inside EF Core's call. A throw here loses the acknowledgement of a command whose
-    /// effect is already in the database: a single-row save has no explicit transaction, so the row is committed by then.
+    /// effect is already in the database: a single-row save has no explicit transaction, so the row is committed by then. With
+    /// <c>StrictDurabilityCheck</c> on PostgreSQL the writer's transaction is still open, and a throw here rolls the row back.
     /// </summary>
     public Func<string, CancellationToken, Task>? OnExecuted { get; set; }
 
@@ -386,4 +387,13 @@ internal sealed class SqliteFile : IDisposable
         SqliteConnection.ClearAllPools();
         _directory.Dispose();
     }
+}
+
+/// <summary>Suppresses the INSERT of a save and answers it with an empty result, so that nothing reaches the database.</summary>
+internal sealed class SuppressesTheInsert : DbCommandInterceptor
+{
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(command.CommandText.StartsWith("INSERT", StringComparison.Ordinal)
+            ? InterceptionResult<DbDataReader>.SuppressWithResult(new System.Data.DataTable().CreateDataReader())
+            : result);
 }

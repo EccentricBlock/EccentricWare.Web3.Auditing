@@ -76,6 +76,8 @@ EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.MaxWaitingW
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.MaxWaitingWrites.init -> void
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.ResolutionTimeout.get -> System.TimeSpan
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.ResolutionTimeout.init -> void
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.StrictDurabilityCheck.get -> bool
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.StrictDurabilityCheck.init -> void
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.WriterId.get -> string?
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriterOptions.WriterId.init -> void
 EccentricWare.Web3.Auditing.EntityFrameworkCore.Web3AuditDbContextExtensions

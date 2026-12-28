@@ -178,6 +178,32 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void TheEfDurabilityTable_NamesExactlyTheSettingsTheWriterTreatsAsDurableOnPostgreSql()
+    {
+        List<string[]> rows = TableRows("docs/ef-writer.md", "| Provider | A successful save is COMMITTED when | Otherwise |");
+        CollectionAssert.AreEqual(new[] { "SQLite", "PostgreSQL with `StrictDurabilityCheck`", "PostgreSQL by default, and any other provider" }, rows.Select(r => r[0]).ToArray());
+        string committed = rows[1][1];
+        string otherwise = rows[1][2];
+
+        Assert.Contains("in the transaction that saves", committed);
+        foreach (string value in new[] { "on", "local", "remote_write", "remote_apply", "off" })
+        {
+            bool durable = PostgresSave.IsDurable(value, "on", "on");
+            Assert.AreEqual(durable, committed.Contains($"`{value}`", StringComparison.Ordinal), $"synchronous_commit '{value}' in the COMMITTED column");
+        }
+
+        foreach (string setting in new[] { "synchronous_commit", "fsync", "full_page_writes" })
+        {
+            Assert.Contains($"`{setting}`", committed);
+            Assert.Contains($"`{setting}`", otherwise);
+        }
+
+        Assert.IsFalse(PostgresSave.IsDurable("on", "off", "on") || PostgresSave.IsDurable("on", "on", "off"), "each of the two must be on");
+        Assert.Contains("`AssertDurableCommit` is ignored", otherwise);
+        Assert.Contains("`AssertDurableCommit` is `true`", rows[2][1], "without the option only the host's assertion commits");
+    }
+
+    [TestMethod]
     public void TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe()
     {
         List<string[]> rows = TableRows("docs/ef-writer.md", "| Provider | A successful save is COMMITTED when | Otherwise |");

@@ -32,14 +32,16 @@ public sealed class EfAuditWriterPostgresFailureTests
 
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    [DataRow(false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
-    [DataRow(true, AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)]
-    public async Task ACancellationWhileTheInsertIsInTheServer_IsResolvedByARead_AndIsNeverFailed(bool alreadyStored, AuditReceiptStatus status, AuditReceiptReason reason)
+    [DataRow(false, false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow(false, true, AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)]
+    [DataRow(true, false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow(true, true, AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry)]
+    public async Task ACancellationWhileTheInsertIsInTheServer_IsResolvedByARead_AndIsNeverFailed(bool strict, bool alreadyStored, AuditReceiptStatus status, AuditReceiptReason reason)
     {
         CancellationToken ct = TestContext!.CancellationToken;
         await using PostgresScope pg = await ScopeAsync();
         CommandScript script = new();
-        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(script)), new EfAuditWriterOptions { CommandTimeout = Long });
+        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(script)), new EfAuditWriterOptions { CommandTimeout = Long, StrictDurabilityCheck = strict });
         if (alreadyStored)
         {
             await writer.WriteAsync(pg.Event(1), CancellationToken.None);
@@ -65,16 +67,18 @@ public sealed class EfAuditWriterPostgresFailureTests
 
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    [DataRow(false, true, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
-    [DataRow(true, false, AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)]
-    public async Task ABackendTerminatedDuringTheSave_GivesUnknownOrTheResolvedResult_NeverAFalseCommitted(bool alreadyStored, bool assertDurableCommit, AuditReceiptStatus status, AuditReceiptReason reason)
+    [DataRow(false, false, true, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow(false, true, false, AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)]
+    [DataRow(true, false, false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow(true, true, false, AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry)]
+    public async Task ABackendTerminatedDuringTheSave_GivesUnknownOrTheResolvedResult_NeverAFalseCommitted(bool strict, bool alreadyStored, bool assertDurableCommit, AuditReceiptStatus status, AuditReceiptReason reason)
     {
         CancellationToken ct = TestContext!.CancellationToken;
         await using PostgresScope pg = await ScopeAsync();
         CommandScript script = new();
 
         // With durability asserted, a save wrongly taken as successful would be COMMITTED, not merely ACCEPTED.
-        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(script)), new EfAuditWriterOptions { AssertDurableCommit = assertDurableCommit, CommandTimeout = Long });
+        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(script)), new EfAuditWriterOptions { AssertDurableCommit = assertDurableCommit, CommandTimeout = Long, StrictDurabilityCheck = strict });
         if (alreadyStored)
         {
             await writer.WriteAsync(pg.Event(1), CancellationToken.None);
@@ -120,12 +124,14 @@ public sealed class EfAuditWriterPostgresFailureTests
     // A pooled context is reset and reused, not thrown away: the connection the writer opened must still go back to the pool.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    public async Task WithAPooledContextFactory_EachWriteReturnsItsConnection()
+    [DataRow(false, AuditReceiptStatus.Accepted)]
+    [DataRow(true, AuditReceiptStatus.Committed)]
+    public async Task WithAPooledContextFactory_EachWriteReturnsItsConnection(bool strict, AuditReceiptStatus stored)
     {
         CancellationToken ct = TestContext!.CancellationToken;
         await using PostgresScope pg = await ScopeAsync();
         PooledDbContextFactory<AuditTestContext> factory = new(new DbContextOptionsBuilder<AuditTestContext>().UseNpgsql(pg.ConnectionString).Options);
-        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions());
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { StrictDurabilityCheck = strict });
 
         AuditReceipt first = await writer.WriteAsync(pg.Event(1), CancellationToken.None).AsTask().WaitAsync(Long, ct);
         AuditReceipt retry = await writer.WriteAsync(pg.Event(1), CancellationToken.None).AsTask().WaitAsync(Long, ct);
@@ -134,6 +140,7 @@ public sealed class EfAuditWriterPostgresFailureTests
         Assert.AreEqual(
             (AuditReceiptReason.Retained, AuditReceiptReason.DuplicateRetry, AuditReceiptReason.Retained),
             (first.Reason, retry.Reason, next.Reason));
+        Assert.IsTrue(new[] { first, retry, next }.All(r => r.Status == stored), "a reused context behaves like a new one");
         Assert.HasCount(2, await pg.RecordsAsync(ct));
     }
 
@@ -141,13 +148,15 @@ public sealed class EfAuditWriterPostgresFailureTests
     // connection, when the one the writer opened turns out to be dead.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    public async Task WithARetryingExecutionStrategy_AFailedOpeningIsRetried_AndSoIsASaveOnADeadConnection()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task WithARetryingExecutionStrategy_AFailedOpeningIsRetried_AndSoIsASaveOnADeadConnection(bool strict)
     {
         CancellationToken ct = TestContext!.CancellationToken;
         await using PostgresScope pg = await ScopeAsync();
         FailFirstOpening opening = new();
         TestContextFactory factory = new(b => b.UseNpgsql(pg.ConnectionString, npgsql => npgsql.EnableRetryOnFailure()).AddInterceptors(opening));
-        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions());
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { StrictDurabilityCheck = strict });
 
         AuditReceipt first = await writer.WriteAsync(pg.Event(1), CancellationToken.None);
         Assert.AreEqual((AuditReceiptReason.Retained, 2), (first.Reason, opening.Attempts), "one failed opening, then one that succeeded");
@@ -168,21 +177,26 @@ public sealed class EfAuditWriterPostgresFailureTests
             ++Attempts == 1 ? throw new TimeoutException("the first opening fails") : ValueTask.FromResult(result);
     }
 
-    // As after a server restart: the pool still holds the connection, and only using it shows that it is gone.
+    // As after a server restart: the pool still holds the connection, and only using it shows that it is gone. With the strict check
+    // the settings read uses it first, so the write stops there with nothing inserted.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    public async Task AnIdlePooledConnectionTheServerClosed_MakesTheNextWriteUnknown_AndTheOneAfterSucceeds()
+    [DataRow(false, AuditReceiptStatus.Unknown, AuditReceiptReason.None, 3)]
+    [DataRow(true, AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable, 2)]
+    public async Task AnIdlePooledConnectionTheServerClosed_FailsTheNextWrite_AndTheOneAfterSucceeds(bool strict, AuditReceiptStatus status, AuditReceiptReason reason, int contexts)
     {
         CancellationToken ct = TestContext!.CancellationToken;
         await using PostgresScope pg = await ScopeAsync();
-        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(), new EfAuditWriterOptions());
+        TestContextFactory factory = pg.NewFactory();
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { StrictDurabilityCheck = strict });
         await writer.WriteAsync(pg.Event(1), CancellationToken.None);
         string pid = Assert.ContainsSingle(await pg.QueryAsync($"SELECT pid FROM pg_stat_activity WHERE application_name = '{pg.Scope}'", ct));
         await pg.TerminateBackendAsync(int.Parse(pid, CultureInfo.InvariantCulture), ct);
 
         AuditReceipt receipt = await writer.WriteAsync(pg.Event(2), CancellationToken.None);
 
-        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), (receipt.Status, receipt.Reason));
+        Assert.AreEqual((status, reason), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(contexts, factory.Creates, "a resolution read only when an INSERT was tried");
         Assert.ContainsSingle(await pg.RecordsAsync(ct));
         await AssertTheWriterStillWorks(writer, pg);
     }

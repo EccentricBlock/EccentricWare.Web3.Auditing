@@ -6,8 +6,9 @@ using Npgsql;
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
 
 /// <summary>
-/// The table and the receipt rules of <see cref="EfAuditWriter{TContext}"/> on PostgreSQL, on the durable fixture. The writer cannot
-/// verify this provider's durability, so a successful save is ACCEPTED unless the host asserts it.
+/// The table and the receipt rules of <see cref="EfAuditWriter{TContext}"/> on PostgreSQL, on the durable fixture. By default the
+/// writer does not verify this provider's durability, so a successful save is ACCEPTED unless the host asserts it. With
+/// <see cref="EfAuditWriterOptions.StrictDurabilityCheck"/> it is checked: see <see cref="EfAuditWriterPostgresDurabilityTests"/>.
 /// </summary>
 [TestClass]
 [TestCategory(PostgresFixture.Category)]
@@ -68,7 +69,7 @@ public sealed class EfAuditWriterPostgresTests
 
         AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
 
-        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason), "the server is durable, and the writer cannot know it");
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason), "the server is durable, and by default the writer does not check it");
         Assert.IsFalse(receipt.IsCommittedFor(writer.WriterId, entry));
         Assert.IsTrue(receipt.IsBoundTo(writer.WriterId, entry));
         Assert.AreEqual((1, 0, 0), (script.Inserts, script.Selects, transactions.Started));

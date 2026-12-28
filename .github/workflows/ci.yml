@@ -108,8 +108,8 @@ jobs:
           retention-days: 14
 
   # The large PostgreSQL tests, apart from the job above so that they delay no other gate. The light PostgreSQL tests are part of
-  # the whole suite that job and release.yml run. Budget: the large tests, the 90 second soak run among
-  # them, took a little over four minutes on a busy 16-CPU machine; the hosted runner is smaller and its speed is not guaranteed,
+  # the whole suite that job and release.yml run. Budget: the large tests, the two 90 second soak runs
+  # among them, took four and a half minutes on a busy 16-CPU machine; the hosted runner is smaller and its speed is not guaranteed,
   # so the job has 20 minutes. Its containers come from Docker Hub, unauthenticated.
   postgres-heavy:
     name: Large PostgreSQL tests

@@ -35,13 +35,15 @@ public sealed class EfAuditWriterPostgresConcurrencyTests
 
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    [DataRow(false, AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)]
-    [DataRow(true, AuditReceiptStatus.Failed, AuditReceiptReason.Conflict)]
-    public async Task TwoWritersOfOneKeyAtOnce_StoreOneRow_AndTheOtherLearnsWhatItMet(bool differentRecords, AuditReceiptStatus otherStatus, AuditReceiptReason otherReason)
+    [DataRow(false, false, AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)]
+    [DataRow(false, true, AuditReceiptStatus.Failed, AuditReceiptReason.Conflict)]
+    [DataRow(true, false, AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry)]
+    [DataRow(true, true, AuditReceiptStatus.Failed, AuditReceiptReason.Conflict)]
+    public async Task TwoWritersOfOneKeyAtOnce_StoreOneRow_AndTheOtherLearnsWhatItMet(bool strict, bool differentRecords, AuditReceiptStatus otherStatus, AuditReceiptReason otherReason)
     {
         await using PostgresScope pg = await ScopeAsync();
         CommandScript script = new() { OnExecuting = Together(2) };
-        EfAuditWriter<AuditTestContext>[] writers = [.. Enumerable.Range(0, 2).Select(_ => new EfAuditWriter<AuditTestContext>(pg.NewFactory(b => b.AddInterceptors(script)), new EfAuditWriterOptions()))];
+        EfAuditWriter<AuditTestContext>[] writers = [.. Enumerable.Range(0, 2).Select(_ => new EfAuditWriter<AuditTestContext>(pg.NewFactory(b => b.AddInterceptors(script)), new EfAuditWriterOptions { StrictDurabilityCheck = strict }))];
         Web3AuditEvent first = pg.Event(1);
         Web3AuditEvent second = differentRecords ? (EventSpec.Decision() with { Scope = pg.Scope, EventId = first.EventId, FindingCodes = ["X"] }).Build() : first;
         Web3AuditEvent[] events = [first, second];
@@ -50,7 +52,7 @@ public sealed class EfAuditWriterPostgresConcurrencyTests
 
         Assert.AreEqual((2, 1), (script.Inserts, script.Selects), "both inserted, and one met the key");
         int winner = Array.FindIndex(receipts, r => r.Reason == AuditReceiptReason.Retained);
-        Assert.AreEqual(AuditReceiptStatus.Accepted, receipts[winner].Status);
+        Assert.AreEqual(strict ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, receipts[winner].Status);
         Assert.AreEqual((otherStatus, otherReason), (receipts[1 - winner].Status, receipts[1 - winner].Reason));
         Assert.AreEqual(ReferenceEncoder.Encode(events[winner]), Assert.ContainsSingle(await pg.RecordsAsync(TestContext!.CancellationToken)).Value);
     }

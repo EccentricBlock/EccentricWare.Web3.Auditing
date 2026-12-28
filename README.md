@@ -15,14 +15,14 @@ The package is the shared audit contract that the Chaindall host and the Securit
 - **Bounded memory writer.** Volatile, with counted eviction, for tests and routes that accept losing evidence.
 - **Log mirror.** A copy of each event to `ILogger` at a content level you choose, beside the writer that holds the evidence. Never COMMITTED, and its ACCEPTED means only that the logger call returned ([Logging](docs/logging.md)).
 - **Warnings, if you give a logger.** The JSONL writer, the EF Core writer and the reader warn about their own trouble, at most once a minute for each condition, with nothing of an event in the entry ([Logging](docs/logging.md#warnings-from-the-writers-and-the-reader)).
-- **Honest durability.** A writer claims the weakest level it can keep, and only a writer that has checked the settings that make a commit durable returns COMMITTED. For the EF Core writer on SQLite that is a check on every write: `synchronous` is FULL or EXTRA on its own connection, the journal mode is `delete`, `truncate`, `persist` or `wal`, and the database is a file. It cannot check the file system or the disk cache.
+- **Honest durability.** A writer claims the weakest level it can keep. Where the writer checks the settings that make a commit durable, only a passing check gives COMMITTED; where it makes no check (PostgreSQL by default, and any provider other than SQLite and PostgreSQL), COMMITTED rests on the host's assertion (`AssertDurableCommit`). Where the EF Core writer checks, it does so at every write. On SQLite: `synchronous` is FULL or EXTRA on its own connection, the journal mode is `delete`, `truncate`, `persist` or `wal`, and the database is a file. On PostgreSQL the check is opt-in (`StrictDurabilityCheck`, off by default): `synchronous_commit` is not `off` and `fsync` and `full_page_writes` are on, which says nothing about a replica. It cannot check the file system or the disk cache.
 
 ## The writers at a glance
 
 | Writer | `Durability` | May return COMMITTED | Use it when |
 | --- | --- | --- | --- |
 | `JsonlAuditWriter` | `BestEffortPersistent` | No: ACCEPTED once the line is flushed to the operating system (not `fsync`ed) | You want evidence that outlives the process without a database. Start here. |
-| `EfAuditWriter<TContext>` | `Durable` | Yes, only when its durability checks pass (SQLite: `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal`, a file database; it cannot check the file system or the disk cache); otherwise ACCEPTED | A route must not act without durable evidence. |
+| `EfAuditWriter<TContext>` | `Durable` | Yes, when its durability checks pass (SQLite: `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal`, a file database; PostgreSQL with `StrictDurabilityCheck`: `synchronous_commit` not `off`, `fsync` and `full_page_writes` on; it cannot check the file system or the disk cache), or, where it makes no check (PostgreSQL without that option, another provider), on the host's `AssertDurableCommit` alone; otherwise ACCEPTED | A route must not act without durable evidence. |
 | `MemoryAuditWriter` | `Volatile` | No | Tests, local inspection, or a route that accepts losing evidence. |
 | `LogMirrorAuditWriter` | `Volatile` | No: ACCEPTED once the logger call returned, which does not mean stored | You also want events in your logs. Never instead of one of the writers above. |
 
@@ -30,7 +30,7 @@ The durability levels and the host gate are explained in [Requiring durable evid
 
 ## What the package does not do yet
 
-The EF Core table has [a reader](docs/reads.md); there is no read API for the JSONL files (the JSONL page shows how to read them), no package-owned `DbContext` or migration (the host owns its context and history, and can use the [migration helper or SQL scripts](docs/migrations.md)), no PostgreSQL durability check (the EF Core writer is tested on SQLite and PostgreSQL 18), no integrity checkpoints or signing and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
+The EF Core table has [a reader](docs/reads.md); there is no read API for the JSONL files (the JSONL page shows how to read them), no package-owned `DbContext` or migration (the host owns its context and history, and can use the [migration helper or SQL scripts](docs/migrations.md)), no durability check for providers other than SQLite and PostgreSQL (the two the EF Core writer is tested on, PostgreSQL at version 18, where the check is opt-in), no integrity checkpoints or signing and no host integration. The [deferred features](docs/deferred-and-compatibility.md) page lists each one and why. What the package does not guarantee, in one list with its owner pages, is in [Concepts](docs/concepts.md#what-is-not-guaranteed). If you are moving between writers, read [Switching writers](docs/concepts.md#switching-writers) first.
 
 ## Install
 

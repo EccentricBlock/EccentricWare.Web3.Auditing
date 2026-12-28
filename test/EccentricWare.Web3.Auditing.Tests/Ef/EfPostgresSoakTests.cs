@@ -15,12 +15,14 @@ namespace EccentricWare.Web3.Auditing.Tests.Ef;
 /// The soak run: writers and far more readers than the reader admits, for a fixed time, on the durable fixture and on <b>one</b>
 /// connection pool that is only just large enough by the sizing rule (the read limit plus the writer's <c>MaxConcurrentWrites</c>
 /// below the pool size). A host is told to give reads a factory of their own; sharing one here is what puts the rule to the test.
+/// It runs twice: with the writer's strict durability check off, the default, and on.
 /// </summary>
 /// <remarks>
 /// <para>
-/// It asserts that no invariant was broken: every write is ACCEPTED, as new or as a duplicate retry (no fault is injected, so any
-/// FAILED or UNKNOWN is a violation), no read returns a row of another scope, a changed row or the same row twice in a walk, no
-/// walk passes over a row acknowledged before it began, no acknowledged write is missing, and the table holds one row for each
+/// It asserts that no invariant was broken: every write is ACCEPTED by default and COMMITTED with the strict durability check, as
+/// new or as a duplicate retry (the server is durable, no durable commit is asserted and no fault is injected, so any other status
+/// is a violation), no read returns
+/// a row of another scope, a changed row or the same row twice in a walk, no walk passes over a row acknowledged before it began, no acknowledged write is missing, and the table holds one row for each
 /// event written and nothing else. It never asserts a time or a rate: throughput, service times, allocation, refusals and
 /// autovacuum are only written to the test output.
 /// </para>
@@ -74,6 +76,9 @@ public sealed class EfPostgresSoakTests
     private int _issued;
     private int _violationCount;
 
+    // What every stored write is answered with under the run's settings.
+    private AuditReceiptStatus _stored;
+
     private enum Query
     {
         PointRow,
@@ -89,21 +94,27 @@ public sealed class EfPostgresSoakTests
     [TestMethod]
     [TestCategory(PostgresFixture.HeavyCategory)]
     [Timeout(600_000)]
-    public async Task SaturatingReadersOnTheWritersPool_BreakNoWriteReceiptScopeOrRowInvariant()
+    [DataRow(false, DisplayName = "the default write path")]
+    [DataRow(true, DisplayName = "the strict durability check")]
+    public async Task SaturatingReadersOnTheWritersPool_BreakNoWriteReceiptScopeOrRowInvariant(bool strictDurabilityCheck)
     {
         PostgresFixture.RequireHeavy();
+        _stored = strictDurabilityCheck ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted;
         CancellationToken ct = TestContext!.CancellationToken;
         PostgresServer server = await PostgresFixture.Durable.ServerAsync(ct);
-        await using PostgresScope pg = await PostgresFixture.Durable.ScopeAsync(GetType(), ct, PoolSize);
+
+        // A database of the run's own: the table is checked whole, and the other run writes one too.
+        await using PostgresScope pg = await PostgresFixture.Durable.EmptyScopeAsync(ct);
+        await AuditSqlScripts.ApplyToPostgresAsync(pg.ConnectionString, AuditSqlScripts.Read(AuditSqlScripts.PostgresPath), ct);
         for (int i = 0; i < Scopes; i++)
         {
             _scopes[i] = string.Create(CultureInfo.InvariantCulture, $"{pg.Scope}-{i}");
         }
 
         // One data source is one pool, whatever the number of factories over it.
-        await using NpgsqlDataSource pool = NpgsqlDataSource.Create(pg.ConnectionString);
+        await using NpgsqlDataSource pool = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(pg.ConnectionString) { MaxPoolSize = PoolSize }.ConnectionString);
         HeldConnections held = new();
-        EfAuditWriter<AuditTestContext> writer = new(Factory(pool), new EfAuditWriterOptions { MaxConcurrentWrites = MaxConcurrentWrites });
+        EfAuditWriter<AuditTestContext> writer = new(Factory(pool), new EfAuditWriterOptions { MaxConcurrentWrites = MaxConcurrentWrites, StrictDurabilityCheck = strictDurabilityCheck });
         EfAuditReader<AuditTestContext> reader = new(
             Factory(pool, held),
             new EfAuditReaderOptions
@@ -173,7 +184,7 @@ public sealed class EfPostgresSoakTests
         Report($"container limits: memory {PostgresServer.MemoryLimitBytes} bytes, shared memory {PostgresServer.SharedMemoryBytes} bytes, no CPU limit");
         Report($"client: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSArchitecture}, {Environment.ProcessorCount} logical processors, server GC {System.Runtime.GCSettings.IsServerGC}");
         Report($"load average (1, 5, 15 minutes): {loadBefore} at the start, {LoadAverage()} at the end");
-        Report($"settings: pool {PoolSize} shared by reads and writes; MaxConcurrentWrites {MaxConcurrentWrites}, {Writers} writing callers, writer timeouts at their defaults; MaxConcurrentReads {MaxConcurrentReads}, MaxWaitingReads {MaxWaitingReads}, {Readers} reading callers that wait 1 ms after a refusal; {Scopes} scopes; one event in {DuplicateEvery} written twice at once");
+        Report($"settings: pool {PoolSize} shared by reads and writes; MaxConcurrentWrites {MaxConcurrentWrites}, {Writers} writing callers, StrictDurabilityCheck {strictDurabilityCheck}, writer timeouts at their defaults; MaxConcurrentReads {MaxConcurrentReads}, MaxWaitingReads {MaxWaitingReads}, {Readers} reading callers that wait 1 ms after a refusal; {Scopes} scopes; one event in {DuplicateEvery} written twice at once");
         Report($"first, with every admitted read held on its connection ({heldAtTheFirstWrite} held before the first write, {heldAfterTheLast} after the last): {WritesWhileReadsAreHeld} events written");
         Report($"timed part: {Number(elapsed.TotalSeconds)} s");
         Report($"writes: {writes} calls, {Number(writes / elapsed.TotalSeconds)} a second");
@@ -199,7 +210,7 @@ public sealed class EfPostgresSoakTests
         // The reads that were held or waiting when the timed part began finish inside it, so they alone would not show this.
         Assert.IsGreaterThan(MaxConcurrentReads + MaxWaitingReads, reads, "no read was admitted in the timed part");
         Assert.IsGreaterThan(0, refused, "no read was refused in the timed part, so the reader was never full then");
-        Assert.IsGreaterThan(0, _receipts.GetValueOrDefault((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry)), "no resolution read ran");
+        Assert.IsGreaterThan(0, _receipts.GetValueOrDefault((_stored, AuditReceiptReason.DuplicateRetry)), "no resolution read ran");
         foreach (Query query in Enum.GetValues<Query>())
         {
             Assert.IsGreaterThan(0, _reads.GetValueOrDefault((query, AuditReadStatus.Success)), $"{query} never succeeded");
@@ -275,8 +286,8 @@ public sealed class EfPostgresSoakTests
             Task<AuditReceipt>? second = twice ? WriteOneAsync(writer, entry, times) : null;
             AuditReceipt[] receipts = second is null ? [await first] : await Task.WhenAll(first, second);
 
-            int retained = receipts.Count(r => r is { Status: AuditReceiptStatus.Accepted, Reason: AuditReceiptReason.Retained });
-            int duplicates = receipts.Count(r => r is { Status: AuditReceiptStatus.Accepted, Reason: AuditReceiptReason.DuplicateRetry });
+            int retained = receipts.Count(r => r?.Status == _stored && r.Reason == AuditReceiptReason.Retained);
+            int duplicates = receipts.Count(r => r?.Status == _stored && r.Reason == AuditReceiptReason.DuplicateRetry);
             if (retained != 1 || duplicates != receipts.Length - 1)
             {
                 Violation($"writer receipts of event {number}: " + string.Join(", ", receipts.Select(r => r is null ? "none" : $"{r.Status}/{r.Reason}")));

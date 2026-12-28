@@ -153,7 +153,7 @@ public sealed class PublicSurfaceTests
         PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
         Assert.IsTrue(options.IsSealed);
-        Assert.HasCount(8, properties);
+        Assert.HasCount(9, properties);
         foreach (PropertyInfo property in properties)
         {
             Assert.IsTrue(property.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)), $"{property.Name} must be init-only");

@@ -31,9 +31,11 @@ public enum AuditWriterDurability
     BestEffortPersistent = 2,
 
     /// <summary>
-    /// The writer may return <see cref="AuditReceiptStatus.Committed"/>, and does so only for an append whose durability settings it
-    /// has checked. When it cannot verify them, it returns <see cref="AuditReceiptStatus.Accepted"/>. Reporting this level
-    /// does not make a receipt trustworthy: the host still checks <see cref="AuditReceipt.IsCommittedFor"/>.
+    /// The writer may return <see cref="AuditReceiptStatus.Committed"/>, and does so only for an append whose durability it has
+    /// established: it checked the settings that make a commit durable or, where it makes no check, the host asserted them
+    /// (<see cref="EntityFrameworkCore.EfAuditWriterOptions.AssertDurableCommit"/>). Otherwise it returns
+    /// <see cref="AuditReceiptStatus.Accepted"/>. Reporting this level does not make a receipt trustworthy: the host still checks
+    /// <see cref="AuditReceipt.IsCommittedFor"/>.
     /// </summary>
     Durable = 3,
 }

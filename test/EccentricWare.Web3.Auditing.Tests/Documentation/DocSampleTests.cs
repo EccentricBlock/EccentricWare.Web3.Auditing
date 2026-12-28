@@ -121,7 +121,7 @@ public sealed class DocSampleTests
         AuditReceipt committed = new(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", decision);
         Assert.IsTrue(DocSamples.MayDispatch(committed, "durable-1", decision));
         Assert.IsFalse(DocSamples.MayDispatch(committed, "mirror-1", decision));
-        Assert.AreEqual("committed, and the writer had checked the settings that make a commit durable", DocSamples.Describe(committed, "durable-1", decision));
+        Assert.AreEqual("committed: the writer checked the durability settings or, where it makes no check, took the host's assertion", DocSamples.Describe(committed, "durable-1", decision));
 
         AuditReceipt unknown = new(AuditReceiptStatus.Unknown, AuditReceiptReason.None, "durable-1", decision);
         Assert.StartsWith("ambiguous", DocSamples.Describe(unknown, "durable-1", decision));

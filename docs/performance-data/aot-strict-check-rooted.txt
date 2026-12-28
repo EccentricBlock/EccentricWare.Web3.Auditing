@@ -1,0 +1,155 @@
+Native AOT check: a consumer with the whole package rooted, warnings allowed, before and after StrictDurabilityCheck was added
+Date: 28 December 2026, by hand, run once for each tree. Evidence for docs/agents/testing-and-measurement.md. Not an automated test.
+Machine and tools: Ubuntu 26.04.1 LTS, x64, shared and busy (that does not affect what a publish reports); .NET SDK 10.0.116; runtime 10.0.16; ILCompiler 10.0.16, -r linux-x64.
+Trees: "before" is commit c58fdb3; "after" is the working tree with the option. Each is a scratch copy of the shipping project, Directory.Build.props, Directory.Packages.props and global.json, referenced by ProjectReference. Restore used a NuGet.config with one source, the local package cache.
+<scratch> stands for the scratch directory and <home> for the user's home directory.
+
+consumer.csproj:
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj" />
+    <TrimmerRootAssembly Include="EccentricWare.Web3.Auditing" />
+  </ItemGroup>
+</Project>
+
+Program.cs:
+System.Console.WriteLine("start");
+
+Command:
+dotnet publish consumer/consumer.csproj -c Release -r linux-x64 -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false -o out
+
+Result:
+- before: exit 0; 124 distinct warning lines (project-path suffix removed, duplicates removed), 0 naming EccentricWare; the published program prints "start" and exits 0.
+- after: exit 0; 124 distinct warning lines, 0 naming EccentricWare; the published program prints "start" and exits 0.
+- The two sets of lines are identical.
+- The program only starts: it calls nothing in the package, so nothing about the PostgreSQL path, or any other, at run time under Native AOT follows from this.
+
+The warning lines (of the tree with the option), each cut to 190 characters:
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.EF.MakePropertyMethod(Type): Using member 'System.Reflection.MethodInfo.MakeGenericMethod(Type[])' which has 'RequiresDynamic
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Enum.GetValues(Type)' which has
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.App
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Cal
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Cal
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Dyn
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Dyn
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Dyn
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Dyn
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Dyn
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Dyn
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Fin
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Get
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Get
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Get
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lam
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lam
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lam
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lam
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lam
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lam
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lis
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lis
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lis
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Lis
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Mak
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Mak
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Mak
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Mak
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Mak
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Mak
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.New
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.New
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.New
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.New
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Try
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Try
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.<ValidatePrimitiveCollections>g__ValidateType|30_0(ITypeBase): Using member 'System.Type.MakeGe
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Internal.DbSetSource.<>c.<CreateCore>b__4_0(ValueTuple`2<Type,String>,MethodInfo): Using member 'System.Reflection.MethodInfo
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<Evaluate>g__EvaluateCore|74_0(Expression,Boolean&,String&,Boolean&): Using member '
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.VisitMethodCall(MethodCallExpression): Using member 'System.Reflection.MethodInfo.Ma
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Query.QueryRootExpression.QueryRootExpression(IAsyncQueryProvider,Type): Using member 'System.Type.MakeGenericType(Type[])' w
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Query.QueryRootExpression.QueryRootExpression(Type): Using member 'System.Type.MakeGenericType(Type[])' which has 'RequiresDy
+ILC : AOT analysis warning IL3050: Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder.BuildSettersExpression(): Using member 'System.Linq.Expressions.Expression.NewArrayInit(Type,IEnum
+ILC : AOT analysis warning IL3050: System.SharedTypeExtensions.MakeNullable(Type,Boolean): Using member 'System.Type.MakeGenericType(Type[])' which has 'RequiresDynamicCodeAttribute' can bre
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Diagnostics.IDiagnosticsLogger.DispatchEventData(EventDefinitionBase,EventData,Boolean,Boolean): Using member 'System.Diagno
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Ap
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Bi
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Ca
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Ca
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Fi
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Fi
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Ge
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Li
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Li
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Li
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Li
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Li
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Li
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Me
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Me
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Ne
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Ne
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Pr
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Pr
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Pr
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Pr
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Va
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Using member 'System.Linq.Expressions.Expression.Va
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitBinary>b__35_0(Expression): Using member 'System.Linq.Expressions.Express
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitBinary>b__35_1(Expression): Using member 'System.Linq.Expressions.Express
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitConditional>b__36_0(Expression): Using member 'System.Linq.Expressions.Ex
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitConditional>b__36_1(Expression): Using member 'System.Linq.Expressions.Ex
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitConditional>b__36_2(Expression): Using member 'System.Linq.Expressions.Ex
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitIndex>b__41_1(Expression): Using member 'System.Linq.Expressions.Expressi
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitInvocation>b__40_1(Expression): Using member 'System.Linq.Expressions.Exp
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitListInit>b__50_0(Expression): Using member 'System.Linq.Expressions.Expre
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitMember>b__43_0(Expression): Using member 'System.Linq.Expressions.Express
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitMemberInit>b__49_2(Expression): Using member 'System.Linq.Expressions.Exp
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitMethodCall>b__44_3(Expression): Using member 'System.Linq.Expressions.Exp
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitTypeBinary>b__48_0(Expression): Using member 'System.Linq.Expressions.Exp
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c.<VisitUnary>b__51_2(Expression): Using member 'System.Linq.Expressions.Expressi
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__42`1.<VisitLambda>b__42_1(Expression): Using member 'System.Linq.Expressions.E
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass40_0.<VisitInvocation>b__2(Expression): Using member 'System.Linq.
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass41_0.<VisitIndex>b__2(Expression): Using member 'System.Linq.Expre
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass44_0.<VisitMethodCall>b__4(Expression): Using member 'System.Linq.
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass45_1.<VisitNewArray>b__3(Expression): Using member 'System.Linq.Ex
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass46_1.<VisitNew>b__3(Expression): Using member 'System.Linq.Express
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass49_1.<VisitMemberInit>b__3(Expression): Using member 'System.Linq.
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.<>c__DisplayClass50_1.<VisitListInit>b__2(Expression): Using member 'System.Linq.Ex
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.QueryableMethods..cctor(): Using member 'System.Linq.Queryable.AsQueryable<TElement>(IEnumerable`1<!!0>)' which has 'R
+ILC : Trim analysis warning IL2026: Microsoft.EntityFrameworkCore.Query.QueryableMethods..cctor(): Using member 'System.Linq.Queryable.AsQueryable(IEnumerable)' which has 'RequiresUnreferenc
+ILC : Trim analysis warning IL2060: Microsoft.EntityFrameworkCore.Internal.DbSetSource.<>c.<CreateCore>b__4_0(ValueTuple`2<Type,String>,MethodInfo): Call to 'System.Reflection.MethodInfo.Mak
+ILC : Trim analysis warning IL2060: Microsoft.EntityFrameworkCore.Query.Internal.ExpressionTreeFuncletizer.VisitMethodCall(MethodCallExpression): Call to 'System.Reflection.MethodInfo.MakeGe
+ILC : Trim analysis warning IL2067: Microsoft.EntityFrameworkCore.Internal.ServiceProviderCache.<GetOrAdd>g__BuildServiceProvider|4_1(IDbContextOptions,ValueTuple`2<ConcurrentDictionary`2<ID
+ILC : Trim analysis warning IL2067: System.SharedTypeExtensions.GetDefaultValue(Type): 'type' argument does not satisfy 'DynamicallyAccessedMemberTypes.PublicConstructors', 'DynamicallyAcces
+ILC : Trim analysis warning IL2070: System.SharedTypeExtensions.<GetGenericTypeImplementations>d__20.MoveNext(): 'this' argument does not satisfy 'DynamicallyAccessedMemberTypes.Interfaces' 
+ILC : Trim analysis warning IL2070: System.SharedTypeExtensions.<GetPropertiesInHierarchy>d__26.MoveNext(): 'this' argument does not satisfy 'DynamicallyAccessedMemberTypes.PublicProperties'
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.GetOrCreateEntry(Object): 'type' argument does not satisfy 'DynamicallyAccessedMemberTy
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): 'type' argument does not satisfy 'DynamicallyAccess
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.GetInternalMemberAccess<TMemberInfo>(LambdaExpression): 'interfaceType' argument does no
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.GetInternalMemberAccess<TMemberInfo>(LambdaExpression): 'type' argument does not satisfy
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.<ValidateTypeMappings>g__Validate|28_0(ITypeBase,IDiagnosticsLogger`1<DbLoggerCategory.Model.V
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.ValidateClrInheritance(IModel,IEntityType,HashSet`1<IEntityType>): 'type' argument does not sa
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.ValidatePropertyMapping(IConventionTypeBase,IConventionModel,IDiagnosticsLogger`1<DbLoggerCate
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.ValidatePropertyMapping(IConventionTypeBase,IConventionModel,IDiagnosticsLogger`1<DbLoggerCate
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.ValidatePropertyMapping(IConventionTypeBase,IConventionModel,IDiagnosticsLogger`1<DbLoggerCate
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Infrastructure.ModelValidator.ValidatePropertyMapping(IConventionTypeBase,IConventionModel,IDiagnosticsLogger`1<DbLoggerCate
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Metadata.Internal.MemberClassifier.FindCandidateNavigationPropertyType(MemberInfo,IConventionModel,Boolean,Nullable`1<Boolea
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Metadata.Internal.MemberClassifier.FindCandidateNavigationPropertyType(MemberInfo,IConventionModel,Boolean,Nullable`1<Boolea
+ILC : Trim analysis warning IL2072: Microsoft.EntityFrameworkCore.Metadata.Internal.MemberClassifier.FindCandidateNavigationPropertyType(MemberInfo,IConventionModel,Boolean,Nullable`1<Boolea
+ILC : Trim analysis warning IL2075: Microsoft.EntityFrameworkCore.Internal.DbContextServices.<CreateModel>g__FindCompiledModel|6_0(Type): 'this' argument does not satisfy 'DynamicallyAccesse
+ILC : Trim analysis warning IL2090: Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder.CreateTable<TColumns>(String,Func`2<ColumnsBuilder,TColumns>,String,Action`1<CreateTableBuilder`
+ILC : Trim analysis warning IL2091: Microsoft.EntityFrameworkCore.EF.CompileQuery<TContext,TResult>(Expression`1<Func`2<!!0,DbSet`1<!!1>>>): 'TEntity' generic argument does not satisfy 'Dyna
+ILC : Trim analysis warning IL2091: Microsoft.EntityFrameworkCore.Internal.DbSetSource.<>c__5`1.<CreateSetFactory>b__5_0(DbContext,String): 'TEntity' generic argument does not satisfy 'Dynam
+ILC : Trim analysis warning IL2092: Microsoft.EntityFrameworkCore.Internal.DbSetSource.Create(DbContext,String,Type): 'DynamicallyAccessedMemberTypes' in 'DynamicallyAccessedMembersAttribute
+ILC : Trim analysis warning IL2092: Microsoft.EntityFrameworkCore.Internal.DbSetSource.Create(DbContext,Type): 'DynamicallyAccessedMemberTypes' in 'DynamicallyAccessedMembersAttribute' on th
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.Call(Typ
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.Field(Ex
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.FindInst
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.FindMeth
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.FindProp
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.New(Type
+ILC : Trim analysis warning IL2111: Microsoft.EntityFrameworkCore.Infrastructure.ExpressionExtensions.Assign(MemberExpression,Expression): Method 'System.Linq.Expressions.Expression.Property
