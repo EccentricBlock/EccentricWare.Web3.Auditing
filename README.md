@@ -34,13 +34,17 @@ The EF Core table has [a reader](docs/reads.md); there is no read API for the JS
 
 ## Install
 
-The package is version 0.1.0 and **has not been published**. Until it is, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
+Version 0.1.0 is published on nuget.org:
+
+```bash
+dotnet add package EccentricWare.Web3.Auditing --version 0.1.0
+```
+
+The source in this repository has [changes that are not in 0.1.0](docs/compatibility-and-versioning.md#after-010-not-in-the-published-package). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
 
 ```bash
 dotnet add reference path/to/EccentricWare.Web3.Auditing/src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj
 ```
-
-Once published, it will install from nuget.org with `dotnet add package EccentricWare.Web3.Auditing`.
 
 Requires .NET 10. **The package depends on EF Core.** It has three runtime package dependencies, `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` (minimum 10.0.15, no upper bound), and they arrive even if you use only the JSONL or memory writer, because this is one package and assembly, the EF Core writer included. Check their versions against your application's. The [EF Core writer page](docs/ef-writer.md#dependencies-and-native-aot) has the details.
 
@@ -146,7 +150,7 @@ Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use r
 
 ## Status and compatibility
 
-Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. It is versioned but unpublished. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. The CI workflow has passed on GitHub; the release workflow has not run. Tagging, publishing and releasing are the maintainer's decision. Until a release the public API can still change: [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the planned changes.
+Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. 0.1.0 was released on 28 December 2026 and is on nuget.org; the source has changed since, under the same version number. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0. Tagging, publishing, releasing and the number of the next version are the maintainer's decision. [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes, those after 0.1.0 among them.
 
 ## Contributing
 
