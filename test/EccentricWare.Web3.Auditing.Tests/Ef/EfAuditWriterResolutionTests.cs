@@ -267,6 +267,39 @@ public sealed class EfAuditWriterResolutionTests
         Assert.AreEqual(ReferenceEncoder.Encode(other), Assert.ContainsSingle(file.Records(entry.Scope, entry.EventId)));
     }
 
+    // A host's filter for its own queries, such as a tenant convention: here one that hides every row these tests write.
+    private sealed class HidesTheScope(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            modelBuilder.Entity<Web3AuditRecord>().HasQueryFilter(row => row.Scope == "another-tenant");
+        }
+    }
+
+    // The INSERT and the primary key take no notice of a query filter, so the resolution read must take none either.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AHostsQueryFilter_DoesNotHideTheStoredRowFromTheResolutionRead()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TestContextFactory factory = file.NewFactory(b => b.ReplaceService<IModelCustomizer, HidesTheScope>());
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        Web3AuditEvent other = (EventSpec.Decision() with { EventId = entry.EventId, FindingCodes = ["X"] }).Build();
+
+        AuditReceipt first = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt conflict = await writer.WriteAsync(other, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (first.Status, first.Reason));
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
+        Assert.AreEqual((AuditReceiptStatus.Failed, AuditReceiptReason.Conflict), (conflict.Status, conflict.Reason));
+        Assert.AreEqual(1, file.RowCount());
+        using AuditTestContext context = factory.CreateDbContext();
+        Assert.AreEqual(0, context.Set<Web3AuditRecord>().Count(), "the filter does not hide the row, so this test proves nothing");
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task ASaveThatFailedWithNoRowStored_IsUnknownNeverFailed_BecauseTheRowIsAbsent()

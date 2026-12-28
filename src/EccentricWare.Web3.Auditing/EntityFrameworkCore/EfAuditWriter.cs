@@ -45,7 +45,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <para>
 /// <b>Uncertain saves are resolved once.</b> Any exception from the save or, with the strict PostgreSQL check, from its COMMIT (a
 /// primary key violation, a timeout, a lost connection, cancellation after the save began) is followed by one read of the row on a
-/// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. A stored record equal to this event's canonical
+/// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. That read ignores the model's query
+/// filters, so a filter cannot hide the stored row from it. A stored record equal to this event's canonical
 /// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
 /// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the failed save may have committed. Records are

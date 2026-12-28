@@ -8,8 +8,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 internal static class AuditCompiledQueries<TContext>
     where TContext : DbContext
 {
-    // The record of one key.
+    // The record of one key. The host's query filters are ignored: the INSERT and the primary key take no notice of them, and a row they
+    // hid would be reported as absent. The key holds the scope of the event written, so the read reaches no other key's row.
     internal static Func<TContext, string, string, CancellationToken, Task<string?>> Record() =>
         EF.CompileAsyncQuery((TContext db, string scope, string eventId, CancellationToken cancellationToken) =>
-            db.Set<Web3AuditRecord>().AsNoTracking().Where(r => r.Scope == scope && r.EventId == eventId).Select(r => r.Record).FirstOrDefault());
+            db.Set<Web3AuditRecord>().IgnoreQueryFilters().AsNoTracking().Where(r => r.Scope == scope && r.EventId == eventId).Select(r => r.Record).FirstOrDefault());
 }
