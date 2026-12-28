@@ -106,7 +106,7 @@ public sealed class JsonlAuditWriterStatistics
     /// <summary>Bytes in the file being written now, or 0 when none is open (before the first write, and after a failure abandoned it).</summary>
     public long CurrentFileBytes { get; }
 
-    /// <summary>Bytes of every audit file in the directory as of the last rotation, plus what has been appended since.</summary>
+    /// <summary>Bytes of every audit file in the directory as of the last retention pass, plus what has been appended since.</summary>
     public long TotalBytesOnDisk { get; }
 
     /// <summary>

@@ -88,6 +88,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private string? _lastStamp;
     private long _lastSequence;
     private bool _retentionIsCurrent;
+    private DateTime _oldestKeptWriteUtc; // of the files the last pass kept, so the first that can expire
     private bool _disposed;
     private bool _degraded;
     private JsonlFaults _faults;
@@ -504,8 +505,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         _filesCreated++;
 
         // The closed files are as the last complete pass left them when the file before this one held no byte and was removed (a
-        // failed write abandons its file, so a persistent failure would otherwise list the directory on every attempt).
-        if (!_retentionIsCurrent)
+        // failed write abandons its file, so a persistent failure would otherwise list the directory on every attempt). One of
+        // them can still have expired since, because age depends on the time and not on what was written.
+        if (!_retentionIsCurrent || _time.GetUtcNow().UtcDateTime - _oldestKeptWriteUtc > _maxFileAge)
         {
             EnforceRetention();
         }
@@ -577,6 +579,15 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         if (deleted.Count > 0)
         {
             ForgetKeysIn(deleted);
+        }
+
+        _oldestKeptWriteUtc = DateTime.MaxValue; // nothing kept, nothing to expire
+        for (int i = next; i < kept.Count; i++)
+        {
+            if (kept[i].LastWriteUtc < _oldestKeptWriteUtc)
+            {
+                _oldestKeptWriteUtc = kept[i].LastWriteUtc;
+            }
         }
 
         _totalBytes = keptBytes;

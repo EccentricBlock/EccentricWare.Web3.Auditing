@@ -211,6 +211,20 @@ Checked after the audit corrections, in a scratch copy outside the working tree,
 
 Not mutation-checked, and not counted: the rewritten rotation check `lineLength > MaxFileBytes - currentBytes` cannot be told from `currentBytes + lineLength > MaxFileBytes` without a file of about 8 EiB.
 
+### JSONL retention mutations, after 0.1.0
+
+One edit at a time, filtered to `JsonlAuditWriterPersistentFailureTests`. Not counted in the branch totals below.
+
+Also run once by hand, on a real full disk (a 256 KiB `tmpfs` in a container, `MaxFileAge` 3 s, filled by the writer itself, then 200 writes after every file had expired): the 0.1.0 code answered UNKNOWN 200 times and kept all 16 files, and the fixed code deleted them and answered ACCEPTED 200 times.
+
+| Mutation | Edits | A test that failed |
+| --- | --- | --- |
+| no pass for a due expiry after an empty abandoned file (the 0.1.0 code) | 1 | `AFileThatExpiresWhileEveryWriteFailsWithNothingWritten_...`, `ARotationAfterAnAbandonedEmptyFile_ListsTheDirectoryOnlyOnceAKeptFileIsOlderThanMaxFileAge` |
+| the due check `>` changed to `>=` | 1 | `ARotationAfterAnAbandonedEmptyFile_ListsTheDirectoryOnlyOnceAKeptFileIsOlderThanMaxFileAge` |
+| files the quota deleted counted as kept when the oldest is taken | 1 | `AFileTheQuotaDeleted_DoesNotMakeALaterRotationListTheDirectoryForItsAge` |
+| the oldest kept time taken from the first, or the last, kept file by name | 2 | `TheDueTimeIsThatOfTheOldestKeptFileByWriteTime_NotOfTheFirstOrLastByName` |
+| retention skips empty files | 1 | `AnEmptyFileThatCouldNotBeRemoved_IsExpiredByAgeLikeAnyOtherFile_OnceDeletionWorks` |
+
 ### EF Core writer mutations
 
 Checked on 23 December 2026 in a scratch copy of the repository outside the working tree, one edit at a time, each built and run against the whole suite (warnings not as errors), each in the end killed by at least one test. Three survived the first run and exposed gaps: removing the early cancelled-token check (a redundant `WaitAsync` hid it, so the order "cancelled, then size, then admission" had no test), removing the last cancellation check before the save (the cancel in the test fired earlier), and accepting a zero `MaxConcurrentWrites` (the semaphore's own argument check threw the same exception type). Each got a test and was then killed. One edit hung the run (the semaphore never released): the tests carry `[Timeout]`, so a hang fails a test instead of the run. The groups, with a test that failed for one edit of each. The count of 77 was recorded when the pass ran; the table below lists 57 semicolon-separated clauses in 10 rows, and some clauses name more than one edit (for example "zero or infinite timeouts"), so the 77 cannot be reconstructed from the table or checked against it. Where this page needs one number it uses 57, which is what the table lists.
