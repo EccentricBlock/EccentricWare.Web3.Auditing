@@ -25,7 +25,7 @@ public class FirstPassBenchmarks
         _writer = BenchEvents.Writer(4096, 256, 1024 * 1024);
         for (int i = 0; i < 1024; i++)
         {
-            _writer.WriteAsync(BenchEvents.Create(i), CancellationToken.None).GetAwaiter().GetResult();
+            _writer.WriteAsync(BenchEvents.Create(i), CancellationToken.None).ResultBlocking();
         }
     }
 
@@ -49,5 +49,5 @@ public class FirstPassBenchmarks
 
     [Benchmark(Description = "First append of a fresh event, evicting one (first pass plus append, construction excluded)")]
     public AuditReceipt FirstAppendOfAFreshEvent() =>
-        _writer.WriteAsync(_fresh[_next++], CancellationToken.None).GetAwaiter().GetResult();
+        _writer.WriteAsync(_fresh[_next++], CancellationToken.None).ResultBlocking();
 }

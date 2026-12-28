@@ -13,7 +13,7 @@ public sealed class JsonlAuditWriterConcurrencyTests
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(20);
 
     private static Task<AuditReceipt> OnAThread(JsonlAuditWriter writer, Web3AuditEvent entry, CancellationToken token = default) =>
-        Task.Factory.StartNew(() => writer.WriteAsync(entry, token).GetAwaiter().GetResult(), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task.Factory.StartNew(() => writer.WriteAsync(entry, token).ResultBlocking(), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private static void WaitUntil(Func<bool> condition, string what)
     {
@@ -332,7 +332,7 @@ public sealed class JsonlAuditWriterConcurrencyTests
                         for (int i = 0; i < perProducer; i++)
                         {
                             Web3AuditEvent entry = TestEvents.Numbered((p * perProducer) + i);
-                            AuditReceipt receipt = harness.Writer.WriteAsync(entry, CancellationToken.None).GetAwaiter().GetResult();
+                            AuditReceipt receipt = harness.Writer.WriteAsync(entry, CancellationToken.None).ResultBlocking();
                             if (receipt.Status == AuditReceiptStatus.Accepted && receipt.Reason == AuditReceiptReason.Retained && receipt.IsBoundTo(harness.Writer.WriterId, entry))
                             {
                                 Interlocked.Increment(ref accepted);
@@ -394,7 +394,7 @@ public sealed class JsonlAuditWriterConcurrencyTests
                 Assert.IsTrue(barrier.SignalAndWait(WaitLimit), "a thread did not reach the barrier");
                 for (int i = 0; i < perProducer; i++)
                 {
-                    AuditReceipt receipt = harness.Writer.WriteAsync(TestEvents.Numbered((p * perProducer) + i), CancellationToken.None).GetAwaiter().GetResult();
+                    AuditReceipt receipt = harness.Writer.WriteAsync(TestEvents.Numbered((p * perProducer) + i), CancellationToken.None).ResultBlocking();
                     if (receipt is { Status: AuditReceiptStatus.Accepted, Reason: AuditReceiptReason.Retained })
                     {
                         acceptedPerProducer[p]++;

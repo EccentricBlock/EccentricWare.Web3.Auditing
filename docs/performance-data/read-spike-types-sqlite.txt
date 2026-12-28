@@ -1,0 +1,17 @@
+# spike types-sqlite 2026-12-25T20:02Z
+# load_before=10.72 12.81 14.57
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+record_type provider=sqlite record_bytes=562
+record_type provider=sqlite round=0 type=text op=write bytes_min=55160 bytes_med=55195 us_p50=2349.3 us_p99=6094.8 us_mean=2518.7 n=300
+record_type provider=sqlite round=0 type=text op=read_compare bytes_min=56130 bytes_med=56138 us_p50=349.8 us_p99=944.4 us_mean=399.6 n=500
+record_type provider=sqlite round=0 type=bytea op=write bytes_min=51891 bytes_med=52147 us_p50=1552.3 us_p99=2501.6 us_mean=1580.1 n=300
+record_type provider=sqlite round=0 type=bytea op=read_compare bytes_min=54034 bytes_med=54042 us_p50=243.7 us_p99=565.1 us_mean=268.8 n=500
+record_type provider=sqlite round=1 type=bytea op=write bytes_min=51742 bytes_med=51747 us_p50=1366.0 us_p99=2308.6 us_mean=1407.9 n=300
+record_type provider=sqlite round=1 type=bytea op=read_compare bytes_min=53986 bytes_med=53994 us_p50=229.4 us_p99=553.4 us_mean=246.6 n=500
+record_type provider=sqlite round=1 type=text op=write bytes_min=53345 bytes_med=53416 us_p50=1341.0 us_p99=2193.3 us_mean=1376.3 n=300
+record_type provider=sqlite round=1 type=text op=read_compare bytes_min=54434 bytes_med=54442 us_p50=220.7 us_p99=587.3 us_mean=251.9 n=500
+record_type provider=sqlite round=2 type=text op=write bytes_min=53148 bytes_med=53850 us_p50=1307.1 us_p99=2924.0 us_mean=1395.7 n=300
+record_type provider=sqlite round=2 type=text op=read_compare bytes_min=55922 bytes_med=55930 us_p50=169.1 us_p99=440.1 us_mean=193.0 n=500
+record_type provider=sqlite round=2 type=bytea op=write bytes_min=52804 bytes_med=52811 us_p50=1347.7 us_p99=3217.7 us_mean=1405.8 n=300
+record_type provider=sqlite round=2 type=bytea op=read_compare bytes_min=55010 bytes_med=55018 us_p50=127.4 us_p99=336.5 us_mean=153.0 n=500
+# load_after=10.52 12.70 14.51

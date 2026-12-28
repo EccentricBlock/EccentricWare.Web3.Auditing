@@ -49,7 +49,7 @@ internal static class ContendedScenario
         // Retain the duplicate source once, so every measured write is a duplicate.
         if (mode != "distinct, evicting")
         {
-            writer.WriteAsync(shared, CancellationToken.None).GetAwaiter().GetResult();
+            writer.WriteAsync(shared, CancellationToken.None).ResultBlocking();
         }
 
         long[] ops = new long[threads];
@@ -80,7 +80,7 @@ internal static class ContendedScenario
                         allocBefore = GC.GetAllocatedBytesForCurrentThread();
                     }
 
-                    writer.WriteAsync(mine[i], CancellationToken.None).GetAwaiter().GetResult();
+                    writer.WriteAsync(mine[i], CancellationToken.None).ResultBlocking();
                     i = i + 1 == mine.Length ? 0 : i + 1;
                     count++;
                 }

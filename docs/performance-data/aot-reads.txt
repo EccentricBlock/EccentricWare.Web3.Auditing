@@ -1,0 +1,185 @@
+Native AOT and trimming check: the EF reader (with the writer, whose resolution read is now a compiled query), and the memory and JSONL consumers again
+Date: 26 December 2026, by hand, each publish run once. This file records the run on the code that reads the validated point lookup with the reader's own command. Earlier runs on the same day, when that lookup was an EF Core compiled query, are summarised at the end of the table.
+Machine and tools: Ubuntu 26.04.1 LTS, x64, 16 virtual CPUs, a shared machine; .NET SDK 10.0.116; runtime 10.0.16; ILCompiler 10.0.16, `-r linux-x64`.
+Project: a scratch copy of the shipping project (the working tree, not a packed package) referenced by ProjectReference from scratch consumers, under the repository's Directory.Build.props and central package pins (EF Core 10.0.15, Sqlite provider 10.0.15 for the EF consumer only). Restore used a NuGet.config with ONE source, the local package cache.
+<scratch> stands for the scratch directory; local paths are otherwise removed.
+Limits: one platform, one SDK, one run of each, SQLite only (no PostgreSQL read was published), one consumer program per scenario.
+
+Commands (each after removing bin and obj):
+dotnet publish <consumer> -c Release -r linux-x64 -o <out> with, per scenario,
+  lite-native            memjsonl.csproj  -p:PublishAot=true
+  lite-trimmed           memjsonl.csproj  -p:PublishTrimmed=true --self-contained
+  lite-rooted            memjsonl.csproj  -p:PublishAot=true -p:RootAll=true -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false
+  reads-strict           reads.csproj     -p:PublishAot=true
+  reads-native / trimmed reads.csproj     -p:PublishAot=true (or -p:PublishTrimmed=true --self-contained) -p:TreatWarningsAsErrors=false -p:TrimmerSingleWarn=false -p:Compiled=false, true or nativeaot
+RootAll adds <TrimmerRootAssembly Include="EccentricWare.Web3.Auditing" />, so ILC analyses every type of the package. Compiled=true compiles the consumer's compiled model, generated with the tooling's defaults, and passes it to UseModel; Compiled=nativeaot does the same with the model generated for Native AOT. reads-strict used Compiled=true.
+
+Memory and JSONL consumer (the program of aot-lite-native.txt, shortened to one write by each writer):
+  lite-native   exit 0, no warning, no EF Core file in the output; prints "jsonl: Accepted / Retained; memory: Accepted / Retained".
+  lite-trimmed  exit 0, no warning, no EF Core file in the output; prints the same.
+  lite-rooted   exit 0, 124 distinct trim and AOT warning lines, 0 of them naming a type or member of this package.
+
+EF consumer. Its program creates the table with docs/sql/sqlite/web3_audit_events.v1.sql, inserts three rows, and calls ReadRowAsync, two pages of ReadRowsByTimeAsync, ReadRowsByOperationAsync, ReadEventsByTimeAsync, ReadEventsByOperationAsync, ReadEventAsync and EfAuditWriter.WriteAsync of a stored event (a retry, so the resolution read runs). Its context is a class with AddWeb3Auditing only.
+An ordinary (not published) run, with and without the compiled model, prints Success for the seven reads, with every column of the three rows, and "Committed / DuplicateRetry" for the retry.
+
+reads-strict: exit 1, nothing published. 8 distinct errors, all at the consumer's own call sites: IL2026 and IL3050 at the EfAuditReader constructor, the EfAuditWriter constructor, AddWeb3Auditing and EF Core's DbContext constructor.
+
+With warnings allowed every publish exited 0. No warning is reported inside this package's code: the lines that name it are at the consumer's call sites.
+Distinct trim and AOT warning lines (and of those, lines naming this package): native AOT without a compiled model 557 (12), trimmed 459 (7); native AOT with the default compiled model 581 (12), trimmed 459 (7); native AOT with the ForNativeAot model 582 (12), trimmed 460 (7).
+In every publish with a compiled model, the lines printed for the three row reads, the two validated pages and the validated point lookup were identical to those of an ordinary run, every column included, so no column or table name was lost silently.
+
+  Scenario                                   Every read of the reader (rows, validated pages, validated point lookup)   Writer retry (EF resolution query)
+  native AOT, no compiled model              InvalidOperationException: Model building is not supported when publishing with NativeAOT (every call, the writer's too)
+  trimmed, no compiled model                 MissingMethodException in EF Core (every call, the writer's too)
+  native AOT, compiled model (default)       Success, output equal to the ordinary run                                    Failed / StorageUnavailable (model building, before the save)
+  native AOT, compiled model ForNativeAot    Success, output equal to the ordinary run                                    Unknown / None (the save ran; the resolution read failed)
+  trimmed, compiled model (default)          Success, output equal to the ordinary run                                    Committed / DuplicateRetry
+  trimmed, compiled model ForNativeAot       Success, output equal to the ordinary run                                    Committed / DuplicateRetry
+  Earlier, with the validated point lookup an EF Core compiled query: under native AOT with either compiled model that one read returned StorageUnavailable; trimmed, it worked.
+
+ForNativeAot is CompiledModelCodeGenerationOptions.ForNativeAot (dotnet ef dbcontext optimize --nativeaot). EF Core's query precompilation was NOT tried.
+
+Cause of the native AOT failure of the resolution read with a ForNativeAot model, seen with a plain EF query in the same consumer (run earlier, with the point lookup still a query): "InvalidOperationException: Query wasn't precompiled and dynamic code isn't supported with NativeAOT."
+
+The same consumer without the reader, against the library before this change (whose resolution read was an ordinary LINQ query), native AOT, compiled model ForNativeAot:
+  ordinary LINQ query: threw InvalidOperationException: Query wasn't precompiled and dynamic code isn't supported with NativeAOT.
+  writer retry: Unknown / None
+and against the library with the compiled resolution query: the same two lines. Making the resolution read a compiled query changed nothing here.
+
+Consumer program (EF):
+using EccentricWare.Web3.Auditing;
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using EccentricWare.Web3.Auditing.Tests.Ef;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+string path = Path.Combine(args.Length > 0 ? args[0] : Path.GetTempPath(), "aot-reads-" + Guid.NewGuid().ToString("N") + ".db");
+string connectionString = "Data Source=" + path + ";Pooling=False";
+Console.WriteLine("start");
+try
+{
+    using (SqliteConnection connection = new(connectionString))
+    {
+        connection.Open();
+        using SqliteCommand create = connection.CreateCommand();
+        create.CommandText = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "schema.sql"));
+        create.ExecuteNonQuery();
+        for (int i = 1; i <= 3; i++)
+        {
+            using SqliteCommand insert = connection.CreateCommand();
+            Web3AuditEvent entry = Event(i);
+            insert.CommandText = "INSERT INTO web3_audit_events VALUES ('tenant-a', $id, 'security.engine', 'op-1', $item, 'attempt-1', 'decision', $at, NULL, 'deny', NULL, 1, $print, 1, $record)";
+            insert.Parameters.AddWithValue("$id", entry.EventId);
+            insert.Parameters.AddWithValue("$item", entry.ItemOrdinal);
+            insert.Parameters.AddWithValue("$at", entry.ObservedAt.ToUnixTimeMilliseconds());
+            insert.Parameters.AddWithValue("$print", entry.ContentFingerprint.ToString("x16", System.Globalization.CultureInfo.InvariantCulture));
+            insert.Parameters.AddWithValue("$record", Record(i));
+            insert.ExecuteNonQuery();
+        }
+    }
+
+    Factory factory = new(connectionString);
+    EfAuditReader<CompiledHostContext> reader = new(factory, new EfAuditReaderOptions());
+    DateTimeOffset from = new(2026, 12, 26, 0, 0, 0, TimeSpan.Zero);
+    await Try("rows by id", async () =>
+    {
+        using AuditRowPage page = await reader.ReadRowAsync("tenant-a", "evt-2");
+        return $"{page.Status} {page.Count} {Describe(page)}";
+    });
+    await Try("rows by time, two pages", async () =>
+    {
+        using AuditRowPage first = await reader.ReadRowsByTimeAsync("tenant-a", from, from.AddDays(1), 2);
+        using AuditRowPage second = await reader.ReadRowsByTimeAsync("tenant-a", from, from.AddDays(1), 2, first.NextCursor);
+        return $"{first.Status} {Describe(first)}| {second.Status} {Describe(second)}";
+    });
+    await Try("rows by operation", async () =>
+    {
+        using AuditRowPage page = await reader.ReadRowsByOperationAsync("tenant-a", "op-1", pageSize: 3);
+        return $"{page.Status} {Describe(page)}";
+    });
+    await Try("events by time (raw command)", async () =>
+    {
+        AuditEventPage page = await reader.ReadEventsByTimeAsync("tenant-a", from, from.AddDays(1));
+        return $"{page.Status} {string.Join(',', page.Events.Select(e => e.EventId))}";
+    });
+    await Try("events by operation (raw command)", async () =>
+    {
+        AuditEventPage page = await reader.ReadEventsByOperationAsync("tenant-a", "op-1");
+        return $"{page.Status} {string.Join(',', page.Events.Select(e => e.EventId))}";
+    });
+    await Try("event by id (raw command)", async () =>
+    {
+        AuditEventPage page = await reader.ReadEventAsync("tenant-a", "evt-3");
+        return $"{page.Status} {string.Join(',', page.Events.Select(e => e.EventId))}";
+    });
+    await Try("writer retry (compiled resolution query)", async () =>
+    {
+        EfAuditWriter<CompiledHostContext> writer = new(factory, new EfAuditWriterOptions());
+        AuditReceipt receipt = await writer.WriteAsync(Event(1), CancellationToken.None);
+        return $"{receipt.Status} / {receipt.Reason}";
+    });
+}
+catch (Exception exception)
+{
+    Console.WriteLine($"{exception.GetType().Name}: {exception.Message.Split('\n')[0]}");
+    return 2;
+}
+finally
+{
+    SqliteConnection.ClearAllPools();
+    File.Delete(path);
+}
+
+return 0;
+
+static async Task Try(string name, Func<Task<string>> call)
+{
+    try
+    {
+        Console.WriteLine($"{name}: {await call()}");
+    }
+    catch (Exception exception)
+    {
+        Console.WriteLine($"{name}: threw {exception.GetType().Name}: {exception.Message.Split('\n')[0]}");
+    }
+}
+
+static string Describe(AuditRowPage page) => string.Join(' ', Enumerable.Range(0, page.Count).Select(i =>
+{
+    AuditRow row = page[i];
+    return $"[{row.GetEventId()} {row.GetProducer()} {row.GetOperationId()} {row.ItemOrdinal} {row.GetAttemptId()} {row.Kind} {row.ObservedAt:HH:mm:ss.fff} {row.Disposition} {row.ActionWithheld} {row.ContentFingerprint:x16} v{row.SchemaVersion}]";
+}));
+
+static Web3AuditEvent Event(int i) => new(
+    Web3AuditEventKind.Decision, "tenant-a", "security.engine", "evt-" + i, "op-1", i, "attempt-1",
+    new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero).AddSeconds(i), disposition: AuditDisposition.Deny, actionWithheld: true);
+
+// The canonical record, written out because the encoder is internal.
+static string Record(int i) =>
+    "{\"v\":1,\"kind\":\"decision\",\"scope\":\"tenant-a\",\"producer\":\"security.engine\",\"eventId\":\"evt-" + i + "\",\"operationId\":\"op-1\",\"item\":" + i
+    + ",\"attemptId\":\"attempt-1\",\"observedAt\":" + Event(i).ObservedAt.ToUnixTimeMilliseconds() + ",\"disposition\":\"deny\",\"withheld\":true}";
+
+sealed class Factory(string connectionString) : IDbContextFactory<CompiledHostContext>
+{
+    public CompiledHostContext CreateDbContext()
+    {
+        DbContextOptionsBuilder<CompiledHostContext> builder = new();
+        builder.UseSqlite(connectionString);
+#if COMPILED_MODEL
+        builder.UseModel(EccentricWare.Web3.Auditing.Tests.Ef.CompiledModel.CompiledHostContextModel.Instance);
+#endif
+        return new(builder.Options);
+    }
+}
+
+namespace EccentricWare.Web3.Auditing.Tests.Ef
+{
+    sealed class CompiledHostContext(DbContextOptions<CompiledHostContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.AddWeb3Auditing();
+        }
+    }
+}

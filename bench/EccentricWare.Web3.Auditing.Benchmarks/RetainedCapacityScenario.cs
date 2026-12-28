@@ -39,7 +39,7 @@ internal static class RetainedCapacityScenario
         {
             for (int i = 0; i < 1_000_000; i++)
             {
-                timed.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).GetAwaiter().GetResult();
+                timed.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).ResultBlocking();
             }
 
             Thread.Sleep(500);
@@ -50,7 +50,7 @@ internal static class RetainedCapacityScenario
         long start = Stopwatch.GetTimestamp();
         for (int i = 0; i < writes; i++)
         {
-            timed.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).GetAwaiter().GetResult();
+            timed.WriteAsync(events[i & (Pool - 1)], CancellationToken.None).ResultBlocking();
         }
 
         long elapsedTicks = Stopwatch.GetTimestamp() - start;
@@ -68,7 +68,7 @@ internal static class RetainedCapacityScenario
         MemoryAuditWriter writer = BenchEvents.Writer(maxEventBytes, maxEvents, maxTotalBytes);
         for (int i = 0; i < writes; i++)
         {
-            writer.WriteAsync(BenchEvents.Create(i), CancellationToken.None).GetAwaiter().GetResult();
+            writer.WriteAsync(BenchEvents.Create(i), CancellationToken.None).ResultBlocking();
         }
 
         long heapAfter = GC.GetTotalMemory(true);

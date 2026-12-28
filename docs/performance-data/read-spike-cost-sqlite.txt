@@ -1,0 +1,19 @@
+# spike cost-sqlite 2026-12-25T20:08Z
+# load_before=9.00 10.30 12.81
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+provider=sqlite write_cost round=0 set=pk_only rows=200000 seconds=1.70 file_bytes=289992040
+provider=sqlite write_cost round=0 set=pk_op_today rows=200000 seconds=2.63 file_bytes=300664648
+provider=sqlite write_cost round=0 set=pk_op_extended rows=200000 seconds=3.37 file_bytes=309915864
+provider=sqlite write_cost round=0 set=pk_op_time rows=200000 seconds=4.80 file_bytes=328525128
+provider=sqlite write_cost round=0 set=pk_op_time_parent rows=200000 seconds=5.06 file_bytes=340479432
+provider=sqlite write_cost round=1 set=pk_op_time_parent rows=200000 seconds=6.20 file_bytes=340479432
+provider=sqlite write_cost round=1 set=pk_op_time rows=200000 seconds=5.93 file_bytes=328525128
+provider=sqlite write_cost round=1 set=pk_op_extended rows=200000 seconds=4.01 file_bytes=309915864
+provider=sqlite write_cost round=1 set=pk_op_today rows=200000 seconds=3.51 file_bytes=300664648
+provider=sqlite write_cost round=1 set=pk_only rows=200000 seconds=2.35 file_bytes=289992040
+provider=sqlite write_cost round=2 set=pk_only rows=200000 seconds=2.32 file_bytes=289992040
+provider=sqlite write_cost round=2 set=pk_op_today rows=200000 seconds=3.42 file_bytes=300664648
+provider=sqlite write_cost round=2 set=pk_op_extended rows=200000 seconds=2.87 file_bytes=309915864
+provider=sqlite write_cost round=2 set=pk_op_time rows=200000 seconds=4.63 file_bytes=328525128
+provider=sqlite write_cost round=2 set=pk_op_time_parent rows=200000 seconds=6.16 file_bytes=340479432
+# load_after=9.69 10.22 12.61

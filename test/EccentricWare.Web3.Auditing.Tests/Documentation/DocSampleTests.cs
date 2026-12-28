@@ -41,6 +41,39 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
+    public async Task LogMirrorSample_MirrorsTheDecisionWithItsKeys_AndTheGateLooksOnlyAtTheAuthoritativeWriter()
+    {
+        CapturingLogger log = new();
+        LogMirrorAuditWriter mirror = DocSamples.CreateMirror(log);
+        (Web3AuditEvent decision, _) = DocSamples.PlannedDispatch();
+        MemoryAuditWriter authoritative = TestEvents.Writer(writerId: "memory:test");
+        using CancellationTokenSource request = new();
+        request.Cancel();
+
+        bool mayDispatch = await DocSamples.RecordAndMirrorAsync(authoritative, "memory:test", mirror, decision, request.Token);
+
+        Assert.IsFalse(mayDispatch, "neither a cancelled write nor a mirror opens the gate");
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries);
+        Assert.AreEqual(decision.EventId, entry["AuditEventId"]);
+        Assert.IsFalse(entry.Fields.Contains("CanonicalRecord"));
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void LogWarningsSample_GivesTheWriterALoggerUnderThePackagesCategory_AndItWarns()
+    {
+        using TempDirectory dir = new();
+        File.WriteAllText(dir.Combine("audit-20261226T100000000Z-000000.jsonl"), "{\"cut");
+        CapturingLogger log = new();
+
+        using JsonlAuditWriter writer = DocSamples.CreateWriterThatWarns(dir.Path, log);
+
+        CollectionAssert.AreEqual(new[] { "EccentricWare.Web3.Auditing" }, log.Categories.ToArray());
+        Assert.AreEqual(2000, Assert.ContainsSingle(log.Entries).Id.Id);
+    }
+
+    [TestMethod]
     public void VerificationAndPlannedDispatchSamples_BuildValidEvents()
     {
         Web3AuditEvent verification = DocSamples.StandaloneVerification();
@@ -90,7 +123,7 @@ public sealed class DocSampleTests
         AuditReceipt committed = new(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", decision);
         Assert.IsTrue(DocSamples.MayDispatch(committed, "durable-1", decision));
         Assert.IsFalse(DocSamples.MayDispatch(committed, "mirror-1", decision));
-        Assert.AreEqual("committed, and the writer had checked the settings that make a commit durable", DocSamples.Describe(committed, "durable-1", decision));
+        Assert.AreEqual("committed: the writer checked the durability settings or, where it makes no check, took the host's assertion", DocSamples.Describe(committed, "durable-1", decision));
 
         AuditReceipt unknown = new(AuditReceiptStatus.Unknown, AuditReceiptReason.None, "durable-1", decision);
         Assert.StartsWith("ambiguous", DocSamples.Describe(unknown, "durable-1", decision));
@@ -171,6 +204,24 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
+    public async Task EfReadSamples_ListAnOperationAndFindAnEvent()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        DocSamples.HostDbContextFactory factory = new(file.ConnectionString);
+        EfAuditWriter<DocSamples.HostDbContext> writer = new(factory, new EfAuditWriterOptions());
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        await writer.WriteAsync(entry, CancellationToken.None);
+        EntityFrameworkCore.EfAuditReader<DocSamples.HostDbContext> reader = DocSamples.CreateReader(file.ConnectionString);
+
+        List<string> lines = await DocSamples.ListAnOperationAsync(reader, entry.Scope, entry.OperationId);
+
+        Assert.AreEqual($"{entry.ItemOrdinal} {entry.Kind} {entry.Disposition} {entry.EventId}", Assert.ContainsSingle(lines));
+        Assert.AreEqual(entry, await DocSamples.FindAsync(reader, entry.Scope, entry.EventId, CancellationToken.None));
+        Assert.IsNull(await DocSamples.FindAsync(reader, entry.Scope, "evt-none", CancellationToken.None));
+    }
+
+    [TestMethod]
     public async Task JsonlReadSample_SkipsAnIncompleteLastLine_AndCollapsesDuplicatesByKey()
     {
         using TempDirectory dir = new();
@@ -210,15 +261,15 @@ public sealed class DocSampleTests
 
         public AuditWriterDurability Durability => durability;
 
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(status, status == AuditReceiptStatus.Committed ? AuditReceiptReason.Retained : AuditReceiptReason.None, writerId ?? "unnamed", entry));
     }
 
     // An older writer: one method, so it reports null and Unspecified through the interface.
     private sealed class OldStyleWriter : IAuditWriter
     {
-        public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, "durable-1", entry));
     }
 
     [TestMethod]

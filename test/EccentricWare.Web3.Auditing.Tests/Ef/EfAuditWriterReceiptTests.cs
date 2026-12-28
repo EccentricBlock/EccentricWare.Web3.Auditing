@@ -3,6 +3,7 @@ using System.Transactions;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
@@ -151,6 +152,91 @@ public sealed class EfAuditWriterReceiptTests
         AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
 
         Assert.AreEqual(AuditReceiptStatus.Committed, receipt.Status);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("synchronous=FULL", false, AuditReceiptStatus.Committed)]
+    [DataRow("synchronous=FULL", true, AuditReceiptStatus.Committed)]
+    [DataRow("synchronous=OFF", false, AuditReceiptStatus.Accepted)]
+    [DataRow("synchronous=OFF", true, AuditReceiptStatus.Accepted)]
+    public async Task ForSqlite_TheStrictDurabilityCheck_ChangesNothing(string pragma, bool assertDurableCommit, AuditReceiptStatus expected)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TransactionCounter transactions = new();
+        EfAuditWriter<AuditTestContext> writer = NewWriter(
+            file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor(pragma), transactions)),
+            new EfAuditWriterOptions { StrictDurabilityCheck = true, AssertDurableCommit = assertDurableCommit });
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((expected, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(0, transactions.Started);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false, AuditReceiptStatus.Accepted)]
+    [DataRow(true, AuditReceiptStatus.Committed)]
+    public async Task ForAnotherProvider_TheStrictDurabilityCheck_ChangesNothing(bool assertDurableCommit, AuditReceiptStatus expected)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TransactionCounter transactions = new();
+        EfAuditWriter<AuditTestContext> writer = NewWriter(
+            file.NewFactory(b =>
+            {
+                b.ReplaceService<IDatabaseProvider, RenamedProvider>();
+                b.AddInterceptors(transactions);
+            }),
+            new EfAuditWriterOptions { StrictDurabilityCheck = true, AssertDurableCommit = assertDurableCommit });
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((expected, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(0, transactions.Started);
+    }
+
+    // ---- a save that leaves no row ----
+
+    private sealed class SuppressesTheSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+    }
+
+    private sealed class DeletesTheRow : SaveChangesInterceptor
+    {
+        public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            await eventData.Context!.Database.ExecuteSqlRawAsync("DELETE FROM web3_audit_events", cancellationToken);
+            return result;
+        }
+    }
+
+    // The documented blind spot: nothing tells the writer that the row never arrived or has gone, and the receipt claims a row that
+    // is not there.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("the save is suppressed")]
+    [DataRow("the INSERT is suppressed")]
+    [DataRow("the row is deleted after the save")]
+    public async Task AnInterceptorOfTheHosts_ThatLeavesNoRow_IsNotSeen(string what)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        IInterceptor host = what switch
+        {
+            "the save is suppressed" => new SuppressesTheSave(),
+            "the INSERT is suppressed" => new SuppressesTheInsert(),
+            _ => new DeletesTheRow(),
+        };
+        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(host)));
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.IsTrue(receipt.IsCommittedFor(writer.WriterId, entry));
+        Assert.AreEqual(0, file.RowCount(), "nothing was stored: the page says so");
     }
 
     // ---- identity, retry and conflict ----
@@ -385,7 +471,7 @@ public sealed class EfAuditWriterReceiptTests
         using SqliteFile file = new SqliteFile().CreateSchema();
         EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory());
 
-        Assert.ThrowsExactly<ArgumentNullException>(() => writer.WriteAsync(null!, CancellationToken.None));
+        Assert.ThrowsExactly<ArgumentNullException>(() => writer.WriteAsync(null!, CancellationToken.None).AsTask());
     }
 
     [TestMethod]
@@ -451,11 +537,11 @@ public sealed class EfAuditWriterReceiptTests
 
         using (TransactionScope scope = new(TransactionScopeAsyncFlowOption.Enabled))
         {
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), new CancellationToken(true)));
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(OutcomeBattery.OversizedEvent(), CancellationToken.None));
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), new CancellationToken(true)).AsTask());
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(OutcomeBattery.OversizedEvent(), CancellationToken.None).AsTask());
             await Task.Yield();
-            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None), "the transaction flows into an async continuation");
+            Assert.ThrowsExactly<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask(), "the transaction flows into an async continuation");
             scope.Complete();
         }
 
@@ -519,7 +605,7 @@ public sealed class EfAuditWriterReceiptTests
         };
         EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
 
         Assert.HasCount(1, created);
         Assert.ThrowsExactly<ObjectDisposedException>(() => created[0].ChangeTracker.Entries().ToList(), "the writer disposed the context it rejected");
@@ -540,7 +626,7 @@ public sealed class EfAuditWriterReceiptTests
         UnmappedFactory factory = new(file.ConnectionString);
         EfAuditWriter<UnmappedContext> writer = new(factory, new EfAuditWriterOptions());
 
-        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
 
         Assert.Contains("AddWeb3Auditing", error.Message);
         Assert.AreEqual(1, factory.Creates, "no resolution read follows a misconfiguration");
@@ -583,12 +669,22 @@ public sealed class EfAuditWriterReceiptTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public async Task AFailureWhileOpeningTheConnection_IsStorageUnavailable_AndNoInsertWasSent()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AFailureWhileOpeningTheConnection_IsStorageUnavailable_AndNoInsertWasSent(bool anotherProvider)
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
         CommandScript script = new();
         PragmaInterceptor open = new() { OnOpened = _ => throw new IOException("connection refused") };
-        TestContextFactory factory = file.NewFactory(b => b.AddInterceptors(script, open));
+        TestContextFactory factory = file.NewFactory(b =>
+        {
+            if (anotherProvider)
+            {
+                b.ReplaceService<IDatabaseProvider, RenamedProvider>();
+            }
+
+            b.AddInterceptors(script, open);
+        });
         EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
 
         AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
@@ -601,13 +697,23 @@ public sealed class EfAuditWriterReceiptTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public async Task ACancellationAfterTheChecksButBeforeTheSave_IsFailedAsCancelled_AndNoInsertWasSent()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ACancellationAfterTheChecksButBeforeTheSave_IsFailedAsCancelled_AndNoInsertWasSent(bool anotherProvider)
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
         using CancellationTokenSource cts = new();
         CommandScript script = new();
         PragmaInterceptor open = new() { OnOpened = _ => cts.Cancel() };
-        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(script, open)));
+        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b =>
+        {
+            if (anotherProvider)
+            {
+                b.ReplaceService<IDatabaseProvider, RenamedProvider>();
+            }
+
+            b.AddInterceptors(script, open);
+        }));
 
         AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), cts.Token);
 

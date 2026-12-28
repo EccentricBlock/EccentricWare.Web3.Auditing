@@ -1,0 +1,18 @@
+# spike techniques-sqlite 2026-12-25T20:03Z
+# load_before=8.73 11.98 14.19
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+technique provider=sqlite round=0 case=point_ef_linq bytes_min=60718 bytes_med=60791 us_p50=581.3 us_p99=1407.1 us_mean=650.8 n=1000
+technique provider=sqlite round=0 case=point_ef_compiled bytes_min=45433 bytes_med=45433 us_p50=396.9 us_p99=841.4 us_mean=401.4 n=1000
+technique provider=sqlite round=0 case=point_ef_compiled_pooled bytes_min=9379 bytes_med=9379 us_p50=114.2 us_p99=342.9 us_mean=122.4 n=1000
+technique provider=sqlite round=0 case=point_raw bytes_min=44355 bytes_med=44355 us_p50=257.5 us_p99=642.7 us_mean=293.7 n=1000
+technique provider=sqlite round=0 case=point_raw_pooled bytes_min=7531 bytes_med=7531 us_p50=62.2 us_p99=253.1 us_mean=73.7 n=1000
+technique provider=sqlite round=0 case=context_only_and_open bytes_min=42331 bytes_med=42331 us_p50=187.6 us_p99=505.7 us_mean=222.6 n=1000
+technique provider=sqlite round=0 case=context_only_and_open_pooled bytes_min=5563 bytes_med=5563 us_p50=21.1 us_p99=78.3 us_mean=23.8 n=1000
+technique provider=sqlite round=1 case=context_only_and_open_pooled bytes_min=5563 bytes_med=5563 us_p50=21.9 us_p99=77.3 us_mean=26.1 n=1000
+technique provider=sqlite round=1 case=context_only_and_open bytes_min=42331 bytes_med=42331 us_p50=171.1 us_p99=445.1 us_mean=200.0 n=1000
+technique provider=sqlite round=1 case=point_raw_pooled bytes_min=7483 bytes_med=7483 us_p50=50.0 us_p99=193.2 us_mean=57.2 n=1000
+technique provider=sqlite round=1 case=point_raw bytes_min=42771 bytes_med=42771 us_p50=161.3 us_p99=462.3 us_mean=183.3 n=1000
+technique provider=sqlite round=1 case=point_ef_compiled_pooled bytes_min=7795 bytes_med=7795 us_p50=62.6 us_p99=226.4 us_mean=74.7 n=1000
+technique provider=sqlite round=1 case=point_ef_compiled bytes_min=43849 bytes_med=44553 us_p50=144.2 us_p99=392.1 us_mean=165.0 n=1000
+technique provider=sqlite round=1 case=point_ef_linq bytes_min=59790 bytes_med=59838 us_p50=317.5 us_p99=628.8 us_mean=338.9 n=1000
+# load_after=8.60 11.89 14.16

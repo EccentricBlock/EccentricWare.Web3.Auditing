@@ -1,7 +1,10 @@
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
 
 // Every catch (Exception) below classifies a failure by where it happened: before the save began (nothing stored), after it began
 // (one resolution read), or while cleaning up (ignored, because the receipt is already decided). None hides a failure from the caller:
@@ -19,17 +22,30 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <remarks>
 /// <para>
 /// <b>COMMITTED only when durability is established.</b> A successful save returns <see cref="AuditReceiptStatus.Committed"/> only when
-/// the writer has verified it. For SQLite it reads three PRAGMAs on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
+/// the writer has verified it or, where the writer makes no check, the host has asserted it. For SQLite it reads three PRAGMAs on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
 /// or 3 (EXTRA), <c>journal_mode</c> must be DELETE, TRUNCATE, PERSIST or WAL (MEMORY, OFF or any other value is not crash safe), and
-/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). For another provider
-/// it returns COMMITTED only when <see cref="EfAuditWriterOptions.AssertDurableCommit"/> is set. Otherwise it returns
+/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). For PostgreSQL (the provider
+/// <c>Npgsql.EntityFrameworkCore.PostgreSQL</c>) with <see cref="EfAuditWriterOptions.StrictDurabilityCheck"/> set, it saves in an
+/// explicit transaction and first reads, in that transaction and at every write, three settings: <c>synchronous_commit</c> must be
+/// <c>on</c>, <c>local</c>, <c>remote_write</c> or <c>remote_apply</c>, and <c>fsync</c> and <c>full_page_writes</c> must be
+/// <c>on</c>. That is a claim about the server it writes to and about no replica. For another provider, and for PostgreSQL without
+/// that option (the default), it verifies nothing and returns COMMITTED only when
+/// <see cref="EfAuditWriterOptions.AssertDurableCommit"/> is set, on the host's word alone. Otherwise it returns
 /// <see cref="AuditReceiptStatus.Accepted"/>. The writer does not check the file system, the disk's write cache or a network file
-/// system.
+/// system, and does not see a setting changed after it was read.
 /// </para>
 /// <para>
-/// <b>Uncertain saves are resolved once.</b> Any exception from the save (a primary key violation, a timeout, a lost connection,
-/// cancellation after the save began) is followed by one read of the row on a fresh context, bounded by
-/// <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. A stored record equal to this event's canonical
+/// <b>Code of the host's on the context can make a receipt claim a row that is not there.</b> A save interceptor that suppresses
+/// the save or deletes the row after it, on any provider, or a command interceptor that suppresses the INSERT (seen on SQLite),
+/// leaves no row while the save still looks successful. With the strict PostgreSQL check, code that runs in the writer's
+/// transaction and ends it and begins another, or rolls back to a savepoint of its own taken before the INSERT, does the same, as
+/// does a commit interceptor that suppresses the COMMIT or aborts the transaction quietly. The writer detects none of these:
+/// register no such interceptor on the audit context.
+/// </para>
+/// <para>
+/// <b>Uncertain saves are resolved once.</b> Any exception from the save or, with the strict PostgreSQL check, from its COMMIT (a
+/// primary key violation, a timeout, a lost connection, cancellation after the save began) is followed by one read of the row on a
+/// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. A stored record equal to this event's canonical
 /// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
 /// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the failed save may have committed. Records are
@@ -38,17 +54,33 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// UNKNOWN until the host has created the schema with its own migrations. A host acts only on a COMMITTED receipt.
 /// </para>
 /// <para>
-/// <b>Nothing stored.</b> A failure before the save began (the factory, the connection, the durability check) is FAILED with
-/// <see cref="AuditReceiptReason.StorageUnavailable"/>; a cancelled token before the save began is FAILED with
+/// <b>Nothing stored.</b> A failure before the save began (the factory, the connection, the transaction, the durability check) is
+/// FAILED with <see cref="AuditReceiptReason.StorageUnavailable"/>; a cancelled token before the save began is FAILED with
 /// <see cref="AuditReceiptReason.Cancelled"/>; a write beyond the admission limit is FAILED with
-/// <see cref="AuditReceiptReason.Saturated"/>, without touching the database.
+/// <see cref="AuditReceiptReason.Saturated"/>, without touching the database. So that a connection that cannot be opened is such a
+/// failure for every provider, the writer opens it before the save, with <c>Database.OpenConnectionAsync</c>, which EF Core runs
+/// through the context's execution strategy. It closes what it opened, so a pooled context carries no opening into its next use, and it
+/// disposes the save's context before any resolution read, so the read does not need a second connection from the pool.
+/// </para>
+/// <para>
+/// <b>A host's retrying execution strategy.</b> The strict PostgreSQL check's transaction runs as one block under the context's
+/// strategy, so a strategy that retries may run it again, settings read and INSERT included. Once a COMMIT has been sent the write
+/// is never reported FAILED for nothing stored: a retried INSERT that meets the row of the earlier COMMIT is resolved by the read.
 /// </para>
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
-/// synchronously from <see cref="WriteAsync"/>, before a task exists. A context from the factory that already has a transaction, a
+/// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
 /// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
-/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned task. In every case
+/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. In every case
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
+/// </para>
+/// <para>
+/// <b>Diagnostics.</b> With <see cref="EfAuditWriterOptions.Logger"/> set, it logs a warning for an UNKNOWN receipt, for a write
+/// stored without verified durability, for a write refused as saturated and for one refused as
+/// <see cref="AuditReceiptReason.StorageUnavailable"/>: at once, then at most once a minute each. The logger
+/// runs on the calling thread, after the write has given back its admission place and its connections, so a stuck one holds up its
+/// own caller and no other write; only <c>IsEnabled</c> is asked while they are held. A failing logger changes no receipt. No entry
+/// holds anything of an event or an exception message.
 /// </para>
 /// <para>
 /// <b>Record column.</b> The <c>record</c> column must store Unicode and compare ordinally and case-sensitively. A non-Unicode column
@@ -76,8 +108,18 @@ public sealed class EfAuditWriter<
     private readonly int _resolutionTimeoutSeconds;
     private readonly TimeSpan _resolutionTimeout;
     private readonly bool _assertDurableCommit;
+    private readonly bool _strictDurabilityCheck;
+
+    // The resolution read, compiled once for each model the factory's contexts have had.
+    private readonly ConditionalWeakTable<IModel, Func<TContext, string, string, CancellationToken, Task<string?>>> _recordQueries = [];
+
+    // Null without a logger.
+    private readonly EfWriterLog? _log;
 
     private int _inFlight;
+
+    // The provider of the last context a durability check looked at, kept only for the log.
+    private string? _provider;
 
     /// <summary>Creates a writer. The options are validated and copied.</summary>
     /// <param name="contextFactory">Creates a clean context for each write, on its own connection. It is also used for the resolution read.</param>
@@ -99,6 +141,7 @@ public sealed class EfAuditWriter<
         int maxWaitingWrites = options.MaxWaitingWrites;
         TimeSpan commandTimeout = options.CommandTimeout;
         TimeSpan resolutionTimeout = options.ResolutionTimeout;
+        ILogger? logger = options.Logger;
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEventBytes, MemoryAuditWriterOptions.MinimumEventBytes, nameof(options.MaxEventBytes));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxConcurrentWrites, nameof(options.MaxConcurrentWrites));
         ArgumentOutOfRangeException.ThrowIfNegative(maxWaitingWrites, nameof(options.MaxWaitingWrites));
@@ -116,6 +159,8 @@ public sealed class EfAuditWriter<
         _resolutionTimeoutSeconds = WholeSeconds(resolutionTimeout);
         _resolutionTimeout = resolutionTimeout;
         _assertDurableCommit = options.AssertDurableCommit;
+        _strictDurabilityCheck = options.StrictDurabilityCheck;
+        _log = logger is null ? null : new EfWriterLog(logger, options.TimeProvider, WriterId);
     }
 
     /// <summary>
@@ -127,7 +172,8 @@ public sealed class EfAuditWriter<
     /// <summary>
     /// Always <see cref="AuditWriterDurability.Durable"/>: a capability, not a promise about one write. The writer cannot know its
     /// provider without creating a context, so it reports the level it can reach and returns COMMITTED only for a write whose
-    /// durability it established. A host gates each action on <see cref="AuditReceipt.IsCommittedFor"/>. This implements
+    /// durability it verified or, where it makes no check, the host asserted. A host gates each action on
+    /// <see cref="AuditReceipt.IsCommittedFor"/>. This implements
     /// <see cref="IAuditWriter.Durability"/>.
     /// </summary>
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
@@ -147,11 +193,11 @@ public sealed class EfAuditWriter<
     /// <returns>A receipt bound to this writer and the exact event.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before a task is returned. Also, through the returned
+    /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
     /// task: the factory returned a context that already has a transaction, the context's model lacks <see cref="Web3AuditRecord"/>,
     /// the context has no provider configured, or the provider does not support transactions. Nothing was stored.
     /// </exception>
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -165,7 +211,7 @@ public sealed class EfAuditWriter<
         return WriteCoreAsync(entry, cancellationToken);
     }
 
-    private async Task<AuditReceipt> WriteCoreAsync(Web3AuditEvent entry, CancellationToken ct)
+    private async ValueTask<AuditReceipt> WriteCoreAsync(Web3AuditEvent entry, CancellationToken ct)
     {
         if (ct.IsCancellationRequested)
         {
@@ -180,9 +226,11 @@ public sealed class EfAuditWriter<
         // Admission costs one compare-and-swap: a refused write builds nothing and touches no database.
         if (!TryAdmit())
         {
+            _log?.Saturated();
             return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, entry);
         }
 
+        AuditReceipt receipt;
         try
         {
             try
@@ -196,7 +244,7 @@ public sealed class EfAuditWriter<
 
             try
             {
-                return await WriteAdmittedAsync(entry, ct).ConfigureAwait(false);
+                receipt = await WriteAdmittedAsync(entry, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -207,20 +255,50 @@ public sealed class EfAuditWriter<
         {
             Interlocked.Decrement(ref _inFlight);
         }
+
+        // Logged once the write has given its places back, so that a stuck sink holds up this caller and no other write. This
+        // writer answers ACCEPTED only when durability is not verified.
+        if (_log is not null)
+        {
+            if (receipt.Status == AuditReceiptStatus.Accepted)
+            {
+                _log.DurabilityNotVerified(_provider);
+            }
+            else if (receipt.Status == AuditReceiptStatus.Unknown)
+            {
+                _log.Unknown();
+            }
+            else if (receipt.Reason == AuditReceiptReason.StorageUnavailable)
+            {
+                _log.StorageUnavailable();
+            }
+        }
+
+        return receipt;
     }
 
-    private async Task<AuditReceipt> WriteAdmittedAsync(Web3AuditEvent entry, CancellationToken ct)
+    private async ValueTask<AuditReceipt> WriteAdmittedAsync(Web3AuditEvent entry, CancellationToken ct)
     {
         TContext context;
         try
         {
             context = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return NothingStored(entry, ct);
+            return NothingStored(entry, ex, ct);
         }
 
+        // Both are set once the save is about to begin, and read after the context is released if the save then fails. The first is
+        // the row and, once the save has thrown while warnings are wanted, the exception with it: one slot, so that a writer that
+        // wants none carries nothing more across its awaits and allocates nothing for the log. The row's record is read only when
+        // the outcome is resolved, so that a record a host's interceptor rewrote is compared as it was saved.
+        object unsettled;
+        bool durable = false;
+
+        // PostgreSQL with the strict check only: it checks and saves in one transaction, and says afterwards what a failure may have
+        // left behind.
+        PostgresSave? postgres = null;
         try
         {
             if (context.Database.CurrentTransaction is not null)
@@ -235,40 +313,90 @@ public sealed class EfAuditWriter<
 
             // Everything up to the save is pre-dispatch: a failure here stored nothing. The row is built once; its record text is
             // what a resolution read compares against.
-            Web3AuditRecord row;
-            bool durable;
             try
             {
                 context.Database.SetCommandTimeout(_commandTimeoutSeconds);
-                durable = await IsDurableAsync(context, ct).ConfigureAwait(false);
-                row = Web3AuditRecord.From(entry);
+
+                // Opened here and not by the save, so that a connection that cannot be had stored nothing. EF Core runs this call
+                // through the context's execution strategy, so a host that retries keeps its retries of the opening.
+                await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+                // Read once: EF Core builds the name anew at every reading.
+                string? provider = context.Database.ProviderName;
+                if (_log is not null)
+                {
+                    _provider = provider;
+                }
+
+                if (_strictDurabilityCheck && string.Equals(provider, PostgresSave.ProviderName, StringComparison.Ordinal))
+                {
+                    postgres = new PostgresSave(context, _commandTimeoutSeconds);
+                }
+                else
+                {
+                    durable = await IsDurableAsync(context, provider, ct).ConfigureAwait(false);
+                }
+
+                Web3AuditRecord row = Web3AuditRecord.From(entry);
                 context.Set<Web3AuditRecord>().Add(row);
+                unsettled = row;
                 ct.ThrowIfCancellationRequested();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return NothingStored(entry, ct);
+                return NothingStored(entry, ex, ct);
             }
 
             try
             {
-                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                if (postgres is null)
+                {
+                    await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await postgres.RunAsync(ct).ConfigureAwait(false);
+                    durable = postgres.Durable;
+                }
+
                 return Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, entry);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // The save began, so the row may or may not be stored. One portable rule resolves every exception.
-                return await ResolveAsync(entry, row.Record, durable).ConfigureAwait(false);
+                if (postgres is not null)
+                {
+                    // The transaction or the settings check failed and no attempt got further: nothing was inserted.
+                    if (!postgres.MayHaveStored)
+                    {
+                        return NothingStored(entry, ex, ct);
+                    }
+
+                    durable = postgres.Durable;
+                }
+
+                // The save began, so the row may or may not be stored: resolved below.
+                if (_log is not null && _log.Enabled())
+                {
+                    unsettled = new FailedSave((Web3AuditRecord)unsettled, ex);
+                }
             }
         }
         finally
         {
+            // The opening above is matched by a closing. EF Core counts openings, and a pooled context returned asynchronously keeps the
+            // count, so an unmatched one would keep that context's connection open after every later query. Closing a connection that
+            // was never opened does nothing.
+            await CloseConnectionQuietlyAsync(context).ConfigureAwait(false);
             await DisposeQuietlyAsync(context).ConfigureAwait(false);
         }
+
+        // One portable rule resolves every exception from the save. The save's context and its connection are released by now, so the
+        // read does not need a second one.
+        return await ResolveAsync(entry, unsettled, durable).ConfigureAwait(false);
     }
 
     // One read of the stored record for this key, on a fresh context, bounded by its own timeout and not by the caller's token.
-    private async Task<AuditReceipt> ResolveAsync(Web3AuditEvent entry, string record, bool durable)
+    private async ValueTask<AuditReceipt> ResolveAsync(Web3AuditEvent entry, object unsettled, bool durable)
     {
         try
         {
@@ -278,13 +406,8 @@ public sealed class EfAuditWriter<
             try
             {
                 read.Database.SetCommandTimeout(_resolutionTimeoutSeconds);
-                string scope = entry.Scope;
-                string eventId = entry.EventId;
-                stored = await read.Set<Web3AuditRecord>()
-                    .AsNoTracking()
-                    .Where(r => r.Scope == scope && r.EventId == eventId)
-                    .Select(r => r.Record)
-                    .FirstOrDefaultAsync(timeout.Token)
+                stored = await _recordQueries
+                    .GetValue(read.Model, static _ => AuditCompiledQueries<TContext>.Record())(read, entry.Scope, entry.EventId, timeout.Token)
                     .ConfigureAwait(false);
             }
             finally
@@ -294,30 +417,32 @@ public sealed class EfAuditWriter<
 
             if (stored is null)
             {
+                _log?.Note((unsettled as FailedSave)?.Error, resolutionError: null);
                 return Receipt(AuditReceiptStatus.Unknown, AuditReceiptReason.None, entry);
             }
 
-            return string.Equals(stored, record, StringComparison.Ordinal)
+            Web3AuditRecord row = unsettled as Web3AuditRecord ?? ((FailedSave)unsettled).Row;
+            return string.Equals(stored, row.Record, StringComparison.Ordinal)
                 ? Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry, entry)
                 : Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Conflict, entry);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _log?.Note((unsettled as FailedSave)?.Error, ex);
             return Receipt(AuditReceiptStatus.Unknown, AuditReceiptReason.None, entry);
         }
     }
 
-    // Whether a successful save is a durable commit. SQLite: verified on the connection the save will use. Another provider: only
-    // when the host asserted it.
-    private async Task<bool> IsDurableAsync(TContext context, CancellationToken ct)
+    // Whether a successful save is a durable commit. SQLite: verified on the open connection, which the save will use. Another
+    // provider, PostgreSQL without the strict check included (with it the check is in PostgresSave): only when the host asserted it.
+    private async ValueTask<bool> IsDurableAsync(TContext context, string? provider, CancellationToken ct)
     {
-        if (!string.Equals(context.Database.ProviderName, SqliteProviderName, StringComparison.Ordinal))
+        if (!string.Equals(provider, SqliteProviderName, StringComparison.Ordinal))
         {
             return _assertDurableCommit;
         }
 
-        // Open the connection now so the PRAGMAs and the save run on it. The provider package is not referenced: plain ADO.NET.
-        await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        // The provider package is not referenced: plain ADO.NET.
         DbConnection connection = context.Database.GetDbConnection();
         using DbCommand command = connection.CreateCommand();
 
@@ -360,15 +485,35 @@ public sealed class EfAuditWriter<
             || name.Equals("persist", StringComparison.OrdinalIgnoreCase)
             || name.Equals("wal", StringComparison.OrdinalIgnoreCase));
 
-    // The failure happened before the save began: nothing was stored.
-    private AuditReceipt NothingStored(Web3AuditEvent entry, CancellationToken ct) =>
-        Receipt(AuditReceiptStatus.Failed, ct.IsCancellationRequested ? AuditReceiptReason.Cancelled : AuditReceiptReason.StorageUnavailable, entry);
+    // The failure happened before the save began: nothing was stored. A cancelled caller is not a fault and is not logged.
+    private AuditReceipt NothingStored(Web3AuditEvent entry, Exception error, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested)
+        {
+            return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, entry);
+        }
+
+        _log?.NoteUnavailable(error);
+        return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable, entry);
+    }
 
     private AuditReceipt Receipt(AuditReceiptStatus status, AuditReceiptReason reason, Web3AuditEvent entry) =>
         AuditReceipt.ForValidated(status, reason, WriterId, entry);
 
-    // The receipt is already decided. A failure to dispose a context must not change it or escape.
-    private static async Task DisposeQuietlyAsync(TContext context)
+    // The receipt is already decided. A failure to close or dispose must not change it or escape.
+    private static async ValueTask CloseConnectionQuietlyAsync(TContext context)
+    {
+        try
+        {
+            await context.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Deliberately ignored: see above.
+        }
+    }
+
+    private static async ValueTask DisposeQuietlyAsync(TContext context)
     {
         try
         {
@@ -397,6 +542,9 @@ public sealed class EfAuditWriter<
 
         return false;
     }
+
+    // A save that threw, for the resolution read and the log.
+    private sealed record FailedSave(Web3AuditRecord Row, Exception Error);
 
     // EF Core truncates a TimeSpan to whole seconds, so 200 ms would become 0, which providers read as "no timeout" or "do not wait".
     // The writer rounds up before it calls SetCommandTimeout, which keeps every positive timeout positive.

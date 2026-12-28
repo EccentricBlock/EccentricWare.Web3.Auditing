@@ -1,0 +1,612 @@
+# The other phases ran earlier, not pinned, and each of their lines or runs records its own load.
+# Load during timing run 2. 'sample' lines, every 10 s: CPUs busy in all, by these runs (their processes and their
+# PostgreSQL container) and by other work on this shared machine. Then vmstat -t 5 of the same time (UTC).
+sample utc=16:34:44 load1=5.79 busy_cpus=7.0 own_cpus=0.7 other_cpus=6.3 containers=1
+sample utc=16:34:55 load1=6.61 busy_cpus=6.6 own_cpus=1.7 other_cpus=4.8 containers=1
+sample utc=16:35:05 load1=6.75 busy_cpus=6.8 own_cpus=1.8 other_cpus=5.0 containers=1
+sample utc=16:35:15 load1=7.00 busy_cpus=6.9 own_cpus=1.8 other_cpus=5.1 containers=1
+sample utc=16:35:26 load1=6.69 busy_cpus=5.7 own_cpus=1.4 other_cpus=4.2 containers=1
+sample utc=16:35:36 load1=6.59 busy_cpus=6.2 own_cpus=0.9 other_cpus=5.3 containers=1
+sample utc=16:35:46 load1=6.94 busy_cpus=6.8 own_cpus=2.3 other_cpus=4.5 containers=1
+sample utc=16:35:57 load1=6.96 busy_cpus=7.8 own_cpus=2.8 other_cpus=4.9 containers=1
+sample utc=16:36:07 load1=7.13 busy_cpus=7.5 own_cpus=2.5 other_cpus=4.9 containers=1
+sample utc=16:36:17 load1=7.17 busy_cpus=5.5 own_cpus=1.0 other_cpus=4.5 containers=1
+sample utc=16:36:28 load1=6.60 busy_cpus=3.8 own_cpus=0.0 other_cpus=3.8 containers=1
+sample utc=16:36:38 load1=6.30 busy_cpus=3.5 own_cpus=0.0 other_cpus=3.5 containers=1
+sample utc=16:36:48 load1=6.25 busy_cpus=4.4 own_cpus=0.0 other_cpus=4.4 containers=1
+sample utc=16:36:58 load1=6.07 busy_cpus=4.1 own_cpus=0.0 other_cpus=4.1 containers=1
+sample utc=16:37:09 load1=5.79 busy_cpus=3.9 own_cpus=0.0 other_cpus=3.9 containers=1
+sample utc=16:37:19 load1=5.83 busy_cpus=6.8 own_cpus=2.0 other_cpus=4.8 containers=1
+sample utc=16:37:29 load1=6.90 busy_cpus=8.3 own_cpus=3.0 other_cpus=5.3 containers=1
+sample utc=16:37:40 load1=7.00 busy_cpus=7.3 own_cpus=2.2 other_cpus=5.1 containers=1
+sample utc=16:37:50 load1=6.83 busy_cpus=7.9 own_cpus=2.8 other_cpus=5.0 containers=1
+sample utc=16:38:00 load1=7.07 busy_cpus=6.9 own_cpus=1.8 other_cpus=5.1 containers=1
+sample utc=16:38:11 load1=8.16 busy_cpus=7.3 own_cpus=1.8 other_cpus=5.4 containers=1
+sample utc=16:38:21 load1=8.35 busy_cpus=7.6 own_cpus=1.8 other_cpus=5.8 containers=1
+sample utc=16:38:31 load1=8.59 busy_cpus=9.7 own_cpus=3.8 other_cpus=5.9 containers=1
+sample utc=16:38:42 load1=9.11 busy_cpus=9.2 own_cpus=1.9 other_cpus=7.3 containers=1
+sample utc=16:38:52 load1=10.47 busy_cpus=10.0 own_cpus=2.8 other_cpus=7.2 containers=1
+sample utc=16:39:02 load1=10.07 busy_cpus=8.3 own_cpus=1.8 other_cpus=6.5 containers=1
+sample utc=16:39:13 load1=9.91 busy_cpus=9.1 own_cpus=1.8 other_cpus=7.2 containers=1
+sample utc=16:39:23 load1=11.01 busy_cpus=7.8 own_cpus=1.8 other_cpus=6.0 containers=1
+sample utc=16:39:34 load1=11.45 busy_cpus=8.4 own_cpus=3.0 other_cpus=5.5 containers=1
+sample utc=16:39:44 load1=11.06 busy_cpus=9.0 own_cpus=2.9 other_cpus=6.1 containers=1
+sample utc=16:39:54 load1=11.03 busy_cpus=9.6 own_cpus=1.9 other_cpus=7.7 containers=1
+sample utc=16:40:05 load1=15.92 busy_cpus=10.2 own_cpus=3.3 other_cpus=6.9 containers=1
+sample utc=16:40:15 load1=24.69 busy_cpus=10.1 own_cpus=1.9 other_cpus=8.2 containers=1
+sample utc=16:40:25 load1=22.27 busy_cpus=8.8 own_cpus=1.9 other_cpus=6.9 containers=1
+sample utc=16:40:36 load1=20.13 busy_cpus=7.9 own_cpus=2.0 other_cpus=5.9 containers=1
+sample utc=16:40:46 load1=19.30 busy_cpus=10.4 own_cpus=4.0 other_cpus=6.5 containers=1
+sample utc=16:40:57 load1=19.17 busy_cpus=9.2 own_cpus=2.4 other_cpus=6.7 containers=1
+sample utc=16:41:07 load1=18.43 busy_cpus=9.3 own_cpus=1.8 other_cpus=7.4 containers=1
+sample utc=16:41:18 load1=17.35 busy_cpus=8.3 own_cpus=2.2 other_cpus=6.1 containers=1
+sample utc=16:41:28 load1=17.20 busy_cpus=9.6 own_cpus=3.7 other_cpus=5.9 containers=1
+sample utc=16:41:38 load1=16.92 busy_cpus=8.2 own_cpus=2.1 other_cpus=6.0 containers=1
+sample utc=16:41:49 load1=15.55 busy_cpus=8.0 own_cpus=2.1 other_cpus=5.9 containers=1
+sample utc=16:41:59 load1=15.24 busy_cpus=8.0 own_cpus=2.2 other_cpus=5.8 containers=1
+sample utc=16:42:09 load1=15.68 busy_cpus=11.4 own_cpus=4.8 other_cpus=6.6 containers=1
+sample utc=16:42:20 load1=14.80 busy_cpus=7.8 own_cpus=2.2 other_cpus=5.6 containers=1
+sample utc=16:42:30 load1=14.56 busy_cpus=9.0 own_cpus=3.4 other_cpus=5.6 containers=1
+sample utc=16:42:41 load1=13.54 busy_cpus=8.0 own_cpus=2.1 other_cpus=5.9 containers=1
+sample utc=16:42:51 load1=13.14 busy_cpus=7.3 own_cpus=2.0 other_cpus=5.3 containers=1
+sample utc=16:43:01 load1=12.60 busy_cpus=7.5 own_cpus=2.0 other_cpus=5.5 containers=1
+sample utc=16:43:12 load1=11.96 busy_cpus=7.6 own_cpus=2.4 other_cpus=5.2 containers=1
+sample utc=16:43:22 load1=12.40 busy_cpus=10.0 own_cpus=4.0 other_cpus=6.0 containers=1
+sample utc=16:43:32 load1=11.79 busy_cpus=7.3 own_cpus=2.0 other_cpus=5.3 containers=1
+sample utc=16:43:43 load1=11.62 busy_cpus=7.8 own_cpus=2.0 other_cpus=5.8 containers=1
+sample utc=16:43:53 load1=12.04 busy_cpus=9.8 own_cpus=3.9 other_cpus=5.9 containers=1
+sample utc=16:44:04 load1=11.45 busy_cpus=7.4 own_cpus=2.2 other_cpus=5.2 containers=1
+sample utc=16:44:14 load1=10.90 busy_cpus=7.0 own_cpus=2.2 other_cpus=4.8 containers=1
+sample utc=16:44:24 load1=10.37 busy_cpus=7.2 own_cpus=2.2 other_cpus=5.0 containers=1
+sample utc=16:44:35 load1=13.74 busy_cpus=10.9 own_cpus=5.4 other_cpus=5.5 containers=1
+sample utc=16:44:45 load1=13.08 busy_cpus=9.0 own_cpus=3.0 other_cpus=6.0 containers=1
+sample utc=16:44:55 load1=12.30 busy_cpus=8.2 own_cpus=3.0 other_cpus=5.2 containers=1
+sample utc=16:45:06 load1=11.78 busy_cpus=8.3 own_cpus=2.9 other_cpus=5.4 containers=1
+sample utc=16:45:16 load1=12.08 busy_cpus=9.9 own_cpus=4.3 other_cpus=5.6 containers=1
+sample utc=16:45:27 load1=12.67 busy_cpus=11.0 own_cpus=5.0 other_cpus=6.0 containers=1
+sample utc=16:45:37 load1=11.40 busy_cpus=5.5 own_cpus=1.5 other_cpus=4.1 containers=1
+sample utc=16:45:47 load1=10.89 busy_cpus=6.9 own_cpus=1.6 other_cpus=5.3 containers=1
+sample utc=16:45:58 load1=10.74 busy_cpus=7.2 own_cpus=1.6 other_cpus=5.6 containers=1
+sample utc=16:46:08 load1=10.61 busy_cpus=5.5 own_cpus=1.5 other_cpus=4.0 containers=1
+sample utc=16:46:18 load1=9.52 busy_cpus=5.1 own_cpus=1.5 other_cpus=3.6 containers=1
+sample utc=16:46:28 load1=8.76 busy_cpus=5.7 own_cpus=1.5 other_cpus=4.2 containers=1
+sample utc=16:46:39 load1=8.70 busy_cpus=5.6 own_cpus=1.5 other_cpus=4.1 containers=1
+sample utc=16:46:49 load1=8.67 busy_cpus=5.9 own_cpus=1.5 other_cpus=4.3 containers=1
+sample utc=16:46:59 load1=8.34 busy_cpus=5.4 own_cpus=1.5 other_cpus=3.9 containers=1
+sample utc=16:47:10 load1=9.05 busy_cpus=8.8 own_cpus=4.1 other_cpus=4.7 containers=1
+sample utc=16:47:20 load1=9.67 busy_cpus=10.7 own_cpus=5.6 other_cpus=5.1 containers=1
+sample utc=16:47:31 load1=10.45 busy_cpus=10.5 own_cpus=5.0 other_cpus=5.5 containers=1
+sample utc=16:47:41 load1=10.14 busy_cpus=7.7 own_cpus=2.9 other_cpus=4.8 containers=1
+sample utc=16:47:51 load1=9.90 busy_cpus=7.5 own_cpus=2.9 other_cpus=4.5 containers=1
+sample utc=16:48:02 load1=9.62 busy_cpus=7.3 own_cpus=3.0 other_cpus=4.4 containers=1
+sample utc=16:48:12 load1=9.14 busy_cpus=7.4 own_cpus=3.0 other_cpus=4.4 containers=1
+sample utc=16:48:22 load1=8.87 busy_cpus=7.5 own_cpus=2.9 other_cpus=4.5 containers=1
+sample utc=16:48:33 load1=8.81 busy_cpus=9.1 own_cpus=4.6 other_cpus=4.5 containers=1
+sample utc=16:48:43 load1=10.43 busy_cpus=13.6 own_cpus=6.6 other_cpus=7.0 containers=1
+sample utc=16:48:54 load1=11.27 busy_cpus=9.7 own_cpus=3.9 other_cpus=5.8 containers=1
+sample utc=16:49:04 load1=10.47 busy_cpus=7.2 own_cpus=2.3 other_cpus=4.9 containers=1
+sample utc=16:49:14 load1=9.93 busy_cpus=6.9 own_cpus=2.3 other_cpus=4.7 containers=1
+sample utc=16:49:25 load1=10.15 busy_cpus=7.0 own_cpus=2.2 other_cpus=4.7 containers=1
+sample utc=16:49:35 load1=10.03 busy_cpus=6.6 own_cpus=2.2 other_cpus=4.4 containers=1
+sample utc=16:49:45 load1=10.62 busy_cpus=9.3 own_cpus=2.4 other_cpus=6.9 containers=1
+sample utc=16:49:56 load1=10.37 busy_cpus=9.0 own_cpus=2.4 other_cpus=6.6 containers=1
+sample utc=16:50:06 load1=10.21 busy_cpus=8.7 own_cpus=2.3 other_cpus=6.4 containers=1
+sample utc=16:50:17 load1=9.94 busy_cpus=8.2 own_cpus=2.3 other_cpus=5.9 containers=1
+sample utc=16:50:27 load1=9.56 busy_cpus=7.6 own_cpus=2.3 other_cpus=5.2 containers=1
+sample utc=16:50:38 load1=12.13 busy_cpus=14.0 own_cpus=7.3 other_cpus=6.7 containers=1
+sample utc=16:50:48 load1=14.75 busy_cpus=14.1 own_cpus=6.9 other_cpus=7.2 containers=1
+sample utc=16:50:58 load1=13.40 busy_cpus=7.4 own_cpus=2.2 other_cpus=5.2 containers=1
+sample utc=16:51:09 load1=13.69 busy_cpus=9.2 own_cpus=3.0 other_cpus=6.1 containers=1
+sample utc=16:51:19 load1=12.98 busy_cpus=7.2 own_cpus=1.8 other_cpus=5.4 containers=1
+sample utc=16:51:29 load1=12.29 busy_cpus=7.0 own_cpus=1.8 other_cpus=5.2 containers=1
+sample utc=16:51:40 load1=11.78 busy_cpus=7.3 own_cpus=1.8 other_cpus=5.5 containers=1
+sample utc=16:51:50 load1=11.84 busy_cpus=8.6 own_cpus=3.2 other_cpus=5.4 containers=1
+sample utc=16:52:00 load1=11.93 busy_cpus=9.6 own_cpus=3.1 other_cpus=6.5 containers=1
+sample utc=16:52:11 load1=11.79 busy_cpus=7.9 own_cpus=2.4 other_cpus=5.6 containers=1
+sample utc=16:52:21 load1=12.63 busy_cpus=10.2 own_cpus=4.4 other_cpus=5.8 containers=1
+sample utc=16:52:32 load1=11.68 busy_cpus=7.9 own_cpus=2.5 other_cpus=5.4 containers=1
+sample utc=16:52:42 load1=11.27 busy_cpus=8.0 own_cpus=2.3 other_cpus=5.7 containers=1
+sample utc=16:52:52 load1=11.17 busy_cpus=7.9 own_cpus=2.3 other_cpus=5.6 containers=1
+sample utc=16:53:03 load1=10.83 busy_cpus=8.2 own_cpus=2.5 other_cpus=5.6 containers=1
+sample utc=16:53:13 load1=11.98 busy_cpus=12.3 own_cpus=5.6 other_cpus=6.7 containers=1
+sample utc=16:53:24 load1=11.75 busy_cpus=9.3 own_cpus=2.4 other_cpus=6.9 containers=1
+sample utc=16:53:34 load1=11.63 busy_cpus=8.0 own_cpus=2.5 other_cpus=5.5 containers=1
+sample utc=16:53:44 load1=11.29 busy_cpus=7.9 own_cpus=2.4 other_cpus=5.5 containers=1
+sample utc=16:53:55 load1=11.44 busy_cpus=11.1 own_cpus=5.4 other_cpus=5.7 containers=1
+sample utc=16:54:05 load1=10.38 busy_cpus=7.3 own_cpus=2.6 other_cpus=4.8 containers=1
+sample utc=16:54:15 load1=10.00 busy_cpus=8.3 own_cpus=2.6 other_cpus=5.7 containers=1
+sample utc=16:54:26 load1=10.07 busy_cpus=8.4 own_cpus=2.6 other_cpus=5.9 containers=1
+sample utc=16:54:36 load1=11.74 busy_cpus=11.0 own_cpus=4.2 other_cpus=6.8 containers=1
+sample utc=16:54:47 load1=15.92 busy_cpus=12.9 own_cpus=4.4 other_cpus=8.5 containers=1
+sample utc=16:54:57 load1=15.16 busy_cpus=9.4 own_cpus=2.2 other_cpus=7.2 containers=1
+sample utc=16:55:07 load1=14.35 busy_cpus=8.6 own_cpus=2.3 other_cpus=6.3 containers=1
+sample utc=16:55:18 load1=14.34 busy_cpus=11.0 own_cpus=4.3 other_cpus=6.7 containers=1
+sample utc=16:55:28 load1=14.39 busy_cpus=7.9 own_cpus=2.3 other_cpus=5.6 containers=1
+sample utc=16:55:38 load1=13.18 busy_cpus=8.2 own_cpus=2.3 other_cpus=5.9 containers=1
+sample utc=16:55:49 load1=12.70 busy_cpus=8.1 own_cpus=2.3 other_cpus=5.9 containers=1
+sample utc=16:55:59 load1=12.32 busy_cpus=8.9 own_cpus=3.3 other_cpus=5.6 containers=1
+sample utc=16:56:10 load1=12.10 busy_cpus=10.6 own_cpus=4.4 other_cpus=6.2 containers=1
+sample utc=16:56:20 load1=12.41 busy_cpus=8.7 own_cpus=2.7 other_cpus=6.1 containers=1
+sample utc=16:56:30 load1=11.50 busy_cpus=7.0 own_cpus=1.4 other_cpus=5.6 containers=1
+sample utc=16:56:41 load1=10.64 busy_cpus=6.7 own_cpus=1.2 other_cpus=5.5 containers=1
+sample utc=16:56:51 load1=9.85 busy_cpus=6.3 own_cpus=0.6 other_cpus=5.7 containers=1
+sample utc=16:57:01 load1=9.33 busy_cpus=6.3 own_cpus=1.3 other_cpus=5.0 containers=1
+sample utc=16:57:12 load1=8.98 busy_cpus=5.9 own_cpus=0.7 other_cpus=5.2 containers=1
+sample utc=16:57:22 load1=8.69 busy_cpus=7.3 own_cpus=1.9 other_cpus=5.5 containers=1
+sample utc=16:57:32 load1=8.21 busy_cpus=7.8 own_cpus=2.3 other_cpus=5.6 containers=1
+sample utc=16:57:43 load1=7.80 busy_cpus=7.3 own_cpus=1.4 other_cpus=6.0 containers=1
+sample utc=16:57:53 load1=7.90 busy_cpus=6.7 own_cpus=1.2 other_cpus=5.5 containers=1
+sample utc=16:58:03 load1=8.00 busy_cpus=6.4 own_cpus=1.3 other_cpus=5.1 containers=1
+sample utc=16:58:14 load1=9.40 busy_cpus=11.1 own_cpus=5.0 other_cpus=6.1 containers=1
+sample utc=16:58:24 load1=11.45 busy_cpus=12.7 own_cpus=5.5 other_cpus=7.2 containers=1
+sample utc=16:58:35 load1=12.51 busy_cpus=12.5 own_cpus=5.4 other_cpus=7.1 containers=1
+sample utc=16:58:45 load1=15.16 busy_cpus=12.8 own_cpus=4.9 other_cpus=7.8 containers=1
+sample utc=16:58:56 load1=16.12 busy_cpus=12.4 own_cpus=5.4 other_cpus=7.0 containers=1
+sample utc=16:59:06 load1=16.63 busy_cpus=12.5 own_cpus=5.3 other_cpus=7.2 containers=1
+sample utc=16:59:17 load1=17.88 busy_cpus=12.3 own_cpus=5.5 other_cpus=6.8 containers=1
+sample utc=16:59:27 load1=18.50 busy_cpus=11.7 own_cpus=5.1 other_cpus=6.6 containers=1
+sample utc=16:59:37 load1=17.18 busy_cpus=7.7 own_cpus=1.8 other_cpus=5.9 containers=1
+sample utc=16:59:48 load1=15.85 busy_cpus=8.0 own_cpus=1.9 other_cpus=6.1 containers=1
+sample utc=16:59:58 load1=15.01 busy_cpus=8.7 own_cpus=2.9 other_cpus=5.9 containers=1
+sample utc=17:00:09 load1=14.78 busy_cpus=9.7 own_cpus=3.6 other_cpus=6.2 containers=1
+sample utc=17:00:19 load1=16.21 busy_cpus=12.6 own_cpus=5.5 other_cpus=7.1 containers=1
+sample utc=17:00:30 load1=17.11 busy_cpus=12.5 own_cpus=5.5 other_cpus=7.0 containers=1
+sample utc=17:00:40 load1=17.26 busy_cpus=12.5 own_cpus=5.2 other_cpus=7.3 containers=1
+sample utc=17:00:50 load1=18.55 busy_cpus=12.7 own_cpus=5.1 other_cpus=7.6 containers=1
+sample utc=17:01:01 load1=19.83 busy_cpus=12.6 own_cpus=5.3 other_cpus=7.4 containers=1
+sample utc=17:01:11 load1=20.01 busy_cpus=12.5 own_cpus=5.4 other_cpus=7.1 containers=1
+sample utc=17:01:22 load1=19.81 busy_cpus=12.3 own_cpus=5.5 other_cpus=6.8 containers=1
+sample utc=17:01:32 load1=19.84 busy_cpus=12.6 own_cpus=5.6 other_cpus=7.0 containers=1
+sample utc=17:01:43 load1=20.69 busy_cpus=13.2 own_cpus=5.0 other_cpus=8.2 containers=1
+sample utc=17:01:53 load1=20.87 busy_cpus=10.1 own_cpus=3.6 other_cpus=6.5 containers=1
+sample utc=17:02:04 load1=19.04 busy_cpus=9.0 own_cpus=2.8 other_cpus=6.2 containers=1
+sample utc=17:02:14 load1=17.22 busy_cpus=7.9 own_cpus=2.0 other_cpus=5.8 containers=1
+sample utc=17:02:24 load1=15.58 busy_cpus=7.7 own_cpus=1.8 other_cpus=6.0 containers=1
+sample utc=17:02:35 load1=15.13 busy_cpus=7.6 own_cpus=0.6 other_cpus=7.0 containers=0
+sample utc=17:02:45 load1=14.12 busy_cpus=10.1 own_cpus=0.5 other_cpus=9.5 containers=0
+sample utc=17:02:55 load1=13.25 busy_cpus=9.4 own_cpus=0.7 other_cpus=8.6 containers=0
+sample utc=17:03:06 load1=12.45 busy_cpus=8.2 own_cpus=0.8 other_cpus=7.5 containers=0
+sample utc=17:03:16 load1=11.61 busy_cpus=7.0 own_cpus=0.4 other_cpus=6.6 containers=0
+sample utc=17:03:26 load1=10.91 busy_cpus=6.5 own_cpus=0.6 other_cpus=5.9 containers=0
+sample utc=17:03:36 load1=11.20 busy_cpus=8.0 own_cpus=0.4 other_cpus=7.6 containers=0
+sample utc=17:03:47 load1=10.83 busy_cpus=8.2 own_cpus=1.9 other_cpus=6.3 containers=0
+sample utc=17:03:57 load1=10.88 busy_cpus=9.8 own_cpus=0.6 other_cpus=9.1 containers=0
+sample utc=17:04:07 load1=10.36 busy_cpus=7.6 own_cpus=0.6 other_cpus=7.0 containers=0
+sample utc=17:04:18 load1=9.70 busy_cpus=7.1 own_cpus=0.5 other_cpus=6.6 containers=0
+sample utc=17:04:28 load1=9.72 busy_cpus=6.9 own_cpus=0.4 other_cpus=6.5 containers=0
+sample utc=17:04:38 load1=9.69 busy_cpus=7.8 own_cpus=0.3 other_cpus=7.5 containers=0
+sample utc=17:04:48 load1=9.58 busy_cpus=8.5 own_cpus=1.3 other_cpus=7.2 containers=0
+sample utc=17:04:59 load1=10.03 busy_cpus=9.4 own_cpus=2.1 other_cpus=7.3 containers=0
+sample utc=17:05:09 load1=10.05 busy_cpus=7.7 own_cpus=0.4 other_cpus=7.2 containers=0
+sample utc=17:05:19 load1=9.83 busy_cpus=7.6 own_cpus=0.6 other_cpus=7.0 containers=0
+sample utc=17:05:30 load1=9.30 busy_cpus=6.2 own_cpus=0.3 other_cpus=6.0 containers=0
+sample utc=17:05:40 load1=9.32 busy_cpus=7.1 own_cpus=0.2 other_cpus=6.9 containers=0
+sample utc=17:05:50 load1=8.81 busy_cpus=7.7 own_cpus=1.2 other_cpus=6.4 containers=0
+sample utc=17:06:00 load1=9.81 busy_cpus=9.3 own_cpus=2.0 other_cpus=7.3 containers=0
+sample utc=17:06:11 load1=9.46 busy_cpus=6.5 own_cpus=0.4 other_cpus=6.1 containers=0
+sample utc=17:06:21 load1=8.78 busy_cpus=5.0 own_cpus=0.6 other_cpus=4.4 containers=0
+sample utc=17:06:31 load1=8.35 busy_cpus=4.7 own_cpus=0.7 other_cpus=4.0 containers=0
+
+# vmstat -t 5
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 8  0 10745052 9243368 1696036 11814224   63  136  2073  6573 24694   14 29 11 60  0  0  0 2026-12-27 16:34:34
+27  0 10745032 9029228 1696076 11889692    3    0     5  1893 22417 19558 43 13 44  0  0  0 2026-12-27 16:34:39
+ 5  0 10744880 8969492 1696172 11953760   30    0    30 14958 20973 15076 31  9 60  0  0  0 2026-12-27 16:34:44
+ 8  0 10744868 8520364 1696224 12463320    2    0     2 98339 25408 25553 32 13 55  1  0  0 2026-12-27 16:34:49
+ 6  0 10744864 7993288 1696316 12938524    0    0     1 177082 25334 24899 32 14 53  1  0  0 2026-12-27 16:34:54
+16  0 10744864 7399976 1696420 13520964    0    0     1 127137 27796 22243 35 15 50  1  0  0 2026-12-27 16:34:59
+ 8  1 10744864 6872564 1696600 13969072    0    0     2 202327 26171 25410 31 16 51  2  0  0 2026-12-27 16:35:04
+10  0 10744864 6675172 1696848 14212964    0    0     1 129277 27961 28807 33 16 49  2  0  0 2026-12-27 16:35:09
+ 9  0 10744864 6394596 1696928 14421684    0    0     1 62119 24289 22431 33 13 53  1  0  0 2026-12-27 16:35:14
+ 4  0 10744780 6320428 1697256 14549184   26    0    26 135914 21676 14872 31 13 54  2  0  0 2026-12-27 16:35:19
+ 6  0 10744772 6152792 1697320 14689640    2    0     2 38597 17542 9601 27  9 63  0  0  0 2026-12-27 16:35:24
+ 9  0 10744764 6054664 1697412 14815012    2    0     2 116938 21030 11425 30 12 56  2  0  0 2026-12-27 16:35:29
+ 6  0 10744764 6130056 1697884 14836228    0    0     0 334634 24388 16038 26 15 56  3  0  0 2026-12-27 16:35:34
+11  0 10744740 6057744 1698212 14841552    4    0     4 319974 21280 16943 29 13 56  2  0  0 2026-12-27 16:35:39
+11  0 10744720 6111820 1698216 14837348    6    0     6   289 25462 25239 33 15 49  3  0  0 2026-12-27 16:35:44
+ 6  0 10744720 6100820 1698240 14843852    0    0     0   814 26638 29369 36 19 46  0  0  0 2026-12-27 16:35:49
+ 5  0 10744720 6057356 1698260 14837504    0    0     0   130 27307 31661 36 19 45  0  0  0 2026-12-27 16:35:54
+ 5  0 10744712 6016224 1698292 14844328    2    0     2   199 25457 24288 33 17 50  0  0  0 2026-12-27 16:35:59
+11  0 10744708 6064936 1698360 14838000    1    0     1   236 27984 26623 34 18 48  0  0  0 2026-12-27 16:36:04
+10  0 10744708 6086084 1698364 14844436    0    0     0   106 27755 33641 34 20 46  0  0  0 2026-12-27 16:36:09
+12  0 10744708 6025936 1698388 14838172    0    0     0   313 19254 15635 25 11 64  0  0  0 2026-12-27 16:36:14
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 3  0 10744708 6054184 1698416 14844704    0    0     0   601 18915 12274 22  8 70  0  0  0 2026-12-27 16:36:19
+ 3  0 10744704 6082220 1698416 14838240    1    0     1   625 15166 8748 19  6 75  0  0  0 2026-12-27 16:36:24
+ 2  0 10744704 6043940 1698440 14845328    0    0     0   174 16253 10042 19  7 74  0  0  0 2026-12-27 16:36:29
+ 5  0 10744696 6111600 1698444 14838912    1    0     1   144 10353 6351 13  4 83  0  0  0 2026-12-27 16:36:34
+ 5  0 10744656 6076568 1698460 14845528   10    0    11  3506 18199 11875 23  8 69  0  0  0 2026-12-27 16:36:39
+ 3  0 10744620 6050756 1698488 14839132    7    0     7   286 17298 11404 23  8 69  0  0  0 2026-12-27 16:36:44
+ 4  0 10744616 6057168 1698500 14845556    1    0     1   616 17199 10740 20  7 73  0  0  0 2026-12-27 16:36:49
+ 4  0 10744616 6047620 1698528 14839296    0    0     5   302 15065 7877 19  6 74  0  0  0 2026-12-27 16:36:54
+ 4  0 10744616 6064024 1698596 14845784    0    0     0   882 17617 10735 22  8 71  0  0  0 2026-12-27 16:36:59
+ 3  0 10744616 6071376 1698612 14839112    0    0     0   793 16517 10189 19  7 74  0  0  0 2026-12-27 16:37:04
+10  0 10744616 6275312 1698616 14774432    0    0     0   219 16705 10295 20  7 73  0  0  0 2026-12-27 16:37:09
+ 9  0 10744612 6259216 1698616 14769236    1    0     1   108 24558 26367 29 15 56  0  0  0 2026-12-27 16:37:14
+ 8  0 10744584 6228260 1698656 14779440    6    0   749   390 27512 28565 33 18 49  0  0  0 2026-12-27 16:37:19
+25  0 10744584 6262104 1698660 14772968    0    0     0   647 30373 43016 38 24 38  0  0  0 2026-12-27 16:37:24
+ 8  0 10744580 6218708 1698664 14780060    1    0     1   180 28339 35301 35 20 45  0  0  0 2026-12-27 16:37:29
+ 7  0 10744576 6226960 1698688 14773872    1    0     1   262 27032 28552 32 17 52  0  0  0 2026-12-27 16:37:34
+ 8  0 10744440 6204816 1698732 14780012   13    0    13  1035 28285 32201 37 18 45  0  0  0 2026-12-27 16:37:39
+ 7  0 10744408 6237644 1698736 14774124    5    0     5    71 29764 44241 43 24 32  0  0  0 2026-12-27 16:37:44
+ 4  0 10744408 6251248 1698760 14780564    0    0     0   285 23658 20007 29 13 58  0  0  0 2026-12-27 16:37:49
+ 8  0 10744408 6201808 1698796 14774240    0    0     0   774 24718 22304 35 15 50  0  0  0 2026-12-27 16:37:54
+ 8  0 10744408 6221864 1698864 14780684    0    0     0   254 24878 22466 31 14 55  0  0  0 2026-12-27 16:37:59
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 8  0 10743516 6217964 1698876 14773784    0    0     0   388 24431 22174 33 14 53  0  0  0 2026-12-27 16:38:04
+ 9  0 10743516 6191516 1698876 14780800    0    0     0    79 24765 21788 35 15 50  0  0  0 2026-12-27 16:38:09
+10  0 10743508 6207496 1698956 14774124    2    0     3  1096 26048 23960 38 17 45  0  0  0 2026-12-27 16:38:14
+ 7  0 10743504 6188072 1698956 14782812    1    0     1   166 24554 22102 36 16 48  0  0  0 2026-12-27 16:38:19
+17  0 10743504 6201796 1698956 14780148    0    0     0   529 24860 24319 35 16 50  0  0  0 2026-12-27 16:38:24
+13  0 10743504 6213312 1698976 14789432    0    0     0   195 29240 47483 52 29 19  0  0  0 2026-12-27 16:38:29
+14  0 10743496 6218916 1699024 14784732    1    0     1   665 28231 31845 40 20 40  0  0  0 2026-12-27 16:38:34
+ 8  0 10743448 6174800 1699096 14792804   14    0    14   326 27829 30579 44 21 35  0  0  0 2026-12-27 16:38:39
+ 9  0 10743420 6176896 1699156 14786656    5    0     5   634 31320 35713 45 21 34  0  0  0 2026-12-27 16:38:44
+23  0 10743416 6218296 1699224 14794772    1    0     1   378 33797 43342 46 26 28  0  0  0 2026-12-27 16:38:49
+ 8  0 10743416 6194932 1699256 14788116    0    0     0   513 27321 32117 42 21 37  0  0  0 2026-12-27 16:38:54
+ 9  0 10743404 6169396 1699272 14797372    4    0     4   619 24085 21778 35 16 49  0  0  0 2026-12-27 16:38:59
+ 9  0 10742848 6148012 1699404 14789940   75    0    76  1142 33144 34844 46 21 33  0  0  0 2026-12-27 16:39:04
+12  0 10742848 6125504 1699512 14797820    0    0     0   352 38314 38908 43 22 35  0  0  0 2026-12-27 16:39:09
+ 7  0 10742844 6148640 1699616 14790252    2    0     2   546 38884 41359 43 23 34  0  0  0 2026-12-27 16:39:14
+10  0 10742844 6172908 1699672 14797472    0    0     0   214 27178 25420 40 18 43  0  0  0 2026-12-27 16:39:19
+ 6  0 10742832 6214076 1699672 14791148    5    0     5   741 24505 21544 32 15 53  0  0  0 2026-12-27 16:39:24
+ 6  0 10742832 6202684 1699708 14797304    0    0     0   436 25742 24291 36 17 48  0  0  0 2026-12-27 16:39:29
+16  0 10742828 6222532 1699712 14791036    0    0     0   177 28195 38523 46 23 31  0  0  0 2026-12-27 16:39:34
+ 9  0 10742792 6214968 1699716 14799136   10    0    10   176 28828 38923 45 23 33  0  0  0 2026-12-27 16:39:39
+10  0 10742772 6243972 1699716 14791924    6    0     6    55 28087 29381 37 18 45  0  0  0 2026-12-27 16:39:44
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+10  0 10742768 6169236 1699840 14798496    2    0     2  2609 33339 40666 47 24 29  0  0  0 2026-12-27 16:39:49
+ 9  0 10742724 6186808 1699984 14792240   10    0    11  1058 37405 38712 42 24 34  0  0  0 2026-12-27 16:39:54
+16  0 10742720 6172060 1700000 14800036    1    0     1   299 29494 40044 43 23 34  0  0  0 2026-12-27 16:39:59
+64  0 10742720 6151060 1700080 14792692    0    0     0  2226 29871 46182 49 26 24  0  0  0 2026-12-27 16:40:04
+15  0 10742716 6129600 1700280 14800240    1    0     2  2194 31012 38646 50 23 27  0  0  0 2026-12-27 16:40:09
+11  0 10742712 6164156 1700356 14792908    1    0     2  1998 29261 37079 47 21 32  0  0  0 2026-12-27 16:40:14
+ 7  0 10742712 6163684 1700476 14799816    0    0     0  2350 28902 34668 45 20 35  0  0  0 2026-12-27 16:40:19
+ 8  0 10742708 6178832 1700504 14794104    1    0    12  1545 27780 30875 42 19 39  0  0  0 2026-12-27 16:40:24
+ 9  0 10742708 6191044 1700576 14802576    0    0     1  1482 28467 34793 43 20 37  0  0  0 2026-12-27 16:40:29
+ 9  0 10742704 6204760 1700588 14794024    0    0     0   154 23823 19585 34 14 53  0  0  0 2026-12-27 16:40:34
+ 9  0 10742672 6212016 1700604 14804760    8    0     8   262 24708 23883 39 16 46  0  0  0 2026-12-27 16:40:39
+17  0 10742644 6219544 1700820 14803264    3    0     3  2176 27925 39756 49 23 28  0  0  0 2026-12-27 16:40:44
+10  0 10742644 6203888 1700828 14811180    0    0     0    71 30162 51031 51 28 21  0  0  0 2026-12-27 16:40:49
+10  0 10742644 6119268 1700928 14803772    0    0     2  1151 27280 25993 40 19 41  0  0  0 2026-12-27 16:40:54
+10  0 10742640 5935012 1701048 14813100    0    0     0   218 35764 35052 45 21 34  0  0  0 2026-12-27 16:40:59
+12  0 10742640 6075108 1701172 14806184    0    0     0  1211 37805 37895 44 22 34  0  0  0 2026-12-27 16:41:04
+ 4  0 10742640 6150052 1701264 14814024    0    0     1  1650 34203 35476 42 22 37  0  0  0 2026-12-27 16:41:09
+11  0 10742632 6162744 1701368 14806408    2    0     2   353 31251 26823 40 19 41  0  0  0 2026-12-27 16:41:14
+21  0 10742632 6154880 1701420 14812168    0    0     2  1238 30515 35912 43 22 35  0  0  0 2026-12-27 16:41:19
+ 8  0 10742632 6197176 1701444 14806804    0    0     1  1450 27930 41229 50 25 26  0  0  0 2026-12-27 16:41:24
+16  0 10742632 6176568 1701444 14813412    0    0     0    65 25286 21962 33 15 51  0  0  0 2026-12-27 16:41:29
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+16  0 10742628 6198616 1701480 14809464    2    0     2  1110 24992 21248 34 15 51  0  0  0 2026-12-27 16:41:34
+10  0 10742584 6203264 1701484 14811676   11    0    11    86 26755 31970 45 19 36  0  0  0 2026-12-27 16:41:39
+ 8  0 10742564 6175928 1701488 14806984    2    0     2   163 24824 25057 39 16 45  0  0  0 2026-12-27 16:41:44
+10  0 10742564 6154348 1701656 14814144    0    0     2  2286 25805 27224 39 17 43  0  0  0 2026-12-27 16:41:49
+12  0 10742564 6173792 1701656 14808688    0    0   164    64 28842 30917 38 18 44  0  0  0 2026-12-27 16:41:54
+ 8  0 10742560 6104512 1701684 14814912    0    0     1   989 26116 27108 38 17 45  0  0  0 2026-12-27 16:41:59
+ 7  0 10742560 5966744 1701692 14810372    0    0     0    43 25041 30645 46 20 34  0  0  0 2026-12-27 16:42:04
+ 9  0 10742560 5986200 1701704 14822096    0    0     0   721 26876 54292 59 28 13  0  0  0 2026-12-27 16:42:09
+12  0 10742560 6162860 1701740 14815272    0    0     0  1250 28169 29560 38 18 44  0  0  0 2026-12-27 16:42:14
+13  0 10742560 6101696 1701768 14820224    0    0     0   774 27030 26712 35 18 48  0  0  0 2026-12-27 16:42:19
+ 7  0 10742556 6190116 1701772 14813872    2    0     3  1124 28479 31272 35 19 46  0  0  0 2026-12-27 16:42:24
+20  0 10742556 6175488 1701776 14822036    0    0     0    86 28778 38108 41 23 36  0  0  0 2026-12-27 16:42:29
+11  0 10742552 6187716 1701820 14815628    2    0     6  1682 28396 38023 44 23 33  0  0  0 2026-12-27 16:42:34
+14  0 10742548 6154356 1701820 14820368    1    0     1    90 24787 22319 35 14 51  0  0  0 2026-12-27 16:42:39
+ 5  0 10742500 6165844 1701832 14814120   10    0    11  1593 26049 25262 38 16 45  0  0  0 2026-12-27 16:42:44
+ 8  0 10742496 6135172 1701832 14821084    1    0     1   179 24609 21710 33 15 52  0  0  0 2026-12-27 16:42:49
+ 7  0 10742496 6176396 1701860 14816708    0    0     0  1462 26228 25883 37 17 45  0  0  0 2026-12-27 16:42:54
+ 8  0 10742496 6130424 1701864 14822780    0    0     0    78 24595 22967 33 15 52  0  0  0 2026-12-27 16:42:59
+ 6  0 10742496 6176332 1701892 14816012    0    0     1  1876 26108 25822 35 17 49  0  0  0 2026-12-27 16:43:04
+ 9  0 10742496 6156016 1701932 14822844    0    0     0    60 24534 21841 35 15 50  0  0  0 2026-12-27 16:43:09
+24  0 10742492 6208788 1701956 14814880    0    0     1  1044 28934 43515 48 24 28  0  0  0 2026-12-27 16:43:14
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 7  0 10742492 6140880 1701972 14822988    0    0     0    94 27359 37577 46 23 31  0  0  0 2026-12-27 16:43:19
+ 6  0 10742484 6205448 1702000 14814188    3    0     3   954 27545 26191 35 18 47  0  0  0 2026-12-27 16:43:24
+ 7  0 10742484 6159692 1702004 14823116    0    0     0   104 25589 22313 33 16 50  0  0  0 2026-12-27 16:43:29
+ 7  0 10742484 6199876 1702028 14816840    0    0     1  1106 27086 26859 34 17 48  0  0  0 2026-12-27 16:43:34
+ 7  0 10742464 6170756 1702032 14823300    2    0     2    80 26169 23683 37 17 46  0  0  0 2026-12-27 16:43:39
+13  0 10742432 6223004 1702096 14814588    5    0     6  1090 27940 31704 41 20 38  0  0  0 2026-12-27 16:43:44
+15  0 10742384 6198272 1702100 14821032    8    0     8    74 28417 43896 51 27 22  0  0  0 2026-12-27 16:43:49
+ 7  0 10742384 6191748 1702120 14815876    0    0     1  1444 25905 23578 35 17 48  0  0  0 2026-12-27 16:43:54
+13  0 10742384 6129600 1702136 14822292    0    0     0   126 24528 20793 36 16 47  0  0  0 2026-12-27 16:43:59
+12  0 10742384 6175616 1702172 14817160    0    0     1  1400 25553 22973 34 16 50  0  0  0 2026-12-27 16:44:04
+ 6  0 10742384 6153692 1702172 14823568    0    0     0    86 24019 20212 33 15 52  0  0  0 2026-12-27 16:44:09
+10  0 10742384 6208760 1702204 14817240    0    0     2  1462 24995 22156 33 16 51  0  0  0 2026-12-27 16:44:14
+ 7  0 10742384 6148640 1702208 14825064    0    0     0    98 25829 22916 36 17 47  0  0  0 2026-12-27 16:44:19
+ 8  0 10742384 6199540 1702224 14817432    0    0     0  1459 24873 21599 32 16 52  0  0  0 2026-12-27 16:44:24
+22  0 10742384 6180900 1702224 14823080    0    0     0    85 24629 25532 37 18 45  0  0  0 2026-12-27 16:44:29
+21  0 10742372 6182476 1702240 14816720    4    0     5  1214 28202 53871 58 31 11  0  0  0 2026-12-27 16:44:34
+10  0 10742304 6101632 1702244 14823908   17    0    17    16 27541 38783 44 24 32  0  0  0 2026-12-27 16:44:39
+11  0 10742216 6140284 1702260 14816760   20    0    22   940 29115 37539 40 21 38  0  0  0 2026-12-27 16:44:44
+10  0 10742216 6174888 1702260 14823168    0    0     0    96 27833 34173 37 20 43  0  0  0 2026-12-27 16:44:49
+ 8  0 10742216 6196660 1702284 14816836    0    0     0   999 29153 37075 37 21 42  0  0  0 2026-12-27 16:44:54
+10  0 10742216 6131536 1702284 14829360    0    0     0    80 28176 35008 37 21 41  0  0  0 2026-12-27 16:44:59
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+18  0 10742216 6146604 1702308 14823284    0    0     0  1285 28579 36245 37 21 42  0  0  0 2026-12-27 16:45:04
+ 9  0 10742212 6131208 1702308 14831020    1    0     1    76 28187 35750 38 21 42  0  0  0 2026-12-27 16:45:09
+20  0 10742208 6165612 1702348 14828836    1    0   740  1492 28929 40438 41 24 35  0  0  0 2026-12-27 16:45:14
+22  0 10742204 6075968 1702348 14839980    1    0     1   100 27421 54824 57 34  9  0  0  0 2026-12-27 16:45:19
+ 2  0 10742204 6193096 1702372 14788984    0    0     0  1540 27061 50771 50 31 19  0  0  0 2026-12-27 16:45:24
+ 3  0 10742204 6156668 1702380 14795072    0    0     0    96 20775 19893 23 11 66  0  0  0 2026-12-27 16:45:29
+ 3  0 10742204 6213608 1702404 14791344    0    0   530  1482 22299 22275 24 12 64  0  0  0 2026-12-27 16:45:34
+ 4  0 10742184 6102628 1702404 14797804    2    0     2    94 22427 22913 32 12 56  0  0  0 2026-12-27 16:45:39
+ 8  0 10742180 6131712 1702476 14828904    0    0   242  6382 26551 31822 29 15 55  0  0  0 2026-12-27 16:45:44
+14  0 10742180 5558488 1702480 15314488    0    0     0   203 37437 62151 36 23 41  0  0  0 2026-12-27 16:45:49
+ 9  0 10742180 5312528 1702624 15614440    0    0     1 163669 35715 53088 33 23 43  1  0  0 2026-12-27 16:45:54
+ 8  0 10742180 5281916 1702652 15621152    0    0     0  1137 23071 23068 27 13 60  0  0  0 2026-12-27 16:45:59
+ 4  0 10742180 5268336 1702864 15615052    0    0     0   453 20506 19695 23 11 67  0  0  0 2026-12-27 16:46:04
+ 2  0 10742180 5222056 1702988 15622708    0    0     1  1714 23368 24840 27 13 60  0  0  0 2026-12-27 16:46:09
+ 4  0 10742176 5256928 1703000 15616596    0    0     0   167 19834 19607 23 10 66  0  0  0 2026-12-27 16:46:14
+ 6  0 10742176 5232172 1703020 15623092    0    0     1  1222 22556 22898 24 12 64  0  0  0 2026-12-27 16:46:19
+ 3  0 10742176 5258860 1703056 15621404    0    0     0  1427 24343 24809 31 15 54  0  0  0 2026-12-27 16:46:24
+ 5  0 10742176 5293396 1703080 15627488    0    0     1  2603 20855 21109 22 11 68  0  0  0 2026-12-27 16:46:29
+ 4  0 10742172 5291320 1703132 15621716    3    0     3  1745 22155 22089 26 12 62  0  0  0 2026-12-27 16:46:34
+ 7  0 10742144 5299628 1703140 15628472    6    0     6   166 23230 23412 28 13 60  0  0  0 2026-12-27 16:46:39
+13  0 10742088 5282676 1703200 15624248   11    0    11  2816 24005 25548 32 14 53  0  0  0 2026-12-27 16:46:44
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 9  0 10742084 5243252 1703204 15630348    1    0     1   115 20533 19354 23 11 66  0  0  0 2026-12-27 16:46:49
+ 5  0 10742080 5272000 1703244 15624260    0    0     0  1669 22395 22821 26 12 62  0  0  0 2026-12-27 16:46:54
+ 8  0 10742080 5237324 1703268 15631268    0    0     0   200 20687 19495 24 11 65  0  0  0 2026-12-27 16:46:59
+13  0 10742072 5272456 1703312 15625204    2    0     2  1738 24122 26269 29 15 57  0  0  0 2026-12-27 16:47:04
+16  0 10742068 5314464 1703356 15633892    1    0     1   244 27658 41183 48 26 25  0  0  0 2026-12-27 16:47:09
+ 9  0 10742012 5367024 1703548 15626912   16    0    44  1962 28633 43679 48 27 25  0  0  0 2026-12-27 16:47:14
+15  0 10742004 5313480 1703584 15633604    1    0     1   251 27646 40484 47 26 27  0  0  0 2026-12-27 16:47:19
+30  0 10742004 5293092 1703700 15628980    0    0     0  1590 28525 45639 50 28 23  0  0  0 2026-12-27 16:47:24
+ 8  0 10742004 5297764 1703748 15640052    0    0     0   674 27609 41697 47 27 27  0  0  0 2026-12-27 16:47:29
+10  0 10742004 5279532 1703804 15632748    0    0     1  2911 28631 33896 33 19 48  0  0  0 2026-12-27 16:47:34
+ 8  0 10741972 5239648 1703816 15639188    7    0     7    33 26925 30812 35 17 48  0  0  0 2026-12-27 16:47:39
+ 8  0 10741960 5290556 1704008 15634696    2    0     2  2542 28453 33628 36 20 43  0  0  0 2026-12-27 16:47:44
+ 6  0 10741960 5263220 1704012 15643516    0    0     0   159 26904 30327 33 18 49  0  0  0 2026-12-27 16:47:49
+ 8  0 10741944 5300944 1704040 15635940    3    0     4  1986 28231 32430 32 19 49  0  0  0 2026-12-27 16:47:54
+ 6  0 10741936 5227692 1704056 15642800    2    0     2   124 26874 29539 33 18 49  0  0  0 2026-12-27 16:47:59
+13  0 10741936 5304516 1704096 15638060    0    0     1  2360 28792 34138 34 20 46  0  0  0 2026-12-27 16:48:04
+ 8  0 10741932 5274868 1704100 15644820    1    0     1   169 26851 29692 33 18 48  0  0  0 2026-12-27 16:48:09
+ 8  0 10741932 5297304 1704148 15638832    0    0     0  1847 28626 32215 33 19 48  0  0  0 2026-12-27 16:48:14
+ 8  0 10741928 5291352 1704156 15649304    0    0     0   122 26602 29660 33 17 50  0  0  0 2026-12-27 16:48:19
+ 7  0 10741900 5382752 1704204 15620128    5    0     5  2310 28715 35052 34 20 46  0  0  0 2026-12-27 16:48:24
+22  0 10741900 5345212 1704204 15626548    0    0     0   106 26400 30772 31 18 51  0  0  0 2026-12-27 16:48:29
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+26  0 10741896 5350180 1704216 15620184    0    0     0  1077 29053 53647 54 33 13  0  0  0 2026-12-27 16:48:34
+26  0 10741832 5274008 1704232 15630016   16    0    16   150 27708 49217 59 30 10  0  0  0 2026-12-27 16:48:39
+19  0 10741808 5259648 1704252 15655836    6    0     6 10642 28760 54528 60 32  9  0  0  0 2026-12-27 16:48:44
+11  0 10741804 5271236 1704252 15663532    1    0     1   117 26322 40469 49 25 26  0  0  0 2026-12-27 16:48:49
+14  0 10741804 5282952 1704272 15655888    0    0     0  1105 25225 27751 37 16 47  0  0  0 2026-12-27 16:48:54
+ 8  0 10741796 5280476 1704276 15662340    1    0     1    70 23926 25054 33 14 53  0  0  0 2026-12-27 16:48:59
+13  0 10741796 5298816 1704284 15656488    0    0     1  2175 25349 27428 37 15 48  0  0  0 2026-12-27 16:49:04
+ 5  0 10741788 5324400 1704288 15662560    2    0     2   169 24202 25279 33 14 53  0  0  0 2026-12-27 16:49:09
+ 3  0 10741776 5284956 1704444 15656592    2    0    27  1494 24714 25853 34 15 51  0  0  0 2026-12-27 16:49:14
+19  0 10741776 5276608 1704444 15662708    0    0     0   130 26404 31036 32 17 51  0  0  0 2026-12-27 16:49:19
+ 8  0 10741772 5279880 1704496 15656728    0    0     1  1488 25432 29067 32 16 51  0  0  0 2026-12-27 16:49:24
+ 7  0 10741772 5301860 1704504 15662788    0    0     0    97 23669 24053 26 13 61  0  0  0 2026-12-27 16:49:29
+11  0 10741760 5265320 1704624 15625528    0    0     0  4506 27388 32157 33 17 50  0  0  0 2026-12-27 16:49:34
+ 9  0 10741696 5248008 1704628 15631720   17    0    17   125 28139 34580 45 19 36  0  0  0 2026-12-27 16:49:39
+16  0 10741684 5233180 1704652 15625312    2    0     2  1131 30493 39327 43 23 35  0  0  0 2026-12-27 16:49:44
+13  0 10741676 5251120 1704664 15633344    1    0     1   232 26429 30626 42 21 37  0  0  0 2026-12-27 16:49:49
+ 9  0 10741676 5263336 1704684 15629828    0    0     1  1959 27111 33915 43 22 36  0  0  0 2026-12-27 16:49:54
+17  0 10741676 5221056 1704688 15642008    0    0     0   183 26781 31375 40 20 40  0  0  0 2026-12-27 16:49:59
+12  0 10741676 5207956 1704708 15636420    0    0     0  2764 27323 32575 41 21 38  0  0  0 2026-12-27 16:50:04
+14  0 10741668 5142540 1704712 15642904    2    0     2   194 26914 31080 39 20 41  0  0  0 2026-12-27 16:50:09
+ 3  0 10741668 5137636 1704724 15637820    0    0     1  1659 26891 29445 37 18 45  0  0  0 2026-12-27 16:50:14
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 9  0 10741500 5160312 1704748 15646660   40    0    40   379 28211 33770 40 20 40  0  0  0 2026-12-27 16:50:19
+ 5  0 10741428 5185960 1704776 15639088   17    0    18  2205 26501 29352 34 17 49  0  0  0 2026-12-27 16:50:24
+25  0 10741424 5161300 1704788 15645864    1    0     1   228 26018 37613 44 22 34  0  0  0 2026-12-27 16:50:29
+23  0 10741348 5125152 1704880 15641756   16    0    16  2086 28164 63320 61 31  7  0  0  0 2026-12-27 16:50:34
+30  0 10741320 5150784 1704884 15650756    7    0     7   134 28179 61119 61 30  8  0  0  0 2026-12-27 16:50:39
+22  0 10741264 5116408 1704896 15644844   12    0    12   236 27526 55736 63 30  6  0  0  0 2026-12-27 16:50:44
+ 5  0 10741264 5090744 1704932 15656192    0    0     2  1667 28505 50534 53 28 19  0  0  0 2026-12-27 16:50:49
+ 6  0 10741264 5088396 1704940 15649636    0    0     0    91 27587 27074 33 18 50  0  0  0 2026-12-27 16:50:54
+ 8  0 10741264 5191608 1704972 15657728    0    0     1  1532 29187 29692 35 19 46  0  0  0 2026-12-27 16:50:59
+22  0 10741224 5228956 1704980 15651532   10    0    10   267 28979 34220 37 21 42  0  0  0 2026-12-27 16:51:04
+ 8  0 10741224 5224760 1704992 15659144    0    0     1  1545 27992 38584 45 25 30  0  0  0 2026-12-27 16:51:09
+10  0 10741224 5224692 1705000 15654028    0    0     0   186 24376 21258 34 16 49  0  0  0 2026-12-27 16:51:14
+ 7  0 10741104 5250348 1705028 15661192   33    0    33  1030 25397 23245 32 16 52  0  0  0 2026-12-27 16:51:19
+12  0 10741104 5244248 1705032 15654904    0    0     0   111 23624 18912 31 14 55  0  0  0 2026-12-27 16:51:24
+ 6  0 10741100 5251260 1705072 15663584    2    0     2  1386 25927 25242 34 17 48  0  0  0 2026-12-27 16:51:29
+ 7  0 10741096 5229556 1705080 15656388    1    0     1   156 24038 20348 32 15 53  0  0  0 2026-12-27 16:51:34
+ 7  0 10741052 5258952 1705112 15663096    4    0     5  1318 26327 24957 37 17 46  0  0  0 2026-12-27 16:51:39
+ 8  1 10741044 5239568 1705112 15657092    2    0     2   307 24769 21569 34 15 51  0  0  0 2026-12-27 16:51:44
+22  0 10741044 5250184 1705128 15664532    0    0     1  1347 28430 35374 42 23 35  0  0  0 2026-12-27 16:51:49
+12  0 10741040 5243084 1705132 15657296    1    0     1    89 28566 43526 51 27 22  0  0  0 2026-12-27 16:51:54
+ 8  0 10741040 5198568 1705164 15664112    0    0     0  1694 28704 33643 39 20 41  0  0  0 2026-12-27 16:51:59
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 7  0 10741040 5136828 1705192 15658100    0    0     0   356 28556 33153 41 21 38  0  0  0 2026-12-27 16:52:04
+ 8  0 10741040 5167712 1705216 15664636    0    0     0  1756 28381 30887 34 18 48  0  0  0 2026-12-27 16:52:09
+11  0 10741032 5152204 1705232 15658384    1    0     1   171 28141 31249 36 18 46  0  0  0 2026-12-27 16:52:14
+14  1 10741020 5191476 1705284 15665216    5    0     6  1762 29547 42415 48 26 26  0  0  0 2026-12-27 16:52:19
+ 5  0 10741016 5160000 1705292 15658820    0    0     0   148 27354 39693 46 24 29  0  0  0 2026-12-27 16:52:24
+ 8  0 10741004 5145748 1705300 15665440    5    0     6  1165 26601 30178 36 17 46  0  0  0 2026-12-27 16:52:29
+20  0 10740952 5177604 1705304 15659828    9    0     9   170 25448 28008 37 16 47  0  0  0 2026-12-27 16:52:34
+10  0 10740924 5191428 1705320 15668300    6    0     6  1184 26663 29016 37 17 46  0  0  0 2026-12-27 16:52:39
+10  0 10740908 5223288 1705328 15662680    2    0     2   198 26012 30175 38 17 45  0  0  0 2026-12-27 16:52:44
+16  0 10740824 5181196 1705412 15672748   20    0    21  1921 26042 28803 38 17 45  0  0  0 2026-12-27 16:52:49
+11  0 10740816 5116384 1705412 15666484    1    0     1   454 27312 33667 38 18 44  0  0  0 2026-12-27 16:52:54
+ 7  0 10740816 5158404 1705420 15674348    0    0     0   194 26223 30951 37 17 46  0  0  0 2026-12-27 16:52:59
+19  0 10740816 4962848 1705476 15666980    0    0     1  1022 26819 33344 46 20 34  0  0  0 2026-12-27 16:53:04
+14  0 10740816 5154524 1705488 15674772    0    0     0   987 27720 44402 57 26 18  0  0  0 2026-12-27 16:53:09
+10  1 10740812 5113216 1705520 15669080    1    0     1  1773 28242 47010 57 28 15  0  0  0 2026-12-27 16:53:14
+14  0 10740788 5094284 1705560 15675512    7    0     7  1773 27684 33515 43 22 35  0  0  0 2026-12-27 16:53:19
+ 8  0 10740776 5120868 1705680 15669900    2    0     2  3058 30451 39675 40 21 38  0  0  0 2026-12-27 16:53:24
+ 9  0 10740776 5116624 1705696 15676504    0    0     0  1176 28048 32608 38 19 43  0  0  0 2026-12-27 16:53:29
+14  0 10740776 5094736 1705716 15670232    0    0     0   206 27838 30657 37 19 45  0  0  0 2026-12-27 16:53:34
+ 8  0 10740744 5122980 1705728 15673676    5    0     5   502 27466 32286 38 19 44  0  0  0 2026-12-27 16:53:39
+11  0 10740736 5150220 1705740 15667128    1    0     1   113 27097 29910 35 18 46  0  0  0 2026-12-27 16:53:44
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+26  0 10740736 5127868 1705740 15677240    0    0     0    52 29019 50948 53 30 17  0  0  0 2026-12-27 16:53:49
+10  0 10740732 5112852 1705740 15669668    1    0     1    39 26737 38257 44 24 32  0  0  0 2026-12-27 16:53:54
+ 7  0 10740728 5164460 1705748 15676028    0    0     0   282 25467 29336 35 17 48  0  0  0 2026-12-27 16:53:59
+ 6  0 10740728 5174216 1705760 15669776    0    0     0   793 25383 28534 34 17 50  0  0  0 2026-12-27 16:54:04
+10  0 10740728 5159856 1705764 15677472    0    0     0   549 25896 27405 36 18 47  0  0  0 2026-12-27 16:54:09
+27  0 10740672 5157420 1705784 15671592   16    0    18   380 25921 30884 39 19 41  0  0  0 2026-12-27 16:54:14
+11  0 10740664 5189900 1705932 15683220    2    0     2  2135 27534 34058 41 20 39  0  0  0 2026-12-27 16:54:19
+ 5  0 10740664 5132544 1705936 15675328    0    0     0   126 27993 35252 39 18 43  0  0  0 2026-12-27 16:54:24
+13  0 10740652 4982356 1705976 15681776    1    0     1  1244 27153 32745 41 19 40  0  0  0 2026-12-27 16:54:29
+34  0 10740652 5095880 1705984 15676060    0    0     0  1033 26106 40884 54 24 22  0  0  0 2026-12-27 16:54:34
+24  0 10740640 5059368 1705984 15687300    1    0     1   200 26787 49837 62 29  9  0  0  0 2026-12-27 16:54:39
+42  0 10740604 4953420 1706008 15682948    8    0     8  2423 27796 49312 60 29 11  0  0  0 2026-12-27 16:54:44
+11  0 10740600 4789960 1706020 15691976    1    0     2   170 26472 33386 47 21 32  0  0  0 2026-12-27 16:54:49
+13  0 10740600 4724524 1706156 15713328    0    0    25   151 28062 33847 47 21 32  0  0  0 2026-12-27 16:54:54
+ 9  0 10740600 5075896 1706172 15702452    0    0     0 10373 27962 32409 42 20 38  0  0  0 2026-12-27 16:54:59
+ 8  0 10740588 5111384 1706204 15697100    0    0     1   882 28504 34213 39 21 40  0  0  0 2026-12-27 16:55:04
+ 9  0 10740580 5136432 1706208 15703240    2    0     2   678 27914 34174 39 21 40  0  0  0 2026-12-27 16:55:09
+28  0 10740580 5089324 1706216 15695716    0    0     1   183 28403 49675 53 30 17  0  0  0 2026-12-27 16:55:14
+ 8  0 10740560 5074328 1706216 15701824    7    0     7   110 26492 36566 44 24 33  0  0  0 2026-12-27 16:55:19
+12  0 10740544 5083560 1706220 15694408    4    0     4   123 25014 27092 36 18 46  0  0  0 2026-12-27 16:55:24
+12  0 10740544 5102812 1706232 15700288    0    0     0   102 25522 27150 36 19 46  0  0  0 2026-12-27 16:55:29
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+15  0 10740544 5118704 1706252 15697516    0    0     0  1142 25533 29841 36 19 45  0  0  0 2026-12-27 16:55:34
+10  0 10740508 5095116 1706256 15702688    6    0     6  2646 25867 29518 40 19 41  0  0  0 2026-12-27 16:55:39
+ 8  0 10740432 5130508 1706268 15696300   13    0    13   241 25498 29099 38 19 43  0  0  0 2026-12-27 16:55:44
+ 5  0 10740420 5121296 1706268 15703488    3    0     3   150 25257 28499 36 19 45  0  0  0 2026-12-27 16:55:49
+ 8  0 10740420 5130996 1706280 15702180    0    0     0   184 24727 26263 36 18 47  0  0  0 2026-12-27 16:55:54
+17  0 10740416 5118264 1706284 15709344    1    0     1   318 26211 36591 46 23 30  0  0  0 2026-12-27 16:55:59
+16  0 10740412 5122376 1706288 15700588    0    0     0   571 27329 42814 53 27 20  0  0  0 2026-12-27 16:56:04
+ 9  0 10740408 5129092 1706288 15707468    1    0     1   288 28175 37802 43 24 33  0  0  0 2026-12-27 16:56:09
+17  0 10740300 5140104 1706292 15701860   28    0    28   423 28285 31190 35 19 45  0  0  0 2026-12-27 16:56:14
+21  0 10740276 5162084 1706292 15705716    5    0     8   153 29547 39342 39 24 37  0  0  0 2026-12-27 16:56:19
+ 9  1 10740276 6948716 1706356 13921136    0    0   933  1167 24970 25444 35 19 46  0  0  0 2026-12-27 16:56:24
+ 7  0 10740268 6947720 1706384 13926988    1    0  1807   278 24062 18109 31 15 54  0  0  0 2026-12-27 16:56:29
+13  1 10740264 6932052 1706404 13952840    1    0  8484   830 24616 20129 31 15 54  0  0  0 2026-12-27 16:56:34
+ 8  0 10740244 6963340 1706416 13924816    5    0 50906   250 24390 19290 33 15 52  0  0  0 2026-12-27 16:56:39
+ 7  1 10740196 6926232 1706424 13984532    9    0 13814  1690 27811 20242 31 16 52  1  0  0 2026-12-27 16:56:44
+ 4  1 10740180 6839820 1706436 14082624    3    0 18640   262 28780 20239 27 15 57  2  0  0 2026-12-27 16:56:49
+ 9  0 10740180 6988740 1706440 13919236    0    0  6613   242 24767 18101 29 14 56  1  0  0 2026-12-27 16:56:54
+ 7  0 10740180 6669620 1706448 14219512    0    0 59235   197 24446 19041 30 14 55  0  0  0 2026-12-27 16:56:59
+ 8  0 10740180 6973816 1706452 13979760    0    0 12587   574 25760 17404 26 13 60  1  0  0 2026-12-27 16:57:04
+ 5  1 10740168 6876144 1706456 14079888    2    0 18819   470 28972 19982 26 14 58  2  0  0 2026-12-27 16:57:09
+ 6  0 10740164 6928744 1706464 13979340    1    0  7849   234 25335 18777 29 14 56  1  0  0 2026-12-27 16:57:14
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+11  0 10740164 6878820 1706484 14100192    0    0 34026   728 25571 26468 36 18 45  0  0  0 2026-12-27 16:57:19
+10  0 10740164 6693368 1706520 14275068    0    0 70046   399 23703 19865 34 15 51  0  0  0 2026-12-27 16:57:24
+ 8  0 10740044 5706384 1706524 15238984   33    0 195894   145 27000 28928 35 21 43  0  0  0 2026-12-27 16:57:29
+ 7  0 10740040 6963220 1706684 13886628    0    0   145   362 24044 22270 36 15 49  0  0  0 2026-12-27 16:57:34
+ 5  0 10740000 6966984 1706700 13897448   10    0  2019   709 28746 25695 36 16 48  0  0  0 2026-12-27 16:57:39
+12  0 10739324 6710984 1706704 14179952    5    0 59251   311 26887 25836 36 18 46  0  0  0 2026-12-27 16:57:44
+11  0 10739320 6989184 1706704 13927816    1    0  7265   286 24252 16100 29 14 56  1  0  0 2026-12-27 16:57:49
+ 9  0 10739316 6893624 1706708 14006544    0    0 17165   574 29380 23579 29 17 53  2  0  0 2026-12-27 16:57:54
+ 9  0 10739316 6807404 1706716 14088592    0    0 14939   111 29184 24346 29 17 53  1  0  0 2026-12-27 16:57:59
+ 7  1 10739316 6825284 1706724 14086800    0    0 38928   231 23070 19226 29 13 57  0  0  0 2026-12-27 16:58:04
+19  0 10739312 6100912 1706724 14838436    1    0 148154  1664 30710 42715 43 28 28  0  0  0 2026-12-27 16:58:09
+29  0 10739308 5866776 1706884 15087940    1    0 51074  2544 31188 53946 53 33 14  0  0  0 2026-12-27 16:58:14
+21  0 10739300 5752696 1706884 15185916    0    0 17851  2359 30361 53995 53 33 14  0  0  0 2026-12-27 16:58:19
+24  0 10739296 5747640 1706896 15183724    1    0     2  2792 30144 53341 53 33 15  0  0  0 2026-12-27 16:58:24
+31  0 10739296 5750872 1706896 15150776    0    0     0  1367 31281 57360 52 32 16  0  0  0 2026-12-27 16:58:29
+30  0 10739284 5719948 1706916 15145408    0    0   108   301 31127 52801 53 31 16  0  0  0 2026-12-27 16:58:34
+38  0 10739220 5776420 1706940 15155520   14    0    14   692 31119 56578 56 31 13  0  0  0 2026-12-27 16:58:39
+25  0 10739180 5801664 1706944 15150328    5    0     5   241 31048 54543 55 31 14  0  0  0 2026-12-27 16:58:44
+20  0 10739180 5545072 1706944 15388680    0    0 46002   114 31770 54023 51 33 16  0  0  0 2026-12-27 16:58:49
+18  0 10739164 5444016 1706944 15441732    8    0 11793   436 31190 54018 53 32 16  0  0  0 2026-12-27 16:58:54
+20  0 10739164 5475660 1706944 15449736    0    0     0    30 31388 54176 52 32 16  0  0  0 2026-12-27 16:58:59
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+18  0 10739124 5480484 1706980 15442172   12    0    12   780 31756 56803 54 32 15  0  0  0 2026-12-27 16:59:04
+17  0 10739108 5431000 1706996 15515192    3    0 12933   445 30651 49730 54 30 16  0  0  0 2026-12-27 16:59:09
+25  0 10739080 5440356 1707000 15509152    6    0   180   406 30231 49930 54 29 17  0  0  0 2026-12-27 16:59:14
+26  0 10739080 5478848 1707004 15517184    0    0    37    69 30436 50686 55 29 16  0  0  0 2026-12-27 16:59:19
+24  0 10739076 5485688 1707004 15511072    1    0     1    69 30311 50682 53 30 17  0  0  0 2026-12-27 16:59:24
+ 6  0 10739076 5479608 1707032 15519956    0    0     0  2535 30512 36702 42 23 34  1  0  0 2026-12-27 16:59:29
+ 7  0 10738976 5458084 1707048 15514424   20    0    20  3814 30386 28232 34 19 46  1  0  0 2026-12-27 16:59:34
+ 7  0 10738936 5452884 1707056 15523092    6    0     6  3446 30009 29294 38 19 43  1  0  0 2026-12-27 16:59:39
+ 8  1 10738880 5470588 1707064 15518592   18    0    18  5861 30597 28414 36 19 45  1  0  0 2026-12-27 16:59:44
+ 9  0 10738880 5458196 1707112 15527184    0    0     0  3522 31428 34694 39 21 38  1  0  0 2026-12-27 16:59:49
+15  1 10738868 5479440 1707112 15522476    3    0     3  3414 32014 34835 39 23 37  1  0  0 2026-12-27 16:59:54
+ 6  0 10738868 5452496 1707144 15530744    0    0     0  4071 31890 36476 41 23 35  1  0  0 2026-12-27 16:59:59
+ 8  1 10738852 5497888 1707152 15526592    2    0     2  4221 31929 35696 39 23 37  1  0  0 2026-12-27 17:00:04
+20  0 10738848 5431076 1707152 15534404    2    0     2  3194 32207 51594 49 29 22  0  0  0 2026-12-27 17:00:09
+24  0 10738832 5466148 1707156 15529176    5    0     5  6053 31753 55651 52 33 15  0  0  0 2026-12-27 17:00:14
+32  0 10738732 5460168 1707156 15536652   26    0    26  4185 31542 55735 53 33 15  0  0  0 2026-12-27 17:00:19
+23  0 10738732 5447140 1707164 15531224    0    0     0  3901 31981 59429 52 33 15  0  0  0 2026-12-27 17:00:24
+26  0 10738732 5475120 1707168 15539564    0    0     0  1725 31533 56625 52 32 16  0  0  0 2026-12-27 17:00:29
+19  0 10738720 5456252 1707184 15532180    4    0     4   194 31872 55989 52 32 16  0  0  0 2026-12-27 17:00:34
+28  0 10738692 5422668 1707188 15538556    8    0     8   156 31687 54996 54 31 15  0  0  0 2026-12-27 17:00:39
+22  0 10738656 5408992 1707212 15532268    5    0     5   388 30899 55629 57 30 13  0  0  0 2026-12-27 17:00:44
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 9  0 10738652 5441196 1707212 15540164    1    0     1   862 31394 54487 54 31 15  0  0  0 2026-12-27 17:00:49
+23  0 10738648 5424528 1707212 15533040    1    0     1   117 31336 56305 55 31 15  0  0  0 2026-12-27 17:00:54
+ 9  0 10738644 5472316 1707212 15539728    1    0     1   384 31464 56522 54 31 15  0  0  0 2026-12-27 17:00:59
+20  0 10738644 5416596 1707264 15535604    0    0     0   144 31606 57441 54 32 15  0  0  0 2026-12-27 17:01:04
+22  0 10738640 5395784 1707264 15546560    1    0     1    86 30507 50563 54 30 17  0  0  0 2026-12-27 17:01:09
+23  0 10738640 5433572 1707268 15540668    0    0     2   520 29992 52897 56 29 15  0  0  0 2026-12-27 17:01:14
+17  0 10738512 5449392 1707272 15547988   32    0    32   661 30495 50184 54 29 16  0  0  0 2026-12-27 17:01:19
+17  0 10738508 5479220 1707272 15541696    1    0     1   206 30410 49615 54 30 17  0  0  0 2026-12-27 17:01:24
+19  0 10738508 5397984 1707288 15548836    0    0     0  2422 31328 53183 54 32 15  0  0  0 2026-12-27 17:01:29
+22  0 10738500 5392668 1707304 15543824    2    0     2  3864 31263 56102 56 32 12  0  0  0 2026-12-27 17:01:34
+19  0 10738472 5408208 1707308 15552456    4    0     4  3516 30927 58488 58 30 12  0  0  0 2026-12-27 17:01:39
+25  0 10738456 5398980 1707328 15545708    2    0     2  3399 31339 55148 56 32 12  0  0  0 2026-12-27 17:01:44
+11  0 10738456 5412796 1707328 15554976    0    0     0  4135 31977 42269 44 26 29  0  0  0 2026-12-27 17:01:49
+14  0 10738448 5433008 1707336 15549080    2    0     2  3543 31936 35913 40 23 37  1  0  0 2026-12-27 17:01:54
+ 9  1 10738444 5436916 1707340 15561656    0    0     0  4846 31485 35826 43 23 34  1  0  0 2026-12-27 17:01:59
+13  0 10738440 5480332 1707348 15557024    1    0     1  3840 32023 35630 40 23 36  1  0  0 2026-12-27 17:02:04
+ 5  0 10738440 5430576 1707348 15566536    0    0     0  3775 31161 29404 37 20 42  1  0  0 2026-12-27 17:02:09
+ 8  0 10738388 5457464 1707348 15561144   12    0    12  3754 31179 30028 35 19 45  1  0  0 2026-12-27 17:02:14
+ 9  0 10738300 5405164 1707360 15573124   32    0    32  4279 31196 29424 35 19 45  1  0  0 2026-12-27 17:02:19
+16  0 10738300 5401112 1707368 15567368    0    0     0  3775 31185 30745 35 20 44  1  0  0 2026-12-27 17:02:24
+ 6  0 10738300 8344328 1707412 12688040    0    0     0  5600 27331 23006 40 17 43  0  0  0 2026-12-27 17:02:29
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+24  0 10738284 8305096 1707428 12697664    5    0     5   920 25400 19486 34 13 53  0  0  0 2026-12-27 17:02:34
+ 7  0 10738244 8128964 1707464 12736604    7    0     7  2173 26983 25520 48 17 34  0  0  0 2026-12-27 17:02:39
+ 8  0 10738180 8225408 1707724 12707824   14    0    50  1810 28887 23374 55 17 28  0  0  0 2026-12-27 17:02:44
+11  0 10738180 8051820 1707728 12752856    0    0     0   154 28231 23613 48 16 36  0  0  0 2026-12-27 17:02:49
+ 7  0 10738172 7967468 1707756 12815720    2    0     2  1168 27681 20368 52 14 33  0  0  0 2026-12-27 17:02:54
+13  0 10738172 8155240 1707764 12774692    0    0     0   817 24568 17347 43 12 45  0  0  0 2026-12-27 17:02:59
+ 7  0 10738168 8166428 1709868 12782904    0    0     0  8526 28422 21721 42 15 41  1  0  0 2026-12-27 17:03:04
+ 8  1 10738160 8039684 1712620 12791356    5    0     5 15266 30563 25260 37 16 45  2  0  0 2026-12-27 17:03:09
+ 7  1 10738128 8195060 1717016 12787084    8    0     8 15906 31578 26461 33 16 49  2  0  0 2026-12-27 17:03:14
+ 4  1 10738128 8191196 1721976 12792892    0    0     0 16165 31579 26603 28 15 55  2  0  0 2026-12-27 17:03:19
+ 9  0 10738128 8245300 1723960 12785004    0    0    10  7375 27731 19657 32 12 55  1  0  0 2026-12-27 17:03:24
+12  1 10738124 8204712 1726804 12797008    0    0     0 10675 29632 23189 39 15 44  1  0  0 2026-12-27 17:03:29
+11  0 10738116 8146608 1728404 12680444   10    0    10  7456 27467 21256 39 15 45  1  0  0 2026-12-27 17:03:34
+ 8  0 10738096 8305536 1728412 12706680    6    0     6   886 26559 21410 43 15 42  0  0  0 2026-12-27 17:03:39
+13  0 10738052 8146064 1728448 12736340    9    0     9   120 25412 22704 42 14 44  0  0  0 2026-12-27 17:03:44
+11  0 10738052 8075940 1728448 12734464    0    0     0   138 28178 20363 44 13 42  0  0  0 2026-12-27 17:03:49
+28  0 10737976 7922016 1728480 12760816   19    0    19   285 26548 19256 53 14 33  0  0  0 2026-12-27 17:03:54
+ 6  0 10737972 7892332 1728572 12833724    0    0     1  1846 29752 20818 49 16 35  0  0  0 2026-12-27 17:03:59
+ 5  0 10737968 8140400 1728792 12778964    2    0     2   805 26178 18917 39 14 47  0  0  0 2026-12-27 17:04:04
+ 9  1 10737968 8130656 1732540 12790764    0    0     0 13157 31166 25290 35 15 48  2  0  0 2026-12-27 17:04:09
+ 5  1 10737964 8130224 1736076 12787280    0    0     0 14357 31644 26266 34 16 48  2  0  0 2026-12-27 17:04:14
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 9  1 10737932 8093780 1740780 12795216    6    0     7 14928 32754 27553 33 17 48  2  0  0 2026-12-27 17:04:19
+ 8  0 10737928 8211192 1744772 12769920    1    0     1 12651 30961 25338 33 16 49  2  0  0 2026-12-27 17:04:24
+10  0 10737924 8153560 1746608 12794440    0    0     0  6946 28293 21360 37 14 48  1  0  0 2026-12-27 17:04:29
+18  1 10737916 8158612 1750020 12791564    1    0     1 10387 30064 24388 40 17 42  2  0  0 2026-12-27 17:04:34
+21  0 10737904 8240864 1750532 12698900    1    0     1  1834 26632 19539 39 13 48  0  0  0 2026-12-27 17:04:39
+ 7  0 10737884 8155664 1750596 12718520    3    0     4  1336 27468 24902 46 16 39  0  0  0 2026-12-27 17:04:44
+ 9  0 10737836 8035652 1750604 12757228   14    0    14   143 25659 17310 44 13 43  0  0  0 2026-12-27 17:04:49
+ 8  0 10737820 8027800 1750644 12737852    3    0     3  1346 27871 20777 48 15 37  0  0  0 2026-12-27 17:04:54
+28  0 10737820 8050684 1750648 12812676    0    0     0   508 27297 19003 50 14 35  0  0  0 2026-12-27 17:04:59
+ 9  0 10737820 7913396 1750668 12842224    0    0     1  1310 26313 18962 38 12 50  0  0  0 2026-12-27 17:05:04
+ 6  0 10737820 8087308 1752404 12789948    0    0     0  4680 27498 20677 40 15 44  1  0  0 2026-12-27 17:05:09
+ 6  1 10737788 8138452 1756436 12786252    8    0     8 15092 30874 25676 35 16 47  2  0  0 2026-12-27 17:05:14
+ 8  0 10737760 8127468 1760728 12792660    0    0     0 14305 29533 24247 36 18 44  2  0  0 2026-12-27 17:05:19
+ 6  0 10737760 8133888 1767888 12787472    0    0     1 17386 29915 23856 29 16 53  2  0  0 2026-12-27 17:05:24
+ 5  0 10737760 8135900 1771852 12791280    0    0     0  9113 23676 16219 30 11 57  1  0  0 2026-12-27 17:05:29
+ 5  0 10737756 8147792 1776616 12793320    6    0     7 12118 26901 20900 32 13 53  2  0  0 2026-12-27 17:05:34
+10  0 10737712 8308816 1779152 12692648   11    0    12  7874 25719 18655 39 14 47  1  0  0 2026-12-27 17:05:39
+ 6  0 10737708 8217148 1779176 12708472    1    0     1   415 21707 13656 40 12 48  0  0  0 2026-12-27 17:05:44
+ 6  0 10737708 8039624 1779244 12756420    0    0     0  2279 22714 16658 41 13 46  0  0  0 2026-12-27 17:05:49
+11  0 10737704 8108184 1779244 12741356    0    0     0   174 25032 15707 49 13 38  0  0  0 2026-12-27 17:05:54
+ 6  0 10737704 7985756 1779300 12747580    0    0     0  3390 24035 14469 46 13 41  0  0  0 2026-12-27 17:05:59
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 GMT
+ 5  0 10737704 7954964 1779352 12808392    0    0     0  1111 22625 13480 44 12 44  0  0  0 2026-12-27 17:06:04
+ 7  0 10737696 8176576 1780156 12770728    1    0     2  6954 21142 13371 28 10 62  0  0  0 2026-12-27 17:06:09
+ 4  0 10737696 8154164 1784836 12770424    0    0     0 17565 26115 20850 28 12 57  2  0  0 2026-12-27 17:06:14
+ 3  1 10737696 8138280 1789388 12777904    0    0     1 21278 26975 23862 21 10 66  3  0  0 2026-12-27 17:06:19
+ 3  0 10737696 8169568 1794552 12772608    0    0     0 21592 27397 23663 19 10 68  3  0  0 2026-12-27 17:06:24
+ 7  0 10737696 8117656 1796748 12783360    0    0     0  9627 21293 14939 26  9 64  1  0  0 2026-12-27 17:06:29

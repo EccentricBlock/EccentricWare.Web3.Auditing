@@ -90,7 +90,7 @@ public sealed class WriterSwitchingTests
         using ManualResetEventSlim jsonlGate = new(false);
         faults.WriteGate = jsonlGate;
         using JsonlHarness harness = JsonlHarness.Create(dir => new JsonlAuditWriterOptions { DirectoryPath = dir, MaxWaitingWrites = 0 }, faults);
-        Task<AuditReceipt> heldJsonl = Task.Factory.StartNew(() => harness.Writer.WriteAsync(TestEvents.Numbered(0), CancellationToken.None).GetAwaiter().GetResult(), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task<AuditReceipt> heldJsonl = Task.Factory.StartNew(() => harness.Writer.WriteAsync(TestEvents.Numbered(0), CancellationToken.None).ResultBlocking(), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         using SqliteFile file = new SqliteFile().CreateSchema();
         TaskCompletionSource efGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -111,7 +111,7 @@ public sealed class WriterSwitchingTests
         try
         {
             Assert.IsTrue(await faults.WriteEntered.WaitAsync(WaitLimit), "the JSONL write never reached its file");
-            heldEf = ef.WriteAsync(TestEvents.Numbered(0), CancellationToken.None);
+            heldEf = ef.WriteAsync(TestEvents.Numbered(0), CancellationToken.None).AsTask();
             Assert.IsTrue(await efEntered.WaitAsync(WaitLimit), "the EF write never reached its INSERT");
 
             AuditReceipt fresh = await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);

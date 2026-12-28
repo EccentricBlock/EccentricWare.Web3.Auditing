@@ -1,0 +1,26 @@
+# spike baseline-postgres 2026-12-25T19:58Z
+# load_before=11.22 14.76 15.56
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+round_trip select_1 bytes_min=2277 bytes_med=2281 us_p50=397.9 us_p99=748.2 us_mean=412.4 n=600
+baseline provider=postgres op=ef_write_Accepted bytes_min=65170 bytes_med=65171 us_p50=1912.4 us_p99=3274.6 us_mean=1975.9 n=500
+baseline provider=postgres op=ef_duplicate_retry bytes_min=143636 bytes_med=143644 us_p50=3280.8 us_p99=4758.2 us_mean=3314.1 n=150
+baseline provider=postgres op=resolution_read bytes_min=50406 bytes_med=50435 us_p50=1119.9 us_p99=2049.8 us_mean=1163.1 n=500
+baseline provider=postgres op=naive_point_entity bytes_min=48749 bytes_med=48848 us_p50=1137.6 us_p99=3362.4 us_mean=1251.5 n=500
+baseline provider=postgres op=naive_page_entity rows=50 bytes_min=152732 bytes_med=152894 us_p50=2629.7 us_p99=4380.0 us_mean=2734.1 n=500
+baseline provider=postgres op=naive_page_entity rows=1000 bytes_min=2013110 bytes_med=2013416 us_p50=7091.6 us_p99=11838.6 us_mean=7263.5 n=100
+# load_after=10.11 14.40 15.44

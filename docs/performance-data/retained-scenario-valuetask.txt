@@ -1,0 +1,31 @@
+Console output of the retained scenario (memory writer), 25 December 2026.
+Source: the working tree with `IAuditWriter.WriteAsync` returning `ValueTask<AuditReceipt>`, on top of commit 70adacb, built Release.
+Load average (1, 5, 15 minutes; running/total tasks; last pid): before 2026-12-25T21:51:16Z 5.70 7.71 7.80 3/11389 1027421; after 2026-12-25T21:51:24Z 5.36 7.57 7.76 6/11389 1028783 exit 0. Mean CPU idle 77 per cent over 1 vmstat samples.
+The machine is shared with other users and was NOT quiet: see valuetask-environment.txt.
+
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Writes per case: 1,000,000
+
+Case: default limits (4 KiB / 256 events / 1 MiB), count binds
+  append pass (1,000,000 appends of prebuilt events, one eviction per append):
+    mean time per append: 113.5 ns
+    allocated per append: 80.0 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+    gen0 collections during pass: 7
+    retained: 256 events, 143,872 encoded bytes; evicted: 2,999,744 events, 1,685,856,128 bytes
+  retained-heap pass (1,000,000 freshly built events, only the retained ones survive):
+    retained: 256 events, 143,872 encoded bytes; evicted: 999,744
+    managed heap growth after forced GC: 131,040 B (511 B per retained event, against 562 encoded B)
+    working set now: 62 MiB (includes runtime and benchmark overhead; not attributable to the writer)
+
+Case: byte-bound (limit 56200 bytes = 100 events of 562 bytes, count limit 100,000)
+  append pass (1,000,000 appends of prebuilt events, one eviction per append):
+    mean time per append: 115.0 ns
+    allocated per append: 80.0 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+    gen0 collections during pass: 7
+    retained: 100 events, 56,200 encoded bytes; evicted: 2,999,900 events, 1,685,943,800 bytes
+  retained-heap pass (1,000,000 freshly built events, only the retained ones survive):
+    retained: 100 events, 56,200 encoded bytes; evicted: 999,900
+    managed heap growth after forced GC: 53,376 B (533 B per retained event, against 562 encoded B)
+    working set now: 63 MiB (includes runtime and benchmark overhead; not attributable to the writer)
+

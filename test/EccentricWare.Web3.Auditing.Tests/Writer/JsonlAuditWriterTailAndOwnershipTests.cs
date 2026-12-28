@@ -346,7 +346,7 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
         UnixModes.Set(dir.Path, open);
 
         using JsonlAuditWriter writer = new(Options(dir.Path));
-        writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).GetAwaiter().GetResult();
+        writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).ResultBlocking();
 
         Assert.AreEqual(open, UnixModes.Get(dir.Path), "the writer does not tighten a directory it did not create");
     }

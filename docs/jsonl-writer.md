@@ -50,6 +50,7 @@ A test also compares this table with the options type: every setting is listed, 
 | `MaxFileAge` | `TimeSpan` | `DefaultMaxFileAgeDays` days | Positive. `TimeSpan.MaxValue` never expires a file by age. |
 | `MaxWaitingWrites` | `int` | `DefaultMaxWaitingWrites` | Not negative. Zero means no write waits. |
 | `RecentKeyWindow` | `int` | `DefaultRecentKeyWindow` | Positive. How many of the most recently written event keys are remembered. |
+| `Logger` | `ILogger?` | `null` | Where the writer warns when something degrades it, when retention fails and when a new file cannot be opened ([Logging](logging.md#warnings-from-the-writers-and-the-reader)). `null` logs nothing. |
 
 An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentException` for the directory and the identity) from the constructor, before the directory is touched. A directory that cannot be created, a lock that is already held or a directory that cannot be listed throws `IOException` or `UnauthorizedAccessException`. See [Errors and outcomes](errors-and-outcomes.md#jsonlauditwriter).
 
@@ -66,7 +67,7 @@ An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentExceptio
 
 `WriteAsync(entry, cancellationToken)`, in order:
 
-1. A null `entry` throws `ArgumentNullException`. A disposed writer throws `ObjectDisposedException`. Both are thrown before a task is returned.
+1. A null `entry` throws `ArgumentNullException`. A disposed writer throws `ObjectDisposedException`. Both are thrown before anything is returned.
 2. **Admission.** One compare-and-swap on a counter of writes in progress. If the writer plus `MaxWaitingWrites` waiting writes are already inside, the call returns `Failed` / `Saturated` at once. It has built nothing, taken no lock and touched no file.
 3. A token that is already cancelled returns `Failed` / `Cancelled`.
 4. The event's canonical size is read. It is computed once, with the fingerprint, and cached on the event.
@@ -76,7 +77,7 @@ An impossible setting throws `ArgumentOutOfRangeException` (or `ArgumentExceptio
    3. A record over `MaxEventBytes` returns `Failed` / `EventTooLarge`. The key is looked up first, as in the memory writer, so an oversized event whose key was written is a `Conflict`.
    4. If no file is open (the first write, or the first after a failed write abandoned the file or a file could not be opened), or the line would push the file past `MaxFileBytes`, the writer rotates ([Rotation, quota and expiry](#rotation-quota-and-expiry)). If it cannot open the new file, the answer is `Failed` / `StorageUnavailable`: no byte was written.
    5. The line is built into the one buffer, written and flushed to the operating system. Success is `Accepted` / `Retained`, and the key enters the window. **Any failure from here on is `Unknown`** ([When something fails](#when-something-fails)).
-6. The returned task is already completed. There is no `Task.Run`, no queue and no timer.
+6. The returned `ValueTask` is already completed. There is no `Task.Run`, no queue and no timer.
 
 A token cancelled after the line was written cannot unwrite it, and the receipt is `Accepted`.
 
@@ -103,7 +104,7 @@ What each outcome means for the caller is in [Errors and outcomes](errors-and-ou
 
 ## When something fails
 
-- **`Failed` / `StorageUnavailable`** only when nothing was written: the writer could not open the next file (a missing or read-only directory, a full disk at creation). The writer is not degraded by it (unless closing the previous file also failed, which does set the flag), nothing entered the window, and the same event can be written again. The same receipt is returned when no further file name can be allocated (all 1,000 names for one timestamp are taken, or the sequence cannot be incremented until the clock moves).
+- **`Failed` / `StorageUnavailable`** only when nothing was written: the writer could not open the next file (a missing or read-only directory, a full disk at creation). The writer is not degraded by it (unless closing the previous file also failed, which does set the flag), nothing entered the window, and the same event can be written again. The same receipt is returned when no further file name can be allocated (all 1,000 names for one timestamp are taken, or the sequence cannot be incremented until the clock moves). With a `Logger` set, the writer [warns](logging.md#warnings-from-the-writers-and-the-reader) of this receipt, with the type name of the exception only.
 - **`Unknown`** for any failure during or after the write call (the write, the flush). The line may be complete, partial or absent, so the writer cannot say `Failed`. It then: counts it, sets `IsDegraded`, **abandons the file** (closes it and never writes to it again) and starts a new file at the next write. A partial line therefore stays at the end of a closed file and is never followed by a good line. The key does not enter the window, so a retry writes the event again, and the files can hold it twice.
 - A close that fails sets `IsDegraded`. A deletion that fails, and a retention pass that cannot list the directory, set it and are counted in `DeletionFailures`. None of them fails the append. A deletion fails for an `IOException` or an `UnauthorizedAccessException`; both are handled the same way, and a test injects each. Any other exception from a deletion is not expected and is not caught.
 
@@ -241,7 +242,7 @@ A test recomputes every figure in this table from its inputs. Count what happens
 
 | What happens | Receipt | What moves | The files |
 | --- | --- | --- | --- |
-| A new file cannot be created: the directory is gone or not writable, the volume is read-only or has no room to create a file | FAILED / `StorageUnavailable`: nothing was written | `StorageUnavailableWrites`. Not degraded, unless closing the previous file also failed. | None is left. |
+| A new file cannot be created: the directory is gone or not writable, the volume is read-only or has no room to create a file | FAILED / `StorageUnavailable`: nothing was written | `StorageUnavailableWrites`, and warning `JsonlWriterUnavailable` (2002) with a `Logger`. Not degraded, unless closing the previous file also failed. | None is left. |
 | A write or a flush fails: the disk fills while a file is open, the device errors, or the volume turns read-only after the file was opened | UNKNOWN | `UnknownWrites`, `FilesCreated` (one more file per attempt), and `IsDegraded` | The file is abandoned. It is removed if it holds no byte, and kept if it holds any ([A write that keeps failing](#a-write-that-keeps-failing)). |
 | A deletion fails during retention | The append still succeeds | `DeletionFailures` and `IsDegraded` | The files stay, so the directory can exceed its quota. |
 
@@ -314,7 +315,7 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
 }
 ```
 
-The sample needs `using System.Text.Json;`. This package has no read API: a host reads the files itself.
+The sample needs `using System.Text.Json;`. This package has no read API for these files: a host reads them itself.
 
 ## Counters
 

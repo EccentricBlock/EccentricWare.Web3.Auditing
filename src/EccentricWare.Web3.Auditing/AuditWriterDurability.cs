@@ -17,7 +17,10 @@ public enum AuditWriterDurability
     /// </summary>
     Unspecified = 0,
 
-    /// <summary>The events are held in process memory only and are lost when the process exits. Never returns <see cref="AuditReceiptStatus.Committed"/>.</summary>
+    /// <summary>
+    /// The events are held in process memory only, or handed to a pipeline whose persistence the writer cannot see: nothing is
+    /// promised to survive the process. Never returns <see cref="AuditReceiptStatus.Committed"/>.
+    /// </summary>
     Volatile = 1,
 
     /// <summary>
@@ -28,9 +31,11 @@ public enum AuditWriterDurability
     BestEffortPersistent = 2,
 
     /// <summary>
-    /// The writer may return <see cref="AuditReceiptStatus.Committed"/>, and does so only for an append whose durability settings it
-    /// has checked. When it cannot verify them, it returns <see cref="AuditReceiptStatus.Accepted"/>. Reporting this level
-    /// does not make a receipt trustworthy: the host still checks <see cref="AuditReceipt.IsCommittedFor"/>.
+    /// The writer may return <see cref="AuditReceiptStatus.Committed"/>, and does so only for an append whose durability it has
+    /// established: it checked the settings that make a commit durable or, where it makes no check, the host asserted them
+    /// (<see cref="EntityFrameworkCore.EfAuditWriterOptions.AssertDurableCommit"/>). Otherwise it returns
+    /// <see cref="AuditReceiptStatus.Accepted"/>. Reporting this level does not make a receipt trustworthy: the host still checks
+    /// <see cref="AuditReceipt.IsCommittedFor"/>.
     /// </summary>
     Durable = 3,
 }

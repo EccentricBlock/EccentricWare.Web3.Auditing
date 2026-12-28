@@ -25,6 +25,7 @@ public sealed class EfAuditWriterOptionsTests
         Assert.AreEqual(TimeSpan.FromSeconds(5), options.CommandTimeout);
         Assert.AreEqual(TimeSpan.FromSeconds(5), options.ResolutionTimeout);
         Assert.IsFalse(options.AssertDurableCommit, "durability is never asserted by default");
+        Assert.IsFalse(options.StrictDurabilityCheck, "the PostgreSQL check is opt-in");
         Assert.AreEqual(EfAuditWriterOptions.DefaultMaxEventBytes, options.MaxEventBytes);
         Assert.AreEqual(EfAuditWriterOptions.DefaultMaxConcurrentWrites, options.MaxConcurrentWrites);
         Assert.AreEqual(EfAuditWriterOptions.DefaultMaxWaitingWrites, options.MaxWaitingWrites);

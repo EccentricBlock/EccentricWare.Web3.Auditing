@@ -1,12 +1,14 @@
 # Implementing a writer
 
-For authors of durable writers and of test doubles. The package's own writers are worked examples of both kinds. [JsonlAuditWriter](jsonl-writer.md) reports `BestEffortPersistent`, never returns COMMITTED, and uses `Saturated`, `StorageUnavailable` and UNKNOWN. [EfAuditWriter](ef-writer.md) is the durable example: it reports `Durable`, returns COMMITTED only when it has established durability and ACCEPTED otherwise, bounds concurrency and waiting before it touches the database, resolves any uncertain save with one bounded read that compares the stored record, and rejects an ambient transaction loudly. The contract is one method and two descriptive members:
+For authors of durable writers and of test doubles. The package's own writers are worked examples of both kinds. [JsonlAuditWriter](jsonl-writer.md) reports `BestEffortPersistent`, never returns COMMITTED, and uses `Saturated`, `StorageUnavailable` and UNKNOWN. [EfAuditWriter](ef-writer.md) is the durable example: it reports `Durable`, returns COMMITTED only when it has established durability (by its own check or, where it makes none, the host's assertion) and ACCEPTED otherwise, bounds concurrency and waiting before it touches the database, resolves any uncertain save with one bounded read that compares the stored record, and rejects an ambient transaction loudly. The contract is one method and two descriptive members:
 
 ```text
-Task<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+ValueTask<AuditReceipt> IAuditWriter.WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
 string? IAuditWriter.WriterId                       // default interface member, default null
 AuditWriterDurability IAuditWriter.Durability       // default interface member, default Unspecified
 ```
+
+`WriteAsync` returns a `ValueTask<AuditReceipt>`. A writer that has its receipt at once returns `ValueTask.FromResult(receipt)`, which allocates no task. A caller awaits the value exactly once, and calls `AsTask()` once to keep it or to combine it with other work.
 
 One event in, one receipt out. `WriterId` and `Durability` say who the writer is and what it can promise ([Describing the writer](#describing-the-writer)). Terms are in the [glossary](glossary-and-context.md).
 
@@ -38,10 +40,12 @@ Caveats of default interface members, verified by experiment ([roadmap R-1](agen
 
 ## Behaviour to implement
 
+One writer of the package does not meet the first two points: [the log mirror](logging.md) keeps no key set, because it stores nothing, so it answers ACCEPTED to a repeat and to different content alike. That is acceptable only for a copy that no gate and no reader of evidence relies on.
+
 - **Idempotency by (scope, event ID).** The same event again is not a second record. Decide that two events have the same content by comparing them with `Web3AuditEvent.Equals`, or by comparing the stored canonical record with the event's record. `ContentFingerprint` is only an index key or a quick reject: FNV-1a is not collision-resistant, so a matching fingerprint is never the proof of identical content.
 - **Content conflict.** Different content for a stored key is FAILED with `Conflict`, never an overwrite.
 - **Verify prior content before COMMITTED on an identical retry.** Read the stored record back and compare it with the event (`Equals`, or the canonical record) before answering COMMITTED / `DuplicateRetry`. A retry after an ambiguous failure may find a different record or nothing. The EF Core writer does this with one read on a fresh context, ordinally comparing the stored `record` text with the event's canonical record, and answers `Failed` / `Conflict` for a different record and UNKNOWN for an absent one ([the rule](ef-writer.md#the-one-resolution-rule)).
-- **COMMITTED only when you can check the settings that make a commit durable.** A writer that reports `Durable` still answers ACCEPTED for a write whose durability it could not verify (the EF Core writer reads SQLite's `synchronous` and journal mode on its own connection, and for another provider needs the host to assert it).
+- **COMMITTED only when durability is established.** Check the settings that make a commit durable. Where you cannot, require the host to assert them explicitly, and say in your documentation that COMMITTED then rests on that assertion. A writer that reports `Durable` still answers ACCEPTED for a write whose durability it could not verify (the EF Core writer reads SQLite's `synchronous` and journal mode on its own connection, when `StrictDurabilityCheck` is set PostgreSQL's `synchronous_commit`, `fsync` and `full_page_writes` in the transaction that saves, and otherwise needs the host to assert it).
 - **UNKNOWN on ambiguity.** A timeout or a lost acknowledgement after you may have dispatched the write is UNKNOWN. Do **not** report `Cancelled` after dispatch: cancellation is a known failure only when nothing was dispatched. Resolve UNKNOWN by looking up the scoped event identity on an authoritative connection.
 - **Cancellation.** If the token is already cancelled and nothing was dispatched, return FAILED / `Cancelled`. After dispatch the token is not a hard I/O deadline.
 - **`WriterId` stability and uniqueness.** The identity must be stable across restarts of the same logical writer and unique across writers: two writers with one ID bind each other's receipts, and a host compares the ID with its configured one. Validate it like an identifier (the receipt constructor does).
@@ -70,13 +74,13 @@ public sealed class SketchWriter(string writerId) : IAuditWriter
 
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (cancellationToken.IsCancellationRequested)
         {
             // Nothing was dispatched, so this is a known failure, not UNKNOWN.
-            return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
+            return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Cancelled, writerId, entry));
         }
 
         lock (_gate)
@@ -84,13 +88,13 @@ public sealed class SketchWriter(string writerId) : IAuditWriter
             if (_stored.TryGetValue((entry.Scope, entry.EventId), out Web3AuditEvent? existing))
             {
                 // A durable writer reads the stored content back before it claims COMMITTED for a retry.
-                return Task.FromResult(existing.Equals(entry)
+                return ValueTask.FromResult(existing.Equals(entry)
                     ? new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry, writerId, entry)
                     : new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Conflict, writerId, entry));
             }
 
             _stored.Add((entry.Scope, entry.EventId), entry);
-            return Task.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
+            return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Committed, AuditReceiptReason.Retained, writerId, entry));
         }
     }
 }

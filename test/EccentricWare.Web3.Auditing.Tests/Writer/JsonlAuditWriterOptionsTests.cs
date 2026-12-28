@@ -217,7 +217,7 @@ public sealed class JsonlAuditWriterOptionsTests
             using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = "relative-audit" });
             Directory.SetCurrentDirectory(original);
 
-            writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).GetAwaiter().GetResult();
+            writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).ResultBlocking();
 
             Assert.IsTrue(Directory.Exists(dir.Combine("relative-audit")));
             Assert.IsNotEmpty(Directory.GetFiles(dir.Combine("relative-audit"), "audit-*.jsonl"), "the file was written under the directory resolved at construction, not the current one");

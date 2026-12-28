@@ -20,6 +20,11 @@ namespace EccentricWare.Web3.Auditing;
 /// The members describe the writer so a host can reject an unsuitable one at configuration time. They are not proof. A writer
 /// can report any identity or level, so the host gates each action on <see cref="AuditReceipt.IsCommittedFor"/>.
 /// </para>
+/// <para>
+/// <see cref="WriteAsync"/> returns a <see cref="ValueTask{TResult}"/>, so a writer that answers synchronously allocates no task.
+/// A caller awaits it exactly once. To keep it, combine it with other work or await it more than once, call
+/// <see cref="ValueTask{TResult}.AsTask"/> once and use the task.
+/// </para>
 /// </remarks>
 public interface IAuditWriter
 {
@@ -34,7 +39,7 @@ public interface IAuditWriter
     /// attempt ID and content fingerprint.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
-    Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken);
+    ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken);
 
     /// <summary>
     /// The identity this writer stamps on its receipts, or <see langword="null"/> when the writer does not say (the default). A

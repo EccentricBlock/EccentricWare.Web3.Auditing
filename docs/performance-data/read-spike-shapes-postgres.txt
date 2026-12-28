@@ -1,0 +1,62 @@
+# spike shapes-postgres 2026-12-25T20:01Z
+# load_before=12.27 13.54 14.92
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+round_trip select_1 bytes_min=2259 bytes_med=2282 us_p50=473.4 us_p99=3881.3 us_mean=640.5 n=600
+provider=postgres rows=1 shape=A_ef_compiled bytes_min=40729 bytes_med=40909 us_p50=1169.5 us_p99=4888.5 us_mean=1427.9 n=1000
+provider=postgres rows=1 shape=A2_ef_linq bytes_min=60775 bytes_med=60877 us_p50=1018.5 us_p99=1788.0 us_mean=1056.5 n=1000
+provider=postgres rows=1 shape=B_ef_compiled_pooled bytes_min=6673 bytes_med=6678 us_p50=649.9 us_p99=1758.2 us_mean=704.2 n=1000
+provider=postgres rows=1 shape=C_raw_strings bytes_min=37557 bytes_med=37564 us_p50=814.9 us_p99=3037.6 us_mean=900.6 n=1000
+provider=postgres rows=1 shape=C_raw_strings_pooled bytes_min=3797 bytes_med=3813 us_p50=635.5 us_p99=1864.3 us_mean=687.0 n=1000
+provider=postgres rows=1 shape=C2_raw_reuse_scope bytes_min=37564 bytes_med=37566 us_p50=877.7 us_p99=2329.0 us_mean=949.7 n=1000
+provider=postgres rows=1 shape=C3_raw_reuse_scope_pooled bytes_min=3806 bytes_med=3820 us_p50=661.9 us_p99=2253.2 us_mean=740.6 n=1000
+provider=postgres rows=1 shape=D_raw_utf8_getchars bytes_min=37560 bytes_med=37569 us_p50=840.6 us_p99=3102.1 us_mean=944.3 n=1000
+provider=postgres rows=1 shape=D_raw_utf8_getchars_pooled bytes_min=3806 bytes_med=3815 us_p50=662.0 us_p99=3074.3 us_mean=743.6 n=1000
+provider=postgres rows=1 shape=D2_raw_utf8_getbytes bytes_min=37279 bytes_med=37281 us_p50=984.3 us_p99=3770.3 us_mean=1122.8 n=1000
+provider=postgres rows=1 shape=C4_default_getstring_bytes_vocab bytes_min=37490 bytes_med=37507 us_p50=1200.8 us_p99=4249.0 us_mean=1403.9 n=1000
+provider=postgres rows=1 shape=C4_default_getstring_bytes_vocab_pooled bytes_min=3738 bytes_med=3758 us_p50=727.1 us_p99=2442.3 us_mean=817.2 n=1000
+provider=postgres rows=1 shape=D3_default_all_bytes bytes_min=37246 bytes_med=37248 us_p50=708.1 us_p99=1434.3 us_mean=734.3 n=1000
+provider=postgres rows=1 shape=D3_default_all_bytes_pooled bytes_min=3494 bytes_med=3498 us_p50=534.4 us_p99=838.7 us_mean=544.7 n=1000
+provider=postgres rows=50 shape=A_ef_compiled bytes_min=66668 bytes_med=66679 us_p50=768.3 us_p99=2077.5 us_mean=820.6 n=1000
+provider=postgres rows=50 shape=A2_ef_linq bytes_min=87189 bytes_med=87212 us_p50=1113.5 us_p99=3597.0 us_mean=1228.6 n=1000
+provider=postgres rows=50 shape=B_ef_compiled_pooled bytes_min=33724 bytes_med=33733 us_p50=800.0 us_p99=2927.2 us_mean=885.7 n=1000
+provider=postgres rows=50 shape=C_raw_strings bytes_min=55209 bytes_med=55210 us_p50=1191.0 us_p99=4450.5 us_mean=1406.2 n=1000
+provider=postgres rows=50 shape=C_raw_strings_pooled bytes_min=21447 bytes_med=21448 us_p50=688.9 us_p99=1528.2 us_mean=721.0 n=1000
+provider=postgres rows=50 shape=C2_raw_reuse_scope bytes_min=55101 bytes_med=55205 us_p50=815.4 us_p99=2936.8 us_mean=909.3 n=1000
+provider=postgres rows=50 shape=C3_raw_reuse_scope_pooled bytes_min=21447 bytes_med=21452 us_p50=661.5 us_p99=1119.3 us_mean=683.5 n=1000
+provider=postgres rows=50 shape=D_raw_utf8_getchars bytes_min=55197 bytes_med=55198 us_p50=764.3 us_p99=1159.4 us_mean=786.5 n=1000
+provider=postgres rows=50 shape=D_raw_utf8_getchars_pooled bytes_min=21442 bytes_med=21446 us_p50=678.3 us_p99=1514.8 us_mean=724.1 n=1000
+provider=postgres rows=50 shape=D2_raw_utf8_getbytes bytes_min=40797 bytes_med=40806 us_p50=794.5 us_p99=1544.2 us_mean=830.3 n=1000
+provider=postgres rows=50 shape=C4_default_getstring_bytes_vocab bytes_min=49632 bytes_med=49655 us_p50=748.1 us_p99=2748.8 us_mean=842.7 n=1000
+provider=postgres rows=50 shape=C4_default_getstring_bytes_vocab_pooled bytes_min=15896 bytes_med=15900 us_p50=621.8 us_p99=1933.9 us_mean=658.2 n=1000
+provider=postgres rows=50 shape=D3_default_all_bytes bytes_min=37246 bytes_med=37251 us_p50=703.7 us_p99=1160.3 us_mean=729.7 n=1000
+provider=postgres rows=50 shape=D3_default_all_bytes_pooled bytes_min=3494 bytes_med=3497 us_p50=607.1 us_p99=923.1 us_mean=622.4 n=1000
+provider=postgres rows=1000 shape=A_ef_compiled bytes_min=591923 bytes_med=592026 us_p50=2083.2 us_p99=4582.6 us_mean=2244.8 n=200
+provider=postgres rows=1000 shape=A2_ef_linq bytes_min=612331 bytes_med=612510 us_p50=2203.5 us_p99=3975.5 us_mean=2283.6 n=200
+provider=postgres rows=1000 shape=B_ef_compiled_pooled bytes_min=558793 bytes_med=558881 us_p50=1872.5 us_p99=3598.6 us_mean=1967.8 n=200
+provider=postgres rows=1000 shape=C_raw_strings bytes_min=398803 bytes_med=399674 us_p50=2058.9 us_p99=4373.8 us_mean=2222.7 n=200
+provider=postgres rows=1000 shape=C_raw_strings_pooled bytes_min=365103 bytes_med=366472 us_p50=1756.1 us_p99=3669.1 us_mean=1908.5 n=200
+provider=postgres rows=1000 shape=C2_raw_reuse_scope bytes_min=408023 bytes_med=408679 us_p50=1947.1 us_p99=4343.9 us_mean=2092.6 n=200
+provider=postgres rows=1000 shape=C3_raw_reuse_scope_pooled bytes_min=374606 bytes_med=375342 us_p50=1888.9 us_p99=4246.4 us_mean=2004.4 n=200
+provider=postgres rows=1000 shape=D_raw_utf8_getchars bytes_min=437977 bytes_med=438253 us_p50=2402.2 us_p99=5770.7 us_mean=2502.1 n=200
+provider=postgres rows=1000 shape=D_raw_utf8_getchars_pooled bytes_min=403378 bytes_med=404337 us_p50=2156.5 us_p99=4318.3 us_mean=2246.0 n=200
+provider=postgres rows=1000 shape=D2_raw_utf8_getbytes bytes_min=112642 bytes_med=112853 us_p50=1659.4 us_p99=3010.0 us_mean=1851.0 n=200
+provider=postgres rows=1000 shape=C4_default_getstring_bytes_vocab bytes_min=285959 bytes_med=286028 us_p50=1638.2 us_p99=3149.7 us_mean=1831.5 n=200
+provider=postgres rows=1000 shape=C4_default_getstring_bytes_vocab_pooled bytes_min=252058 bytes_med=252233 us_p50=1475.5 us_p99=2808.9 us_mean=1654.8 n=200
+provider=postgres rows=1000 shape=D3_default_all_bytes bytes_min=38042 bytes_med=38083 us_p50=1540.7 us_p99=3610.9 us_mean=1755.5 n=200
+provider=postgres rows=1000 shape=D3_default_all_bytes_pooled bytes_min=4371 bytes_med=4408 us_p50=1411.0 us_p99=2985.7 us_mean=1638.4 n=200
+# load_after=10.74 12.93 14.64

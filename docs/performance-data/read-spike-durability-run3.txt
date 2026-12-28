@@ -1,0 +1,25 @@
+# spike durability 2026-12-25T19:58Z
+# load_before=9.88 14.07 15.31
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+round_trip select_1 bytes_min=2276 bytes_med=2278 us_p50=358.8 us_p99=675.6 us_mean=373.3 n=600
+durability provider=postgres shape=no_check bytes_min=60422 bytes_med=61397 us_p50=1292.9 us_p99=3219.5 us_mean=1421.0 n=600
+durability provider=postgres shape=check_before_save bytes_min=62539 bytes_med=63449 us_p50=1833.7 us_p99=3232.3 us_mean=1900.9 n=600
+durability provider=postgres shape=check_in_transaction bytes_min=65470 bytes_med=65650 us_p50=3092.6 us_p99=5588.2 us_mean=3240.9 n=600
+durability provider=postgres shape=raw_insert bytes_min=46512 bytes_med=46528 us_p50=1263.7 us_p99=3351.3 us_mean=1383.4 n=600
+durability provider=postgres shape=raw_insert_returning bytes_min=47000 bytes_med=47002 us_p50=1274.5 us_p99=2339.3 us_mean=1344.6 n=600
+# load_after=9.38 13.75 15.18

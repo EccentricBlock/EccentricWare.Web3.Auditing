@@ -12,12 +12,18 @@ public enum AuditReceiptStatus
     /// <summary>The event is stored, but not verified durable: a volatile or best-effort destination holds it, or a <see cref="AuditWriterDurability.Durable"/> writer stored it and could not verify durability. This is not durable evidence.</summary>
     Accepted = 2,
 
-    /// <summary>The exact event is committed by an authoritative writer that had checked the settings that make a commit durable.</summary>
+    /// <summary>
+    /// The exact event is committed by an authoritative writer that had checked the settings that make a commit durable or, where it
+    /// makes no check, took the host's assertion (<see cref="EntityFrameworkCore.EfAuditWriterOptions.AssertDurableCommit"/>).
+    /// </summary>
     /// <remarks>
     /// This is a claim bounded by what the writer can check, not proof that the bytes are on the disk: the EF Core writer, for example,
     /// reads SQLite's <c>synchronous</c> and journal mode and whether the database is a file, and cannot check the file system or the
-    /// disk's write cache. Only a writer whose <see cref="IAuditWriter.Durability"/> is <see cref="AuditWriterDurability.Durable"/>
-    /// returns this status, and only for an append whose durability settings it has checked; otherwise it answers <see cref="Accepted"/>. <see cref="MemoryAuditWriter"/>
+    /// disk's write cache. Where the EF Core writer makes no check (PostgreSQL without
+    /// <see cref="EntityFrameworkCore.EfAuditWriterOptions.StrictDurabilityCheck"/>, which is the default, and any provider other than
+    /// SQLite and PostgreSQL), the status rests on the host's assertion alone. Only a writer whose
+    /// <see cref="IAuditWriter.Durability"/> is <see cref="AuditWriterDurability.Durable"/> returns this status, and only for an append
+    /// whose durability it established in one of these two ways; otherwise it answers <see cref="Accepted"/>. <see cref="MemoryAuditWriter"/>
     /// (<see cref="AuditWriterDurability.Volatile"/>) and <see cref="JsonlAuditWriter"/> (<see cref="AuditWriterDurability.BestEffortPersistent"/>)
     /// never return it. A host still gates an action on <see cref="AuditReceipt.IsCommittedFor"/>, not on this status alone.
     /// </remarks>

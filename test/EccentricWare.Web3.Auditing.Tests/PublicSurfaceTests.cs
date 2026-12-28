@@ -10,24 +10,34 @@ public sealed class PublicSurfaceTests
     [
         "AuditComparison",
         "AuditDisposition",
+        "AuditEventPage",
         "AuditExpectationLink",
         "AuditObservedOutcome",
+        "AuditReadStatus",
         "AuditReceipt",
         "AuditReceiptReason",
         "AuditReceiptStatus",
+        "AuditRow",
+        "AuditRowPage",
         "AuditWriterDurability",
+        "EfAuditReaderOptions",
+        "EfAuditReader`1",
         "EfAuditWriterOptions",
         "EfAuditWriter`1",
         "IAuditWriter",
         "JsonlAuditWriter",
         "JsonlAuditWriterOptions",
         "JsonlAuditWriterStatistics",
+        "LogMirrorAuditWriter",
+        "LogMirrorAuditWriterOptions",
+        "LogMirrorContent",
         "MemoryAuditWriter",
         "MemoryAuditWriterOptions",
         "MemoryAuditWriterStatistics",
         "Web3AuditDbContextExtensions",
         "Web3AuditEvent",
         "Web3AuditEventKind",
+        "Web3AuditMigrationBuilderExtensions",
         "Web3AuditModelBuilderExtensions",
         "Web3AuditRecord",
     ];
@@ -36,7 +46,10 @@ public sealed class PublicSurfaceTests
     private const string EfNamespace = "EccentricWare.Web3.Auditing.EntityFrameworkCore";
 
     private static readonly string[] ExpectedEfPublicTypes =
-        ["EfAuditWriterOptions", "EfAuditWriter`1", "Web3AuditDbContextExtensions", "Web3AuditModelBuilderExtensions", "Web3AuditRecord"];
+    [
+        "AuditEventPage", "AuditReadStatus", "AuditRow", "AuditRowPage", "EfAuditReaderOptions", "EfAuditReader`1", "EfAuditWriterOptions", "EfAuditWriter`1",
+        "Web3AuditDbContextExtensions", "Web3AuditMigrationBuilderExtensions", "Web3AuditModelBuilderExtensions", "Web3AuditRecord",
+    ];
 
     [TestMethod]
     public void PublicTypes_AreExactlyTheDocumentedSet()
@@ -47,12 +60,14 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
-    public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheTwoApprovedEfCorePackages()
+    [Timeout(60_000)]
+    public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages()
     {
-        // EF Core is a hard runtime dependency (maintainer decision, second increment): exactly the two approved packages, and their
-        // assemblies are the only references beyond the base class library. The Sqlite provider is not among them.
+        // The package has three approved runtime packages, and their assemblies are the only references allowed beyond the base class
+        // library. The Sqlite provider is not among them. Code uses all three, so the compiler records all three.
         string[] references = typeof(Web3AuditEvent).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
-        string[] approved = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational"];
+        string[] efCore = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational"];
+        string[] approved = [.. efCore, "Microsoft.Extensions.Logging.Abstractions"];
 
         Assert.IsNotEmpty(references);
         foreach (string name in references)
@@ -64,7 +79,8 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
-    public void TheEfTypes_AreExactlyTheFivePublicOnesInTheEfNamespace_AndNoOtherNamespaceHoldsEfCode()
+    [Timeout(60_000)]
+    public void TheEfTypes_AreExactlyTheDocumentedPublicOnesInTheEfNamespace_AndNoOtherNamespaceHoldsEfCode()
     {
         string[] efPublic = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace == EfNamespace).Select(t => t.Name).Order(StringComparer.Ordinal).ToArray();
         string[] others = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace != EfNamespace).Select(t => t.Namespace ?? string.Empty).Distinct().ToArray();
@@ -91,13 +107,57 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
+    public void EfAuditReader_IsSealed_WithOnePublicConstructor_SixQueries_AndNoDisposal()
+    {
+        Type reader = typeof(EntityFrameworkCore.EfAuditReader<>);
+
+        Assert.IsTrue(reader.IsSealed);
+        Assert.IsFalse(typeof(IDisposable).IsAssignableFrom(reader), "the reader owns no unmanaged resource and no thread");
+        ConstructorInfo only = Assert.ContainsSingle(reader.GetConstructors());
+        CollectionAssert.AreEqual(new[] { "contextFactory", "options" }, only.GetParameters().Select(p => p.Name).ToArray());
+        MethodInfo[] queries = [.. reader.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)];
+        CollectionAssert.AreEqual(
+            new[] { "ReadEventAsync", "ReadEventsByOperationAsync", "ReadEventsByTimeAsync", "ReadRowAsync", "ReadRowsByOperationAsync", "ReadRowsByTimeAsync" },
+            queries.Select(m => m.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.IsTrue(queries.All(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)), "every call takes a token");
+
+        // The paging arguments come first among the optional ones in every paged query, so a bare number is never taken for an ordinal.
+        foreach (MethodInfo query in queries.Where(m => m.GetParameters().Any(p => p.Name == "pageSize")))
+        {
+            string[] optional = [.. query.GetParameters().Where(p => p.IsOptional).Select(p => p.Name!)];
+            CollectionAssert.AreEqual(new[] { "pageSize", "cursor" }, optional.Take(2).ToArray(), query.Name);
+        }
+        Assert.IsTrue(queries.All(m => !m.ReturnType.GetGenericArguments().Contains(typeof(AuditReceipt))), "a read returns no receipt");
+
+        Type options = typeof(EntityFrameworkCore.EfAuditReaderOptions);
+        PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        Assert.IsTrue(options.IsSealed);
+        Assert.HasCount(4, properties);
+        Assert.IsTrue(properties.All(p => p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))), "init-only");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void ReadStatus_HasTheDocumentedValues_WithFixedNumbers_AndAnUnsetOneIsNotSuccess()
+    {
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                ("Unspecified", 0), ("Success", 1), ("Saturated", 2), ("Timeout", 3), ("Cancelled", 4), ("InvalidCursor", 5), ("CorruptRecord", 6),
+                ("UnsupportedSchemaVersion", 7), ("IntegrityViolation", 8), ("StorageUnavailable", 9),
+            },
+            Enum.GetValues<EntityFrameworkCore.AuditReadStatus>().Select(v => (v.ToString(), (int)v)).ToArray());
+    }
+
+    [TestMethod]
     public void EfAuditWriterOptions_AreInitOnly_AndSealed()
     {
         Type options = typeof(EntityFrameworkCore.EfAuditWriterOptions);
         PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
         Assert.IsTrue(options.IsSealed);
-        Assert.HasCount(7, properties);
+        Assert.HasCount(9, properties);
         foreach (PropertyInfo property in properties)
         {
             Assert.IsTrue(property.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)), $"{property.Name} must be init-only");
@@ -125,6 +185,33 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
+    public void LogMirrorAuditWriter_IsASealedAuditWriter_WithOnePublicConstructor_AndNoDisposal()
+    {
+        Type writer = typeof(LogMirrorAuditWriter);
+
+        Assert.IsTrue(writer.IsSealed);
+        Assert.IsTrue(typeof(IAuditWriter).IsAssignableFrom(writer));
+        Assert.IsFalse(typeof(IDisposable).IsAssignableFrom(writer), "the host owns the logger factory, and the writer owns nothing else");
+        ConstructorInfo only = Assert.ContainsSingle(writer.GetConstructors());
+        CollectionAssert.AreEqual(new[] { "options" }, only.GetParameters().Select(p => p.Name).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "WriteAsync", "get_Durability", "get_WriterId" },
+            writer.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray(),
+            "no public member beyond the interface and the two descriptive properties");
+
+        Type options = typeof(LogMirrorAuditWriterOptions);
+        PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        Assert.IsTrue(options.IsSealed);
+        Assert.HasCount(3, properties);
+        Assert.IsTrue(properties.All(p => p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))), "init-only");
+        CollectionAssert.AreEqual(
+            new[] { ("Outcome", 0), ("Keys", 1), ("Full", 2) },
+            Enum.GetValues<LogMirrorContent>().Select(v => (v.ToString(), (int)v)).ToArray(),
+            "the default of the enum is the level that copies no identity");
+    }
+
+    [TestMethod]
     public void MemoryAuditWriter_IsAnAuditWriter()
     {
         Assert.IsTrue(typeof(IAuditWriter).IsAssignableFrom(typeof(MemoryAuditWriter)));
@@ -142,7 +229,7 @@ public sealed class PublicSurfaceTests
         MethodInfo[] abstractMethods = [.. writer.GetMethods().Where(m => m.IsAbstract)];
         Assert.HasCount(1, abstractMethods);
         Assert.AreEqual(nameof(IAuditWriter.WriteAsync), abstractMethods[0].Name);
-        Assert.AreEqual(typeof(Task<AuditReceipt>), abstractMethods[0].ReturnType);
+        Assert.AreEqual(typeof(ValueTask<AuditReceipt>), abstractMethods[0].ReturnType);
 
         PropertyInfo id = writer.GetProperty(nameof(IAuditWriter.WriterId))!;
         PropertyInfo durability = writer.GetProperty(nameof(IAuditWriter.Durability))!;
@@ -153,6 +240,20 @@ public sealed class PublicSurfaceTests
         Assert.IsNull(id.SetMethod);
         Assert.IsNull(durability.SetMethod);
         Assert.AreEqual(NullabilityState.Nullable, new NullabilityInfoContext().Create(id).ReadState, "WriterId is string?");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void EveryWritersWriteAsync_ReturnsAValueTaskOfTheReceipt()
+    {
+        Type[] writers = [.. typeof(IAuditWriter).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IAuditWriter).IsAssignableFrom(t))];
+
+        Assert.IsNotEmpty(writers);
+        foreach (Type writer in writers)
+        {
+            MethodInfo write = writer.GetMethod(nameof(IAuditWriter.WriteAsync))!;
+            Assert.AreEqual(typeof(ValueTask<AuditReceipt>), write.ReturnType, writer.Name);
+        }
     }
 
     [TestMethod]

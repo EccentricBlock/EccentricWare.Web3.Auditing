@@ -151,7 +151,7 @@ public sealed class JsonlAuditWriterPersistentFailureTests
         faults.FaultWrite(1, StreamFault.ThrowBeforeWrite);
         using JsonlHarness harness = Create(faults);
 
-        Task<AuditReceipt> write = Task.Run(() => harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None));
+        Task<AuditReceipt> write = Task.Run(() => harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
         try
         {
             Assert.IsTrue(await faults.WriteEntered.WaitAsync(TimeSpan.FromSeconds(20)), "the write never reached the file");

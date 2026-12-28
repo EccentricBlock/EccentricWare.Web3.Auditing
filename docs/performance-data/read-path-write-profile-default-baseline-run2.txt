@@ -1,0 +1,81 @@
+# read-path write-profile 2026-12-28T10:22Z
+# load_before=14.01 15.13 9.15
+part provider=postgres factory=unpooled part=writer bytes_min=64076 bytes_med=65350 us_p50=1854.7 us_p99=3687.4 us_mean=1944.5 n=1000 load=14.01 15.13 9.15
+part provider=postgres factory=unpooled part=context bytes_min=250 bytes_med=250 us_p50=2.2 us_p99=5.6 us_mean=2.7 n=1000 load=14.01 15.13 9.15
+part provider=postgres factory=unpooled part=context_open_close bytes_min=33310 bytes_med=33310 us_p50=62.8 us_p99=247.8 us_mean=76.0 n=1000 load=14.01 15.13 9.15
+part provider=postgres factory=unpooled part=context_stage_row bytes_min=36013 bytes_med=36013 us_p50=82.8 us_p99=295.2 us_mean=91.5 n=1000 load=14.01 15.13 9.15
+part provider=postgres factory=unpooled part=context_stage_save bytes_min=60479 bytes_med=60636 us_p50=1316.7 us_p99=2233.6 us_mean=1344.7 n=1000 load=13.45 14.99 9.14
+part provider=postgres factory=unpooled part=context_raw_insert_of_built_row bytes_min=40952 bytes_med=40955 us_p50=1003.1 us_p99=2363.8 us_mean=1069.1 n=1000 load=13.45 14.99 9.14
+part provider=postgres factory=pooled part=writer bytes_min=26590 bytes_med=26593 us_p50=1016.3 us_p99=1799.4 us_mean=1056.7 n=1000 load=13.45 14.99 9.14
+part provider=postgres factory=pooled part=context bytes_min=86 bytes_med=86 us_p50=0.2 us_p99=1.2 us_mean=0.4 n=1000 load=13.45 14.99 9.14
+part provider=postgres factory=pooled part=context_open_close bytes_min=182 bytes_med=182 us_p50=0.7 us_p99=2.2 us_mean=0.9 n=1000 load=13.45 14.99 9.14
+part provider=postgres factory=pooled part=context_stage_row bytes_min=3246 bytes_med=3246 us_p50=2.0 us_p99=14.7 us_mean=2.9 n=1000 load=13.45 14.99 9.14
+part provider=postgres factory=pooled part=context_stage_save bytes_min=25051 bytes_med=25054 us_p50=1314.3 us_p99=6556.7 us_mean=1622.1 n=1000 load=13.41 14.96 9.16
+part provider=postgres factory=pooled part=context_raw_insert_of_built_row bytes_min=6182 bytes_med=6187 us_p50=955.2 us_p99=1793.7 us_mean=1003.2 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=writer bytes_min=69359 bytes_med=69359 us_p50=285.7 us_p99=2495.5 us_mean=400.6 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=context bytes_min=251 bytes_med=251 us_p50=1.7 us_p99=12.5 us_mean=2.2 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=context_open_close bytes_min=42176 bytes_med=42176 us_p50=70.2 us_p99=309.5 us_mean=84.9 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=context_stage_row bytes_min=35543 bytes_med=35543 us_p50=36.9 us_p99=209.4 us_mean=49.5 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=context_stage_save bytes_min=63416 bytes_med=63560 us_p50=225.7 us_p99=724.3 us_mean=265.1 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=context_raw_insert_of_built_row bytes_min=46896 bytes_med=46896 us_p50=103.3 us_p99=419.5 us_mean=126.3 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=unpooled part=context_open_three_pragmas bytes_min=44344 bytes_med=44344 us_p50=59.7 us_p99=317.7 us_mean=74.7 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=pooled part=writer bytes_min=30880 bytes_med=30880 us_p50=114.4 us_p99=425.5 us_mean=143.0 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=pooled part=context bytes_min=72 bytes_med=88 us_p50=0.1 us_p99=1.1 us_mean=0.2 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=pooled part=context_open_close bytes_min=5640 bytes_med=5640 us_p50=8.6 us_p99=39.8 us_mean=10.3 n=1000 load=13.41 14.96 9.16
+part provider=sqlite factory=pooled part=context_stage_row bytes_min=3215 bytes_med=3216 us_p50=2.3 us_p99=10.0 us_mean=3.5 n=1000 load=12.82 14.81 9.15
+part provider=sqlite factory=pooled part=context_stage_save bytes_min=27512 bytes_med=27512 us_p50=94.0 us_p99=423.9 us_mean=114.3 n=1000 load=12.82 14.81 9.15
+part provider=sqlite factory=pooled part=context_raw_insert_of_built_row bytes_min=10304 bytes_med=10304 us_p50=64.2 us_p99=257.2 us_mean=73.0 n=1000 load=12.82 14.81 9.15
+part provider=sqlite factory=pooled part=context_open_three_pragmas bytes_min=7752 bytes_med=7752 us_p50=14.1 us_p99=86.4 us_mean=17.1 n=1000 load=12.82 14.81 9.15
+sampled provider=postgres factory=pooled writes=40000 samples=10432 estimated_bytes_per_write=26737
+type factory=pooled bytes_per_write=6617 share_percent=24.7 name=System.String
+type factory=pooled bytes_per_write=2865 share_percent=10.7 name=Npgsql.NpgsqlParameter
+type factory=pooled bytes_per_write=1952 share_percent=7.3 name=System.Char[]
+type factory=pooled bytes_per_write=1937 share_percent=7.2 name=Microsoft.EntityFrameworkCore.Update.ColumnModification
+type factory=pooled bytes_per_write=770 share_percent=2.9 name=System.Byte[]
+type factory=pooled bytes_per_write=707 share_percent=2.6 name=Microsoft.EntityFrameworkCore.Storage.Internal.TypeMappedRelationalParameter
+type factory=pooled bytes_per_write=705 share_percent=2.6 name=Entry[System.String,System.Object][]
+type factory=pooled bytes_per_write=423 share_percent=1.6 name=Microsoft.EntityFrameworkCore.Update.IColumnModification[]
+type factory=pooled bytes_per_write=358 share_percent=1.3 name=<>c__DisplayClass19_0
+type factory=pooled bytes_per_write=356 share_percent=1.3 name=System.Int32[]
+type factory=pooled bytes_per_write=354 share_percent=1.3 name=AsyncStateMachineBox`1[Microsoft.EntityFrameworkCore.Storage.RelationalDataReader,Microsoft.EntityFrameworkCore.Storage.RelationalCommand+<ExecuteReaderAsync>d__22]
+type factory=pooled bytes_per_write=343 share_percent=1.3 name=System.Text.StringBuilder
+type factory=pooled bytes_per_write=338 share_percent=1.3 name=Microsoft.EntityFrameworkCore.Storage.IRelationalParameter[]
+type factory=pooled bytes_per_write=325 share_percent=1.2 name=Enumerator[Microsoft.EntityFrameworkCore.Update.IReadOnlyModificationCommand]
+type factory=pooled bytes_per_write=284 share_percent=1.1 name=Entry[System.Object,Microsoft.EntityFrameworkCore.ChangeTracking.Internal.InternalEntityEntry][]
+type factory=pooled bytes_per_write=269 share_percent=1.0 name=AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__52]
+type factory=pooled bytes_per_write=261 share_percent=1.0 name=AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]
+type factory=pooled bytes_per_write=259 share_percent=1.0 name=AsyncStateMachineBox`1[EccentricWare.Web3.Auditing.AuditReceipt,EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditWriter`1+<WriteAdmittedAsync>d__23[EccentricWare.Web3.Auditing.Benchmarks.BenchContext]]
+type factory=pooled bytes_per_write=248 share_percent=0.9 name=System.Collections.Generic.Dictionary`2[System.Object,System.Collections.Generic.List`1[Microsoft.EntityFrameworkCore.Update.IReadOnlyModificationCommand]]
+type factory=pooled bytes_per_write=243 share_percent=0.9 name=System.Collections.Generic.Dictionary`2[System.Object,Microsoft.EntityFrameworkCore.ChangeTracking.Internal.InternalEntityEntry]
+type factory=pooled bytes_per_write=236 share_percent=0.9 name=Microsoft.EntityFrameworkCore.ChangeTracking.Internal.Snapshot`15[System.String,System.String,System.Boolean,System.String,System.String,System.String,System.Int32,System.String,System.Int64,System.String,System.String,System.String,System.String,System.String,System.Int32]
+type factory=pooled bytes_per_write=228 share_percent=0.9 name=AsyncStateMachineBox`1[System.Int32,Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor+<ExecuteAsync>d__9]
+type factory=pooled bytes_per_write=225 share_percent=0.8 name=System.Int32
+type factory=pooled bytes_per_write=174 share_percent=0.7 name=AsyncStateMachineBox`1[System.Int32,Microsoft.EntityFrameworkCore.DbContext+<SaveChangesAsync>d__63]
+type factory=pooled bytes_per_write=172 share_percent=0.6 name=AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch+<ExecuteAsync>d__50]
+sampled provider=postgres factory=unpooled writes=40000 samples=24628 estimated_bytes_per_write=63467
+type factory=unpooled bytes_per_write=14209 share_percent=22.4 name=Entry[Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceCacheKey,System.Object][]
+type factory=unpooled bytes_per_write=6676 share_percent=10.5 name=System.String
+type factory=unpooled bytes_per_write=2870 share_percent=4.5 name=Npgsql.NpgsqlParameter
+type factory=unpooled bytes_per_write=2628 share_percent=4.1 name=System.Int32[]
+type factory=unpooled bytes_per_write=2024 share_percent=3.2 name=System.Char[]
+type factory=unpooled bytes_per_write=1885 share_percent=3.0 name=Microsoft.EntityFrameworkCore.Update.ColumnModification
+type factory=unpooled bytes_per_write=729 share_percent=1.1 name=System.Byte[]
+type factory=unpooled bytes_per_write=702 share_percent=1.1 name=Microsoft.EntityFrameworkCore.Storage.Internal.TypeMappedRelationalParameter
+type factory=unpooled bytes_per_write=672 share_percent=1.1 name=Entry[System.String,System.Object][]
+type factory=unpooled bytes_per_write=661 share_percent=1.0 name=Npgsql.NpgsqlParameter[]
+type factory=unpooled bytes_per_write=638 share_percent=1.0 name=Microsoft.EntityFrameworkCore.Query.IMethodCallTranslator[]
+type factory=unpooled bytes_per_write=604 share_percent=1.0 name=OrderedIterator`2[System.ValueTuple`2[Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension,System.Int32],System.Int32]
+type factory=unpooled bytes_per_write=489 share_percent=0.8 name=Node[System.String,Microsoft.Extensions.Logging.Logger]
+type factory=unpooled bytes_per_write=461 share_percent=0.7 name=Microsoft.Extensions.Logging.Logger
+type factory=unpooled bytes_per_write=453 share_percent=0.7 name=System.Text.StringBuilder
+type factory=unpooled bytes_per_write=423 share_percent=0.7 name=Microsoft.EntityFrameworkCore.Update.IColumnModification[]
+type factory=unpooled bytes_per_write=413 share_percent=0.7 name=Entry[System.String,System.Int32][]
+type factory=unpooled bytes_per_write=410 share_percent=0.6 name=IEnumerableSelectIterator`2[System.Collections.Generic.KeyValuePair`2[System.Type,System.ValueTuple`2[Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension,System.Int32]],System.ValueTuple`2[Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension,System.Int32]]
+type factory=unpooled bytes_per_write=367 share_percent=0.6 name=AsyncStateMachineBox`1[Microsoft.EntityFrameworkCore.Storage.RelationalDataReader,Microsoft.EntityFrameworkCore.Storage.RelationalCommand+<ExecuteReaderAsync>d__22]
+type factory=unpooled bytes_per_write=366 share_percent=0.6 name=IteratorSelectIterator`2[System.ValueTuple`2[Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension,System.Int32],Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension]
+type factory=unpooled bytes_per_write=351 share_percent=0.6 name=System.Object[]
+type factory=unpooled bytes_per_write=351 share_percent=0.6 name=<>c__DisplayClass19_0
+type factory=unpooled bytes_per_write=348 share_percent=0.5 name=System.Comparison`1[System.Int32]
+type factory=unpooled bytes_per_write=343 share_percent=0.5 name=System.ValueTuple`2[Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension,System.Int32][]
+type factory=unpooled bytes_per_write=343 share_percent=0.5 name=System.Collections.Generic.List`1[Microsoft.Extensions.Logging.LoggerInformation]
+# load_after=6.70 12.31 8.78

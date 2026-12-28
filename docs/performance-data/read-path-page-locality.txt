@@ -1,0 +1,240 @@
+# read-path page-locality 2026-12-27T17:36Z
+# Page locality, 27 December 2026: why the 1,000-row page by time cost more than the page by operation in the latency phase.
+# A temporary program, which is not in the tree, on the same container image, limits and server settings as read-path-environment.txt
+# (container on CPUs 0-3, load generator on 4-15), pooled context factory, the public reader. Two tables of the latency phase's layout
+# (2,000,000 rows): 'harness' is that table; in 'wide' every operation of the hot scope has 5,000 items, so that operations cover it all.
+# Cells: a by-operation page (operation k, from item m) and the by-time page starting at row k*5000+m hold the same 1,000 rows
+# ('same_rows'). 'narrow' picks them in the first 100,000 rows of the hot scope (20 operations, as the latency phase does by operation),
+# 'wide' in all 1,000,000; 'time_wide_as_harness' starts anywhere, as the latency phase does by time. Half are first pages, half
+# continuations. Four rounds, the cell order reversed in every other round; each cell 3,000 calls with 1 caller and 4,000 with 8.
+# Per call: heap_hit/heap_read and index_hit/index_read are blocks found in shared buffers or read into them (pg_statio_user_tables),
+# server_cpu is the container's cgroup CPU time, device_read_bytes is its block-device reads. No SELECT 1 baseline was taken.
+# The plans are auto_explain's, of the statements as the reader sent them. Their durations carry per-node timing and are not timings.
+# load_before=3.46 5.67 8.86
+thread_pool_spin_limit=default rounds=4
+show io_method=worker
+show data_checksums=on
+show shared_buffers=128MB
+show effective_io_concurrency=16
+show random_page_cost=4
+show work_mem=4MB
+show jit=on
+dataset=harness loaded rows | table_bytes | time_index_bytes | operation_index_bytes: 2000000 | 1489944576 | 105545728 | 124485632
+dataset=harness correlation of physical order with column (pg_stats): event_id | 0.499; observed_at_ms | 1.000; operation_id | 0.907
+dataset=harness paired cells checked: same first and last event of the page
+page dataset=harness cell=operation_narrow round=0 callers=1 samples=3000 p50_us=3542 p99_us=7255 client_cpu_us_per_call=8444 server_cpu_us_per_call=2962 heap_hit=177.6 heap_read=5.2 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=6.61 5.99 8.68 load_after=6.98 6.11 8.68
+page dataset=harness cell=operation_narrow round=0 callers=8 samples=4000 p50_us=8050 p99_us=16770 client_cpu_us_per_call=4472 server_cpu_us_per_call=3728 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=8.75 6.49 8.79 load_after=8.75 6.49 8.79
+explain dataset=harness cell=operation_narrow page=first
+  duration: 33.334 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $5 AND operation_id = $1 AND item_ordinal >= $2 AND item_ordinal <= $3 ORDER BY web3_audit_events.item_ordinal, web3_audit_events.event_id LIMIT $4
+    Query Parameters: $1 = 'big-10', $2 = '933', $3 = '2147483647', $4 = '1001', $5 = 'tenant-hot'
+    Limit  (cost=0.43..397.14 rows=101 width=295) (actual time=0.128..23.448 rows=1001.00 loops=1)
+      Buffers: shared hit=188 read=5
+      I/O Timings: shared read=0.214
+      ->  Index Scan using ix_web3_audit_events_scope_operation_item_event on web3_audit_events  (cost=0.43..397.14 rows=101 width=295) (actual time=0.113..9.363 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND ((operation_id)::text = 'big-10'::text) AND (item_ordinal >= 933) AND (item_ordinal <= 2147483647))
+            Index Searches: 1
+            Buffers: shared hit=188 read=5
+            I/O Timings: shared read=0.214
+explain dataset=harness cell=operation_narrow page=continuation
+  duration: 33.821 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND operation_id = $1 AND (item_ordinal, event_id) > ($2, $3) AND item_ordinal <= $4 ORDER BY web3_audit_events.item_ordinal, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = 'big-10', $2 = '1932', $3 = 'evt-00051932', $4 = '2147483647', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..296.06 rows=75 width=295) (actual time=0.033..24.231 rows=1001.00 loops=1)
+      Buffers: shared hit=193
+      ->  Index Scan using ix_web3_audit_events_scope_operation_item_event on web3_audit_events  (cost=0.43..296.06 rows=75 width=295) (actual time=0.023..9.581 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND ((operation_id)::text = 'big-10'::text) AND (ROW(item_ordinal, (event_id)::text) > ROW(1932, 'evt-00051932'::text)) AND (item_ordinal <= 2147483647))
+            Index Searches: 1
+            Buffers: shared hit=193
+page dataset=harness cell=time_narrow_same_rows round=0 callers=1 samples=3000 p50_us=3512 p99_us=6508 client_cpu_us_per_call=8699 server_cpu_us_per_call=2976 heap_hit=177.7 heap_read=5.2 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=7.86 6.37 8.72 load_after=7.88 6.43 8.72
+page dataset=harness cell=time_narrow_same_rows round=0 callers=8 samples=4000 p50_us=8101 p99_us=17266 client_cpu_us_per_call=4436 server_cpu_us_per_call=3754 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=7.57 6.39 8.69 load_after=9.13 6.73 8.79
+explain dataset=harness cell=time_narrow_same_rows page=first
+  duration: 32.643 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $4 AND observed_at_ms >= $1 AND observed_at_ms < $2 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $3
+    Query Parameters: $1 = '1796083250933', $2 = '1796086800000', $3 = '1001', $4 = 'tenant-hot'
+    Limit  (cost=0.43..798.64 rows=1001 width=295) (actual time=0.142..22.753 rows=1001.00 loops=1)
+      Buffers: shared hit=193
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..750021.66 rows=940568 width=295) (actual time=0.130..8.602 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083250933'::bigint) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=193
+explain dataset=harness cell=time_narrow_same_rows page=continuation
+  duration: 26.446 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND observed_at_ms >= $1 AND (observed_at_ms, event_id) > ($2, $3) AND observed_at_ms < $4 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = '1796083251932', $2 = '1796083251932', $3 = 'evt-00051932', $4 = '1796086800000', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..843.94 rows=1001 width=295) (actual time=0.037..18.294 rows=1001.00 loops=1)
+      Buffers: shared hit=193
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..749618.52 rows=889578 width=295) (actual time=0.026..7.172 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083251932'::bigint) AND (ROW(observed_at_ms, (event_id)::text) > ROW('1796083251932'::bigint, 'evt-00051932'::text)) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=193
+page dataset=harness cell=time_wide_as_harness round=0 callers=1 samples=3000 p50_us=7061 p99_us=13209 client_cpu_us_per_call=14031 server_cpu_us_per_call=6267 heap_hit=16.2 heap_read=166.6 index_hit=3.2 index_read=7.0 device_read_bytes=0 load_before=11.51 7.32 8.96 load_after=11.52 7.59 9.01
+page dataset=harness cell=time_wide_as_harness round=0 callers=8 samples=4000 p50_us=14922 p99_us=27033 client_cpu_us_per_call=6819 server_cpu_us_per_call=7042 heap_hit=16.9 heap_read=165.9 index_hit=3.2 index_read=6.9 device_read_bytes=0 load_before=12.44 7.84 9.09 load_after=13.12 8.06 9.15
+explain dataset=harness cell=time_wide_as_harness page=first
+  duration: 37.604 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $4 AND observed_at_ms >= $1 AND observed_at_ms < $2 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $3
+    Query Parameters: $1 = '1796083977516', $2 = '1796086800000', $3 = '1001', $4 = 'tenant-hot'
+    Limit  (cost=0.43..2483.69 rows=1001 width=295) (actual time=0.130..27.604 rows=1001.00 loops=1)
+      Buffers: shared hit=2 read=191
+      I/O Timings: shared read=4.279
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..530810.46 rows=213969 width=295) (actual time=0.118..13.751 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083977516'::bigint) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=2 read=191
+            I/O Timings: shared read=4.279
+explain dataset=harness cell=time_wide_as_harness page=continuation
+  duration: 35.999 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND observed_at_ms >= $1 AND (observed_at_ms, event_id) > ($2, $3) AND observed_at_ms < $4 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = '1796083978515', $2 = '1796083978515', $3 = 'evt-00778515', $4 = '1796086800000', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..3485.44 rows=1001 width=295) (actual time=0.039..26.349 rows=1001.00 loops=1)
+      Buffers: shared hit=4 read=189
+      I/O Timings: shared read=3.903
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..159287.23 rows=45752 width=295) (actual time=0.026..13.103 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083978515'::bigint) AND (ROW(observed_at_ms, (event_id)::text) > ROW('1796083978515'::bigint, 'evt-00778515'::text)) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=4 read=189
+            I/O Timings: shared read=3.903
+page dataset=harness cell=time_wide_as_harness round=1 callers=1 samples=3000 p50_us=6550 p99_us=10867 client_cpu_us_per_call=13735 server_cpu_us_per_call=5864 heap_hit=16.1 heap_read=166.7 index_hit=3.2 index_read=7.0 device_read_bytes=0 load_before=13.00 8.19 9.18 load_after=12.36 8.36 9.22
+page dataset=harness cell=time_wide_as_harness round=1 callers=8 samples=4000 p50_us=15290 p99_us=28686 client_cpu_us_per_call=6392 server_cpu_us_per_call=7081 heap_hit=16.9 heap_read=165.9 index_hit=3.2 index_read=6.9 device_read_bytes=0 load_before=11.53 8.25 9.18 load_after=12.88 8.66 9.30
+page dataset=harness cell=time_narrow_same_rows round=1 callers=1 samples=3000 p50_us=3626 p99_us=7098 client_cpu_us_per_call=8607 server_cpu_us_per_call=3002 heap_hit=177.6 heap_read=5.2 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=13.77 8.91 9.38 load_after=13.05 8.92 9.37
+page dataset=harness cell=time_narrow_same_rows round=1 callers=8 samples=4000 p50_us=8100 p99_us=17274 client_cpu_us_per_call=4469 server_cpu_us_per_call=3754 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=12.33 8.83 9.35 load_after=13.02 9.04 9.41
+page dataset=harness cell=operation_narrow round=1 callers=1 samples=3000 p50_us=3167 p99_us=6208 client_cpu_us_per_call=7781 server_cpu_us_per_call=2699 heap_hit=177.7 heap_read=5.1 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=13.90 9.28 9.49 load_after=12.77 9.19 9.45
+page dataset=harness cell=operation_narrow round=1 callers=8 samples=4000 p50_us=8350 p99_us=17948 client_cpu_us_per_call=3701 server_cpu_us_per_call=3509 heap_hit=177.4 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=12.39 9.17 9.45 load_after=13.96 9.55 9.57
+page dataset=harness cell=operation_narrow round=2 callers=1 samples=3000 p50_us=3524 p99_us=7278 client_cpu_us_per_call=8101 server_cpu_us_per_call=2866 heap_hit=177.7 heap_read=5.1 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=14.69 9.78 9.64 load_after=13.89 9.77 9.64
+page dataset=harness cell=operation_narrow round=2 callers=8 samples=4000 p50_us=7857 p99_us=16758 client_cpu_us_per_call=3782 server_cpu_us_per_call=3488 heap_hit=177.4 heap_read=5.4 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=13.01 9.65 9.60 load_after=14.05 9.92 9.69
+page dataset=harness cell=time_narrow_same_rows round=2 callers=1 samples=3000 p50_us=3185 p99_us=6139 client_cpu_us_per_call=7972 server_cpu_us_per_call=2711 heap_hit=177.6 heap_read=5.2 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=15.09 10.21 9.78 load_after=14.01 10.14 9.76
+page dataset=harness cell=time_narrow_same_rows round=2 callers=8 samples=4000 p50_us=7435 p99_us=16426 client_cpu_us_per_call=3925 server_cpu_us_per_call=3461 heap_hit=177.4 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=13.12 10.02 9.73 load_after=13.68 10.18 9.78
+page dataset=harness cell=time_wide_as_harness round=2 callers=1 samples=3000 p50_us=6188 p99_us=10477 client_cpu_us_per_call=12758 server_cpu_us_per_call=5517 heap_hit=16.1 heap_read=166.7 index_hit=3.2 index_read=7.0 device_read_bytes=0 load_before=14.34 10.38 9.85 load_after=12.67 10.26 9.82
+page dataset=harness cell=time_wide_as_harness round=2 callers=8 samples=4000 p50_us=13712 p99_us=26846 client_cpu_us_per_call=6041 server_cpu_us_per_call=6503 heap_hit=17.1 heap_read=165.7 index_hit=3.2 index_read=6.9 device_read_bytes=0 load_before=11.89 10.14 9.78 load_after=12.70 10.33 9.85
+page dataset=harness cell=time_wide_as_harness round=3 callers=1 samples=3000 p50_us=6004 p99_us=9795 client_cpu_us_per_call=12687 server_cpu_us_per_call=5410 heap_hit=16.1 heap_read=166.7 index_hit=3.2 index_read=7.0 device_read_bytes=0 load_before=13.36 10.54 9.92 load_after=12.08 10.42 9.89
+page dataset=harness cell=time_wide_as_harness round=3 callers=8 samples=4000 p50_us=14000 p99_us=26906 client_cpu_us_per_call=5842 server_cpu_us_per_call=6645 heap_hit=17.0 heap_read=165.8 index_hit=3.2 index_read=6.9 device_read_bytes=0 load_before=11.52 10.33 9.87 load_after=12.12 10.48 9.92
+page dataset=harness cell=time_narrow_same_rows round=3 callers=1 samples=3000 p50_us=3178 p99_us=6181 client_cpu_us_per_call=7866 server_cpu_us_per_call=2719 heap_hit=177.7 heap_read=5.1 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=12.91 10.67 9.98 load_after=12.00 10.55 9.95
+page dataset=harness cell=time_narrow_same_rows round=3 callers=8 samples=4000 p50_us=9956 p99_us=25107 client_cpu_us_per_call=2978 server_cpu_us_per_call=3762 heap_hit=177.4 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=11.28 10.42 9.91 load_after=13.18 10.83 10.05
+page dataset=harness cell=operation_narrow round=3 callers=1 samples=3000 p50_us=6081 p99_us=14021 client_cpu_us_per_call=5420 server_cpu_us_per_call=4014 heap_hit=177.6 heap_read=5.2 index_hit=9.9 index_read=0.2 device_read_bytes=75 load_before=15.72 11.45 10.26 load_after=20.18 12.76 10.72
+page dataset=harness cell=operation_narrow round=3 callers=8 samples=4000 p50_us=12746 p99_us=35492 client_cpu_us_per_call=2158 server_cpu_us_per_call=4034 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=22.09 13.28 10.89 load_after=25.37 14.10 11.18
+dataset=wide loaded rows | table_bytes | time_index_bytes | operation_index_bytes: 2000000 | 1489944576 | 105545728 | 139100160
+dataset=wide correlation of physical order with column (pg_stats): event_id | 0.497; observed_at_ms | 1.000; operation_id | 0.208
+dataset=wide paired cells checked: same first and last event of the page
+page dataset=wide cell=operation_narrow round=0 callers=1 samples=3000 p50_us=3782 p99_us=8220 client_cpu_us_per_call=8168 server_cpu_us_per_call=3014 heap_hit=177.6 heap_read=5.2 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=28.90 19.81 13.78 load_after=26.56 19.60 13.78
+page dataset=wide cell=operation_narrow round=0 callers=8 samples=4000 p50_us=9498 p99_us=22329 client_cpu_us_per_call=3180 server_cpu_us_per_call=3596 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=18 load_before=24.83 19.36 13.73 load_after=25.49 19.59 13.83
+explain dataset=wide cell=operation_narrow page=first
+  duration: 31.223 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $5 AND operation_id = $1 AND item_ordinal >= $2 AND item_ordinal <= $3 ORDER BY web3_audit_events.item_ordinal, web3_audit_events.event_id LIMIT $4
+    Query Parameters: $1 = 'big-10', $2 = '933', $3 = '2147483647', $4 = '1001', $5 = 'tenant-hot'
+    Limit  (cost=0.43..3902.95 rows=998 width=294) (actual time=0.227..21.956 rows=1001.00 loops=1)
+      Buffers: shared hit=188 read=5
+      I/O Timings: shared read=0.089
+      ->  Index Scan using ix_web3_audit_events_scope_operation_item_event on web3_audit_events  (cost=0.43..3902.95 rows=998 width=294) (actual time=0.215..9.015 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND ((operation_id)::text = 'big-10'::text) AND (item_ordinal >= 933) AND (item_ordinal <= 2147483647))
+            Index Searches: 1
+            Buffers: shared hit=188 read=5
+            I/O Timings: shared read=0.089
+explain dataset=wide cell=operation_narrow page=continuation
+  duration: 30.399 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND operation_id = $1 AND (item_ordinal, event_id) > ($2, $3) AND item_ordinal <= $4 ORDER BY web3_audit_events.item_ordinal, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = 'big-10', $2 = '1932', $3 = 'evt-00051932', $4 = '2147483647', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..2947.75 rows=753 width=294) (actual time=0.043..21.330 rows=1001.00 loops=1)
+      Buffers: shared hit=193
+      ->  Index Scan using ix_web3_audit_events_scope_operation_item_event on web3_audit_events  (cost=0.43..2947.75 rows=753 width=294) (actual time=0.030..7.870 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND ((operation_id)::text = 'big-10'::text) AND (ROW(item_ordinal, (event_id)::text) > ROW(1932, 'evt-00051932'::text)) AND (item_ordinal <= 2147483647))
+            Index Searches: 1
+            Buffers: shared hit=193
+page dataset=wide cell=time_narrow_same_rows round=0 callers=1 samples=3000 p50_us=3485 p99_us=7229 client_cpu_us_per_call=8060 server_cpu_us_per_call=2895 heap_hit=177.6 heap_read=5.2 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=25.21 19.63 13.88 load_after=23.29 19.46 13.91
+page dataset=wide cell=time_narrow_same_rows round=0 callers=8 samples=4000 p50_us=10078 p99_us=23481 client_cpu_us_per_call=3081 server_cpu_us_per_call=3861 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=23.29 19.46 13.91 load_after=23.74 19.61 13.99
+explain dataset=wide cell=time_narrow_same_rows page=first
+  duration: 41.061 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $4 AND observed_at_ms >= $1 AND observed_at_ms < $2 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $3
+    Query Parameters: $1 = '1796083250933', $2 = '1796086800000', $3 = '1001', $4 = 'tenant-hot'
+    Limit  (cost=0.43..792.70 rows=1001 width=294) (actual time=0.363..29.125 rows=1001.00 loops=1)
+      Buffers: shared hit=193
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..749531.06 rows=947000 width=294) (actual time=0.218..11.763 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083250933'::bigint) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=193
+explain dataset=wide cell=time_narrow_same_rows page=continuation
+  duration: 39.768 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND observed_at_ms >= $1 AND (observed_at_ms, event_id) > ($2, $3) AND observed_at_ms < $4 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = '1796083251932', $2 = '1796083251932', $3 = 'evt-00051932', $4 = '1796086800000', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..837.35 rows=1001 width=294) (actual time=0.038..28.106 rows=1001.00 loops=1)
+      Buffers: shared hit=193
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..749141.99 rows=896007 width=294) (actual time=0.025..10.355 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083251932'::bigint) AND (ROW(observed_at_ms, (event_id)::text) > ROW('1796083251932'::bigint, 'evt-00051932'::text)) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=193
+page dataset=wide cell=operation_wide round=0 callers=1 samples=3000 p50_us=8667 p99_us=20100 client_cpu_us_per_call=10260 server_cpu_us_per_call=7265 heap_hit=20.9 heap_read=161.9 index_hit=3.6 index_read=9.3 device_read_bytes=0 load_before=24.11 19.84 14.13 load_after=24.85 20.38 14.49
+page dataset=wide cell=operation_wide round=0 callers=8 samples=4000 p50_us=19234 p99_us=46234 client_cpu_us_per_call=3040 server_cpu_us_per_call=7410 heap_hit=21.0 heap_read=161.8 index_hit=3.6 index_read=9.3 device_read_bytes=168 load_before=25.66 20.62 14.60 load_after=28.05 21.29 14.88
+explain dataset=wide cell=operation_wide page=first
+  duration: 47.881 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $5 AND operation_id = $1 AND item_ordinal >= $2 AND item_ordinal <= $3 ORDER BY web3_audit_events.item_ordinal, web3_audit_events.event_id LIMIT $4
+    Query Parameters: $1 = 'big-08', $2 = '161', $3 = '2147483647', $4 = '1001', $5 = 'tenant-hot'
+    Limit  (cost=0.43..3913.56 rows=1001 width=294) (actual time=0.230..31.830 rows=1001.00 loops=1)
+      Buffers: shared hit=2 read=190
+      I/O Timings: shared read=4.691
+      ->  Index Scan using ix_web3_audit_events_scope_operation_item_event on web3_audit_events  (cost=0.43..4656.31 rows=1191 width=294) (actual time=0.211..15.805 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND ((operation_id)::text = 'big-08'::text) AND (item_ordinal >= 161) AND (item_ordinal <= 2147483647))
+            Index Searches: 1
+            Buffers: shared hit=2 read=190
+            I/O Timings: shared read=4.691
+explain dataset=wide cell=operation_wide page=continuation
+  duration: 55.970 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND operation_id = $1 AND (item_ordinal, event_id) > ($2, $3) AND item_ordinal <= $4 ORDER BY web3_audit_events.item_ordinal, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = 'big-08', $2 = '1160', $3 = 'evt-00041160', $4 = '2147483647', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..3693.32 rows=944 width=294) (actual time=0.100..39.324 rows=1001.00 loops=1)
+      Buffers: shared hit=4 read=189
+      I/O Timings: shared read=9.755
+      ->  Index Scan using ix_web3_audit_events_scope_operation_item_event on web3_audit_events  (cost=0.43..3693.32 rows=944 width=294) (actual time=0.061..21.902 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND ((operation_id)::text = 'big-08'::text) AND (ROW(item_ordinal, (event_id)::text) > ROW(1160, 'evt-00041160'::text)) AND (item_ordinal <= 2147483647))
+            Index Searches: 1
+            Buffers: shared hit=4 read=189
+            I/O Timings: shared read=9.755
+page dataset=wide cell=time_wide_same_rows round=0 callers=1 samples=3000 p50_us=6992 p99_us=14699 client_cpu_us_per_call=12335 server_cpu_us_per_call=6271 heap_hit=21.4 heap_read=161.4 index_hit=3.4 index_read=6.8 device_read_bytes=1673 load_before=28.86 21.68 15.07 load_after=24.27 21.22 15.10
+page dataset=wide cell=time_wide_same_rows round=0 callers=8 samples=4000 p50_us=17186 p99_us=41091 client_cpu_us_per_call=4763 server_cpu_us_per_call=6882 heap_hit=21.3 heap_read=161.5 index_hit=3.4 index_read=6.8 device_read_bytes=228 load_before=22.88 20.98 15.05 load_after=23.88 21.26 15.21
+explain dataset=wide cell=time_wide_same_rows page=first
+  duration: 43.074 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $4 AND observed_at_ms >= $1 AND observed_at_ms < $2 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $3
+    Query Parameters: $1 = '1796083240161', $2 = '1796086800000', $3 = '1001', $4 = 'tenant-hot'
+    Limit  (cost=0.43..784.15 rows=1001 width=294) (actual time=0.129..31.864 rows=1001.00 loops=1)
+      Buffers: shared hit=2 read=190
+      I/O Timings: shared read=4.689
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..750104.78 rows=958062 width=294) (actual time=0.116..15.762 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083240161'::bigint) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=2 read=190
+            I/O Timings: shared read=4.689
+explain dataset=wide cell=time_wide_same_rows page=continuation
+  duration: 50.101 ms  plan:
+    Query Text: SELECT scope AS a, event_id AS b, producer AS c, operation_id AS d, item_ordinal AS e, attempt_id AS f, kind AS g, observed_at_ms AS h, parent_event_id AS i, disposition AS j, outcome AS k, action_withheld AS l, content_fingerprint AS m, schema_version AS n FROM web3_audit_events WHERE scope = $6 AND observed_at_ms >= $1 AND (observed_at_ms, event_id) > ($2, $3) AND observed_at_ms < $4 ORDER BY web3_audit_events.observed_at_ms, web3_audit_events.event_id LIMIT $5
+    Query Parameters: $1 = '1796083241160', $2 = '1796083241160', $3 = 'evt-00041160', $4 = '1796086800000', $5 = '1001', $6 = 'tenant-hot'
+    Limit  (cost=0.43..819.30 rows=1001 width=294) (actual time=0.035..37.792 rows=1001.00 loops=1)
+      Buffers: shared hit=4 read=189
+      I/O Timings: shared read=5.616
+      ->  Index Scan using ix_web3_audit_events_scope_observed_event on web3_audit_events  (cost=0.43..750285.05 rows=917153 width=294) (actual time=0.023..18.534 rows=1001.00 loops=1)
+            Index Cond: (((scope)::text = 'tenant-hot'::text) AND (observed_at_ms >= '1796083241160'::bigint) AND (ROW(observed_at_ms, (event_id)::text) > ROW('1796083241160'::bigint, 'evt-00041160'::text)) AND (observed_at_ms < '1796086800000'::bigint))
+            Index Searches: 1
+            Buffers: shared hit=4 read=189
+            I/O Timings: shared read=5.616
+page dataset=wide cell=time_wide_same_rows round=1 callers=1 samples=3000 p50_us=7887 p99_us=17309 client_cpu_us_per_call=11419 server_cpu_us_per_call=6822 heap_hit=21.4 heap_read=161.4 index_hit=3.4 index_read=6.8 device_read_bytes=0 load_before=25.12 21.63 15.39 load_after=23.94 21.71 15.59
+page dataset=wide cell=time_wide_same_rows round=1 callers=8 samples=4000 p50_us=14116 p99_us=27156 client_cpu_us_per_call=5612 server_cpu_us_per_call=6599 heap_hit=21.4 heap_read=161.4 index_hit=3.4 index_read=6.7 device_read_bytes=264 load_before=22.34 21.42 15.53 load_after=22.31 21.43 15.57
+page dataset=wide cell=operation_wide round=1 callers=1 samples=3000 p50_us=6714 p99_us=13547 client_cpu_us_per_call=12749 server_cpu_us_per_call=6021 heap_hit=20.9 heap_read=161.9 index_hit=3.6 index_read=9.3 device_read_bytes=0 load_before=19.74 20.91 15.46 load_after=17.88 20.41 15.41
+page dataset=wide cell=operation_wide round=1 callers=8 samples=4000 p50_us=15018 p99_us=32983 client_cpu_us_per_call=4820 server_cpu_us_per_call=6928 heap_hit=21.1 heap_read=161.7 index_hit=3.6 index_read=9.3 device_read_bytes=1175 load_before=16.76 20.14 15.35 load_after=19.75 20.65 15.56
+page dataset=wide cell=time_narrow_same_rows round=1 callers=1 samples=3000 p50_us=6018 p99_us=14811 client_cpu_us_per_call=5281 server_cpu_us_per_call=3983 heap_hit=177.6 heap_read=5.2 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=26.94 22.16 16.11 load_after=27.64 22.66 16.41
+page dataset=wide cell=time_narrow_same_rows round=1 callers=8 samples=4000 p50_us=9742 p99_us=23013 client_cpu_us_per_call=2979 server_cpu_us_per_call=3825 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=27.64 22.66 16.41 load_after=28.95 23.01 16.56
+page dataset=wide cell=operation_narrow round=1 callers=1 samples=3000 p50_us=3268 p99_us=6488 client_cpu_us_per_call=7973 server_cpu_us_per_call=2726 heap_hit=177.6 heap_read=5.2 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=25.43 22.45 16.44 load_after=23.07 22.04 16.37
+page dataset=wide cell=operation_narrow round=1 callers=8 samples=4000 p50_us=9912 p99_us=25539 client_cpu_us_per_call=2743 server_cpu_us_per_call=3834 heap_hit=177.3 heap_read=5.6 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=23.07 22.04 16.37 load_after=23.69 22.21 16.49
+page dataset=wide cell=operation_narrow round=2 callers=1 samples=3000 p50_us=3472 p99_us=9435 client_cpu_us_per_call=7637 server_cpu_us_per_call=2891 heap_hit=177.6 heap_read=5.2 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=22.12 21.90 16.42 load_after=20.03 21.46 16.33
+page dataset=wide cell=operation_narrow round=2 callers=8 samples=4000 p50_us=7777 p99_us=17278 client_cpu_us_per_call=3795 server_cpu_us_per_call=3554 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=18.91 21.21 16.28 load_after=19.88 21.37 16.36
+page dataset=wide cell=time_narrow_same_rows round=2 callers=1 samples=3000 p50_us=3192 p99_us=6596 client_cpu_us_per_call=7750 server_cpu_us_per_call=2696 heap_hit=177.6 heap_read=5.2 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=20.05 21.38 16.39 load_after=18.43 20.99 16.31
+page dataset=wide cell=time_narrow_same_rows round=2 callers=8 samples=4000 p50_us=7718 p99_us=17074 client_cpu_us_per_call=3767 server_cpu_us_per_call=3462 heap_hit=177.4 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=18.31 20.92 16.32 load_after=19.01 21.02 16.37
+page dataset=wide cell=operation_wide round=2 callers=1 samples=3000 p50_us=6034 p99_us=10107 client_cpu_us_per_call=12593 server_cpu_us_per_call=5366 heap_hit=20.9 heap_read=161.9 index_hit=3.6 index_read=9.3 device_read_bytes=0 load_before=19.57 21.11 16.43 load_after=16.43 20.29 16.26
+page dataset=wide cell=operation_wide round=2 callers=8 samples=4000 p50_us=14206 p99_us=29315 client_cpu_us_per_call=5921 server_cpu_us_per_call=6587 heap_hit=21.0 heap_read=161.8 index_hit=3.6 index_read=9.3 device_read_bytes=0 load_before=15.35 20.00 16.19 load_after=15.56 19.97 16.20
+page dataset=wide cell=time_wide_same_rows round=2 callers=1 samples=3000 p50_us=6533 p99_us=17388 client_cpu_us_per_call=13962 server_cpu_us_per_call=6060 heap_hit=21.4 heap_read=161.4 index_hit=3.4 index_read=6.8 device_read_bytes=0 load_before=13.79 19.44 16.06 load_after=12.85 18.86 15.94
+page dataset=wide cell=time_wide_same_rows round=2 callers=8 samples=4000 p50_us=15243 p99_us=36529 client_cpu_us_per_call=5796 server_cpu_us_per_call=6969 heap_hit=21.5 heap_read=161.3 index_hit=3.4 index_read=6.8 device_read_bytes=0 load_before=13.42 18.88 15.97 load_after=15.25 19.08 16.06
+page dataset=wide cell=time_wide_same_rows round=3 callers=1 samples=3000 p50_us=7616 p99_us=16345 client_cpu_us_per_call=13997 server_cpu_us_per_call=6703 heap_hit=21.4 heap_read=161.4 index_hit=3.4 index_read=6.8 device_read_bytes=0 load_before=15.87 19.15 16.10 load_after=14.95 18.67 16.02
+page dataset=wide cell=time_wide_same_rows round=3 callers=8 samples=4000 p50_us=15490 p99_us=30225 client_cpu_us_per_call=5796 server_cpu_us_per_call=6956 heap_hit=21.4 heap_read=161.4 index_hit=3.4 index_read=6.8 device_read_bytes=0 load_before=14.32 18.48 15.97 load_after=15.10 18.51 16.01
+page dataset=wide cell=operation_wide round=3 callers=1 samples=3000 p50_us=6469 p99_us=12371 client_cpu_us_per_call=13248 server_cpu_us_per_call=5780 heap_hit=20.9 heap_read=161.9 index_hit=3.6 index_read=9.3 device_read_bytes=0 load_before=15.58 18.55 16.04 load_after=13.35 17.85 15.86
+page dataset=wide cell=operation_wide round=3 callers=8 samples=4000 p50_us=14494 p99_us=28693 client_cpu_us_per_call=5781 server_cpu_us_per_call=6835 heap_hit=21.0 heap_read=161.9 index_hit=3.6 index_read=9.3 device_read_bytes=0 load_before=12.68 17.64 15.80 load_after=14.27 17.81 15.88
+page dataset=wide cell=time_narrow_same_rows round=3 callers=1 samples=3000 p50_us=3552 p99_us=7391 client_cpu_us_per_call=8420 server_cpu_us_per_call=2968 heap_hit=177.6 heap_read=5.2 index_hit=10.0 index_read=0.2 device_read_bytes=0 load_before=14.01 17.70 15.85 load_after=13.00 17.36 15.77
+page dataset=wide cell=time_narrow_same_rows round=3 callers=8 samples=4000 p50_us=8494 p99_us=18462 client_cpu_us_per_call=3819 server_cpu_us_per_call=3580 heap_hit=177.4 heap_read=5.4 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=12.44 17.17 15.71 load_after=12.80 17.17 15.72
+page dataset=wide cell=operation_narrow round=3 callers=1 samples=3000 p50_us=3586 p99_us=7750 client_cpu_us_per_call=8292 server_cpu_us_per_call=2961 heap_hit=177.5 heap_read=5.3 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=13.38 17.22 15.74 load_after=12.51 16.83 15.64
+page dataset=wide cell=operation_narrow round=3 callers=8 samples=4000 p50_us=8687 p99_us=20139 client_cpu_us_per_call=3462 server_cpu_us_per_call=3710 heap_hit=177.3 heap_read=5.5 index_hit=9.9 index_read=0.2 device_read_bytes=0 load_before=12.51 16.83 15.64 load_after=14.15 17.10 15.73
+# load_after=14.06 17.03 15.72

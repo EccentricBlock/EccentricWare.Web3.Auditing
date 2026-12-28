@@ -1,0 +1,43 @@
+# spike techniques 2026-12-25T20:02Z
+# load_before=10.52 12.70 14.51
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+round_trip select_1 bytes_min=2280 bytes_med=2281 us_p50=393.4 us_p99=734.5 us_mean=406.0 n=600
+technique provider=postgres round=0 case=point_ef_linq bytes_min=55563 bytes_med=55563 us_p50=1193.4 us_p99=2191.4 us_mean=1254.7 n=1000
+technique provider=postgres round=0 case=point_ef_compiled bytes_min=39131 bytes_med=39877 us_p50=1183.9 us_p99=2687.3 us_mean=1271.7 n=1000
+technique provider=postgres round=0 case=point_ef_compiled_pooled bytes_min=5770 bytes_med=5775 us_p50=609.7 us_p99=1104.5 us_mean=634.0 n=1000
+technique provider=postgres round=0 case=point_raw bytes_min=36714 bytes_med=36718 us_p50=638.9 us_p99=1324.8 us_mean=671.2 n=1000
+technique provider=postgres round=0 case=point_raw_pooled bytes_min=2963 bytes_med=2966 us_p50=598.0 us_p99=1183.5 us_mean=629.7 n=1000
+technique provider=postgres round=0 case=context_only_and_open bytes_min=33248 bytes_med=33248 us_p50=63.1 us_p99=317.0 us_mean=76.0 n=1000
+technique provider=postgres round=0 case=context_only_and_open_pooled bytes_min=112 bytes_med=112 us_p50=0.7 us_p99=1.9 us_mean=0.9 n=1000
+technique provider=postgres round=0 case=point_raw_prepared bytes_min=42435 bytes_med=42436 us_p50=585.9 us_p99=1789.4 us_mean=654.5 n=1000
+technique provider=postgres round=0 case=point_ef_compiled_prepared bytes_min=44426 bytes_med=44428 us_p50=515.7 us_p99=904.0 us_mean=533.0 n=1000
+technique provider=postgres round=0 case=page50_raw_prepared bytes_min=60814 bytes_med=60818 us_p50=590.6 us_p99=1044.6 us_mean=613.3 n=1000
+technique provider=postgres round=0 case=page50_ef_compiled_prepared bytes_min=72298 bytes_med=72299 us_p50=601.5 us_p99=1366.3 us_mean=636.4 n=1000
+technique provider=postgres round=1 case=page50_ef_compiled_prepared bytes_min=72298 bytes_med=72307 us_p50=592.0 us_p99=2071.0 us_mean=637.8 n=1000
+technique provider=postgres round=1 case=page50_raw_prepared bytes_min=60816 bytes_med=60816 us_p50=570.7 us_p99=948.9 us_mean=591.3 n=1000
+technique provider=postgres round=1 case=point_ef_compiled_prepared bytes_min=44430 bytes_med=44432 us_p50=503.4 us_p99=837.5 us_mean=519.2 n=1000
+technique provider=postgres round=1 case=point_raw_prepared bytes_min=42440 bytes_med=42440 us_p50=537.2 us_p99=973.9 us_mean=558.0 n=1000
+technique provider=postgres round=1 case=context_only_and_open_pooled bytes_min=115 bytes_med=115 us_p50=0.6 us_p99=1.5 us_mean=0.8 n=1000
+technique provider=postgres round=1 case=context_only_and_open bytes_min=33251 bytes_med=33251 us_p50=35.3 us_p99=74.6 us_mean=39.6 n=1000
+technique provider=postgres round=1 case=point_raw_pooled bytes_min=2965 bytes_med=2969 us_p50=502.1 us_p99=854.5 us_mean=517.5 n=1000
+technique provider=postgres round=1 case=point_raw bytes_min=36716 bytes_med=36721 us_p50=597.5 us_p99=1007.5 us_mean=616.5 n=1000
+technique provider=postgres round=1 case=point_ef_compiled_pooled bytes_min=5764 bytes_med=5770 us_p50=530.2 us_p99=908.6 us_mean=547.7 n=1000
+technique provider=postgres round=1 case=point_ef_compiled bytes_min=38708 bytes_med=38709 us_p50=608.4 us_p99=957.6 us_mean=630.4 n=1000
+technique provider=postgres round=1 case=point_ef_linq bytes_min=53939 bytes_med=53996 us_p50=743.3 us_p99=1309.8 us_mean=771.0 n=1000
+technique provider=sqlite round=0 case=point_ef_linq bytes_min=60550 bytes_med=60550 us_p50=175.9 us_p99=404.0 us_mean=191.8 n=1000
+# load_after=9.84 12.39 14.37

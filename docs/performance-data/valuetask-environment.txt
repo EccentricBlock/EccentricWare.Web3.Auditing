@@ -1,0 +1,70 @@
+Environment for the allocation re-measurement after `IAuditWriter.WriteAsync` changed to `ValueTask<AuditReceipt>`, 25 December 2026.
+Allocation is what these runs were for. Their timings are single runs on a shared machine and are not quoted in docs/performance.md.
+Local paths, host name, user names and the names of other users' processes are left out. <scratch> stands for a scratch directory.
+
+Hardware: Intel(R) Core(TM) Ultra 9 185H as a VMware guest, 16 virtual CPUs, 51,104 MB of memory. Kernel 7.0.0-56-generic, Ubuntu 26.04.1 LTS. SDK 10.0.116, runtime 10.0.16.
+Scratch directory for the file benchmarks: a new directory on the ext4 volume (AUDITING_BENCH_DIRECTORY), 97 per cent full at the time, deleted afterwards. The build and BenchmarkDotNet output were in a scratch tree under the temporary directory.
+Every run was started one at a time with nothing of this work running beside it. Other users' processes were running and were not stopped. The machine was not waited on: allocation does not depend on load.
+
+== memory-bdn ==
+before 2026-12-25T21:47:43Z 6.71 9.28 8.19 9/11352 977381
+after 2026-12-25T21:51:12Z 5.84 7.77 7.82 5/11386 1026734 exit 0
+mean CPU idle 65 per cent (41 samples)
+
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+11  0 10943192 3174012 890464 17705968   55  125  2159  5967 27606   15 29 11 60  0  0  0
+ 5  0 10940544 2909184 891324 17824604  156    0   156  1175 17945 14985 23  8 69  0  0  0
+18  0 10938796 2972740 896720 17827984   17    0    18 18046 29476 26527 38 13 49  0  0  0
+ 4  0 10938340 3108044 897844 17829600    5    0     6  1893 18532 15517 20  7 72  0  0  0
+ 5  0 10938008 3094440 898432 17830280    0    0     0    43 15785 11819 22  7 71  0  0  0
+ 4  0 10937576 3127676 899436 17830796    0    0     0    84 17779 15180 23  8 69  0  0  0
+10  0 10937556 3060460 900504 17840692    1    0     1  1574 23200 15286 29 11 60  0  0  0
+ 4  0 10937232 3062688 901084 17827560    0    0     0    44 12401 7149 18  6 75  0  0  0
+
+== retained ==
+before 2026-12-25T21:51:16Z 5.70 7.71 7.80 3/11389 1027421
+after 2026-12-25T21:51:24Z 5.36 7.57 7.76 6/11389 1028783 exit 0
+mean CPU idle 77 per cent (1 samples)
+
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 3  0 10937208 3270580 901108 17710592   55  125  2157  5965 27597   15 29 11 60  0  0  0
+
+== contended ==
+before 2026-12-25T21:51:24Z 5.36 7.57 7.76 6/11389 1028790
+after 2026-12-25T21:52:01Z 6.92 7.69 7.79 4/11414 1035418 exit 0
+mean CPU idle 57 per cent (7 samples)
+
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 5  0 10937208 3273104 901128 17711476   55  125  2157  5964 27596   15 29 11 60  0  0  0
+ 6  0 10935904 3085952 901416 17746328   15    0    15  3050 21132 12751 31 11 57  0  0  0
+
+== writers ==
+before 2026-12-25T21:52:01Z 6.92 7.69 7.79 4/11410 1035429
+after 2026-12-25T21:52:42Z 5.87 7.32 7.66 4/11402 1042674 exit 0
+mean CPU idle 71 per cent (8 samples)
+
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 4  0 10935896 3212060 901544 17720252   55  125  2156  5964 27595   15 29 11 60  0  0  0
+ 3  0 10935832 2785528 958188 18102740    0    0     1 14542 23517 18389 18 10 71  2  0  0
+
+== rotation1 ==
+before 2026-12-25T21:52:42Z 5.87 7.32 7.66 4/11401 1042690
+after 2026-12-25T21:52:49Z 5.66 7.23 7.62 9/11358 1044062 exit 0
+mean CPU idle 66 per cent (1 samples)
+
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 4  0 10935808 3203344 958400 17722408   55  125  2156  5965 27594   15 29 11 60  0  0  0
+
+== rotation2 ==
+before 2026-12-25T21:52:49Z 5.66 7.23 7.62 5/11353 1044071
+after 2026-12-25T21:52:58Z 5.77 7.22 7.62 4/11416 1045936 exit 0
+mean CPU idle 52 per cent (1 samples)
+
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 5  0 10935684 3308064 958508 17721032   55  125  2156  5965 27593   15 29 11 60  0  0  0

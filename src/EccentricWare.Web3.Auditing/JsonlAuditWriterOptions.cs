@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace EccentricWare.Web3.Auditing;
 
 /// <summary>
@@ -77,4 +79,12 @@ public sealed class JsonlAuditWriterOptions
     /// conflicting one. Outside this window, and after a restart, the file can contain duplicates. Must be positive.
     /// </summary>
     public int RecentKeyWindow { get; init; } = DefaultRecentKeyWindow;
+
+    /// <summary>
+    /// Where the writer logs its warnings, or <see langword="null"/> (the default) for no logging. It warns when something
+    /// degrades it, when retention fails and when it cannot open a file, never once per write, and never with anything of an
+    /// event, a path or an exception message. Create it under the category <c>EccentricWare.Web3.Auditing</c> to filter the
+    /// package's warnings together.
+    /// </summary>
+    public ILogger? Logger { get; init; }
 }

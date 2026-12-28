@@ -1,0 +1,16 @@
+# read-path index-cost 2026-12-27T14:45Z
+# load_before=24.15 19.16 19.95
+rows=500000 per insert; 'schema' is the primary key and both indexes, as the script creates them
+write_cost round=0 set=pk_only rows=500000 seconds=13.31 wal_bytes=464801008 index_bytes=43696128 table_bytes=409731072 load=25.41 19.68 20.11
+write_cost round=0 set=pk_operation rows=500000 seconds=15.54 wal_bytes=590806040 index_bytes=114589696 table_bytes=409731072 load=25.26 19.92 20.18
+write_cost round=0 set=pk_time rows=500000 seconds=15.71 wal_bytes=580609200 index_bytes=109559808 table_bytes=409731072 load=24.02 19.96 20.19
+write_cost round=0 set=schema rows=500000 seconds=20.08 wal_bytes=693173160 index_bytes=180453376 table_bytes=409731072 load=23.78 20.18 20.25
+write_cost round=1 set=schema rows=500000 seconds=20.37 wal_bytes=694300584 index_bytes=180453376 table_bytes=409731072 load=23.46 20.33 20.30
+write_cost round=1 set=pk_time rows=500000 seconds=15.98 wal_bytes=552803104 index_bytes=109559808 table_bytes=409731072 load=27.00 21.25 20.60
+write_cost round=1 set=pk_operation rows=500000 seconds=14.64 wal_bytes=595373896 index_bytes=114589696 table_bytes=409731072 load=25.77 21.27 20.62
+write_cost round=1 set=pk_only rows=500000 seconds=10.24 wal_bytes=464793040 index_bytes=43696128 table_bytes=409731072 load=23.89 21.01 20.54
+write_cost round=2 set=pk_only rows=500000 seconds=10.27 wal_bytes=465063208 index_bytes=43696128 table_bytes=409731072 load=23.22 20.97 20.53
+write_cost round=2 set=pk_operation rows=500000 seconds=14.85 wal_bytes=594931648 index_bytes=114589696 table_bytes=409731072 load=26.46 21.86 20.84
+write_cost round=2 set=pk_time rows=500000 seconds=14.37 wal_bytes=565949784 index_bytes=109559808 table_bytes=409731072 load=24.99 21.76 20.82
+write_cost round=2 set=schema rows=500000 seconds=18.31 wal_bytes=693130608 index_bytes=180453376 table_bytes=409731072 load=23.82 21.71 20.82
+# load_after=23.82 21.71 20.82

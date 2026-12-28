@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
 /// <summary>
@@ -40,9 +42,11 @@ public sealed class EfAuditWriterOptions
 
     /// <summary>
     /// The command timeout applied to the writer's contexts (<c>Database.SetCommandTimeout</c>). The writer rounds it up to whole
-    /// seconds before it calls EF Core, which would truncate it (200 ms would become 0, which providers read as no timeout). For SQLite
-    /// it also bounds how long each command waits for a database lock (each durability PRAGMA and the save), and because SQLite runs synchronously the calling thread is blocked
-    /// for that time. Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
+    /// seconds before it calls EF Core, which would truncate it (200 ms would become 0, which providers read as no timeout). With
+    /// <see cref="StrictDurabilityCheck"/> on PostgreSQL it also bounds the settings read and the COMMIT, which the provider would
+    /// otherwise time by the connection string. For SQLite it also bounds how long each command waits for a database lock (each durability PRAGMA and the save), and because SQLite runs synchronously the calling thread is blocked
+    /// for that time. It does not bound the wait for a connection, which the provider's connection timeout and the caller's token do.
+    /// Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
     /// </summary>
     public TimeSpan CommandTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 
@@ -57,8 +61,31 @@ public sealed class EfAuditWriterOptions
     /// <summary>
     /// For a provider other than SQLite: <see langword="true"/> says the host has verified that a successful save is a durable commit
     /// (for example PostgreSQL <c>synchronous_commit</c> and <c>fsync</c>), so the writer may return
-    /// <see cref="AuditReceiptStatus.Committed"/>. The writer cannot check it. The default <see langword="false"/> returns
-    /// <see cref="AuditReceiptStatus.Accepted"/>. SQLite ignores this setting: the writer verifies its own settings.
+    /// <see cref="AuditReceiptStatus.Committed"/>. The writer then takes the host's word. The default <see langword="false"/> returns
+    /// <see cref="AuditReceiptStatus.Accepted"/>. SQLite ignores this setting: the writer verifies its own settings. So does
+    /// PostgreSQL (<c>Npgsql.EntityFrameworkCore.PostgreSQL</c>) when <see cref="StrictDurabilityCheck"/> is set.
     /// </summary>
     public bool AssertDurableCommit { get; init; }
+
+    /// <summary>
+    /// For PostgreSQL (<c>Npgsql.EntityFrameworkCore.PostgreSQL</c>): <see langword="true"/> makes the writer save in an explicit
+    /// transaction, read <c>synchronous_commit</c>, <c>fsync</c> and <c>full_page_writes</c> in it at every write, and return
+    /// <see cref="AuditReceiptStatus.Committed"/> only when they are durable, whatever <see cref="AssertDurableCommit"/> says. A write
+    /// then takes three round trips to the server instead of one. The default <see langword="false"/> reads no setting and saves with
+    /// no explicit transaction, so COMMITTED rests on <see cref="AssertDurableCommit"/> alone. It changes nothing for SQLite or any
+    /// other provider.
+    /// </summary>
+    public bool StrictDurabilityCheck { get; init; }
+
+    /// <summary>
+    /// Where the writer logs its warnings, or <see langword="null"/> (the default) for no logging. It warns for an UNKNOWN receipt,
+    /// for a write stored without verified durability, for a saturated refusal and for a database it cannot use before the save,
+    /// never once per write, and never with anything of
+    /// an event, SQL text, a connection string or an exception message. Create it under the category
+    /// <c>EccentricWare.Web3.Auditing</c> to filter the package's warnings together.
+    /// </summary>
+    public ILogger? Logger { get; init; }
+
+    // The clock that spaces the warnings. Tests replace it.
+    internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 }

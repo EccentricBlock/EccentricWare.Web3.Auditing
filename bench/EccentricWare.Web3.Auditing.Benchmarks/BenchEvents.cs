@@ -7,15 +7,18 @@ internal static class BenchEvents
     private static readonly DateTimeOffset Observed = new(2026, 12, 23, 10, 30, 15, 123, TimeSpan.Zero);
 
     /// <summary>A representative decision: two findings, one gap, two evidence references, every decision input.</summary>
-    internal static Web3AuditEvent Create(int n) => new(
+    internal static Web3AuditEvent Create(int n) => Create("tenant-a", $"evt-{n:D8}", $"op-{n:D8}", 0, Observed, n);
+
+    /// <summary>The same decision under the identity and time given, for a table that is read back.</summary>
+    internal static Web3AuditEvent Create(string scope, string eventId, string operationId, int itemOrdinal, DateTimeOffset observedAt, int n) => new(
         Web3AuditEventKind.Decision,
-        "tenant-a",
+        scope,
         "security.engine",
-        $"evt-{n:D8}",
-        $"op-{n:D8}",
-        0,
+        eventId,
+        operationId,
+        itemOrdinal,
         "attempt-1",
-        Observed,
+        observedAt,
         disposition: AuditDisposition.Deny,
         comparison: AuditComparison.Mismatch,
         actionWithheld: true,

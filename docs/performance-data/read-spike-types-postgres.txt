@@ -1,0 +1,32 @@
+# spike types-postgres 2026-12-25T20:02Z
+# load_before=10.36 12.81 14.59
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+record_type provider=postgres record_bytes=562
+record_type provider=postgres round=0 type=text op=write bytes_min=49093 bytes_med=49123 us_p50=1546.2 us_p99=3124.0 us_mean=1640.1 n=300
+record_type provider=postgres round=0 type=text op=read_compare bytes_min=49572 bytes_med=49582 us_p50=1061.5 us_p99=2126.9 us_mean=1115.2 n=500
+record_type provider=postgres round=0 type=bytea op=write bytes_min=47944 bytes_med=47948 us_p50=1432.3 us_p99=2448.1 us_mean=1480.9 n=300
+record_type provider=postgres round=0 type=bytea op=read_compare bytes_min=49014 bytes_med=49023 us_p50=1064.8 us_p99=2082.4 us_mean=1127.0 n=500
+record_type provider=postgres round=1 type=bytea op=write bytes_min=47947 bytes_med=47948 us_p50=1655.3 us_p99=4699.5 us_mean=1798.4 n=300
+record_type provider=postgres round=1 type=bytea op=read_compare bytes_min=47989 bytes_med=48089 us_p50=1372.2 us_p99=5122.1 us_mean=1604.8 n=500
+record_type provider=postgres round=1 type=text op=write bytes_min=47724 bytes_med=47735 us_p50=1931.6 us_p99=3954.9 us_mean=2043.6 n=300
+record_type provider=postgres round=1 type=text op=read_compare bytes_min=48459 bytes_med=48460 us_p50=910.6 us_p99=4339.1 us_mean=1119.9 n=500
+record_type provider=postgres round=2 type=text op=write bytes_min=47421 bytes_med=47428 us_p50=1142.9 us_p99=2023.7 us_mean=1172.9 n=300
+record_type provider=postgres round=2 type=text op=read_compare bytes_min=48052 bytes_med=48063 us_p50=698.4 us_p99=1452.7 us_mean=734.9 n=500
+record_type provider=postgres round=2 type=bytea op=write bytes_min=46277 bytes_med=46287 us_p50=1086.8 us_p99=1970.2 us_mean=1112.1 n=300
+record_type provider=postgres round=2 type=bytea op=read_compare bytes_min=47495 bytes_med=47502 us_p50=686.7 us_p99=1315.1 us_mean=707.1 n=500
+# load_after=10.72 12.81 14.57

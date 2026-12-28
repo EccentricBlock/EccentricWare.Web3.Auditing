@@ -1,0 +1,23 @@
+# read-path environment 2026-12-27T16:34Z
+# load_before=5.60 8.36 11.59
+runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 server_gc=False
+logical_cpus=12 harness_cpus=4-15 cpu_model=Intel(R) Core(TM) Ultra 9 185H
+memory_kib=52330984
+docker_engine=29.10.2
+image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=0-3
+show data_directory=/var/lib/postgresql/18/docker
+show datcollate=en_US.utf8
+show fsync=on
+show full_page_writes=on
+show max_connections=100
+show max_wal_size=1GB
+show server_encoding=UTF8
+show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+show shared_buffers=128MB
+show synchronous_commit=on
+show synchronous_standby_names=
+show wal_sync_method=fdatasync
+data_directory_file_system=ext4 (an anonymous Docker volume)
+connection=loopback TCP through Docker's published port, no TLS, Npgsql pooling with the default Maximum Pool Size (100), no automatic preparation
+# load_after=5.60 8.36 11.59

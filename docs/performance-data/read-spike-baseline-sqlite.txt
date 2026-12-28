@@ -1,0 +1,16 @@
+# spike baseline-sqlite 2026-12-25T19:58Z
+# load_before=10.11 14.40 15.44
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+baseline provider=sqlite-wal op=ef_write_Committed bytes_min=70798 bytes_med=70798 us_p50=1776.5 us_p99=3493.8 us_mean=1835.7 n=500
+baseline provider=sqlite-wal op=ef_duplicate_retry bytes_min=146460 bytes_med=146460 us_p50=1122.1 us_p99=2357.2 us_mean=1257.5 n=150
+baseline provider=sqlite-wal op=resolution_read bytes_min=57029 bytes_med=57029 us_p50=368.7 us_p99=763.0 us_mean=417.1 n=500
+baseline provider=sqlite-wal op=naive_point_entity bytes_min=54749 bytes_med=54749 us_p50=352.1 us_p99=814.5 us_mean=393.4 n=500
+baseline provider=sqlite-wal op=naive_page_entity rows=50 bytes_min=155517 bytes_med=155561 us_p50=983.0 us_p99=1960.0 us_mean=1001.9 n=500
+baseline provider=sqlite-wal op=naive_page_entity rows=1000 bytes_min=2018438 bytes_med=2018469 us_p50=6703.6 us_p99=10496.5 us_mean=6767.0 n=100
+baseline provider=sqlite-delete op=ef_write_Committed bytes_min=75706 bytes_med=75709 us_p50=3671.6 us_p99=8749.0 us_mean=3906.4 n=500
+baseline provider=sqlite-delete op=ef_duplicate_retry bytes_min=153212 bytes_med=153947 us_p50=588.5 us_p99=1205.2 us_mean=621.3 n=150
+baseline provider=sqlite-delete op=resolution_read bytes_min=62788 bytes_med=62788 us_p50=166.1 us_p99=499.9 us_mean=195.3 n=500
+baseline provider=sqlite-delete op=naive_point_entity bytes_min=60652 bytes_med=60652 us_p50=172.3 us_p99=532.9 us_mean=201.0 n=500
+baseline provider=sqlite-delete op=naive_page_entity rows=50 bytes_min=163344 bytes_med=163344 us_p50=428.5 us_p99=1741.9 us_mean=495.9 n=500
+baseline provider=sqlite-delete op=naive_page_entity rows=1000 bytes_min=2037829 bytes_med=2037829 us_p50=4024.3 us_p99=7271.9 us_mean=4403.2 n=100
+# load_after=9.87 14.21 15.37

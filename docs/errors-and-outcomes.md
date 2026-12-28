@@ -67,9 +67,20 @@ Dropping the audit record because the event could not be built is an evidence ga
 | `MaxEvents` or `MaxTotalBytes` is zero or negative, or `MaxEventBytes` is below 128 | `ArgumentOutOfRangeException` (parameter names the setting) |
 | `MaxEventBytes` is larger than `MaxTotalBytes` | `ArgumentOutOfRangeException` (parameter `options`) |
 | `WriterId` is not a valid identifier | `ArgumentException` |
-| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before a task is returned |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before anything is returned |
 
 `WriteAsync` does not throw for cancellation, duplicates, conflicts or size. It returns a receipt.
+
+### `LogMirrorAuditWriter`
+
+| Condition | Exception |
+| --- | --- |
+| `options` or its `LoggerFactory` is `null` | `ArgumentNullException` |
+| `Content` is not a defined value | `ArgumentOutOfRangeException` (parameter `Content`) |
+| `WriterId` is not a valid identifier | `ArgumentException` |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before anything is returned |
+
+An exception from the factory while it creates the logger reaches the caller of the constructor. `WriteAsync` does not throw for the logger: what it throws becomes an UNKNOWN receipt ([below](#receipt-outcomes-from-the-log-mirror)).
 
 ### `JsonlAuditWriter`
 
@@ -80,8 +91,8 @@ Dropping the audit record because the event could not be built is an evidence ga
 | `DirectoryPath` is empty or white space; `WriterId` is not a valid identifier | `ArgumentException` |
 | `MaxEventBytes` is below 128, `MaxFileBytes` is below `MaxEventBytes` plus one, `MaxTotalBytes` is below `MaxFileBytes`, `MaxFileAge` is not positive, `MaxWaitingWrites` is negative or `RecentKeyWindow` is not positive | `ArgumentOutOfRangeException` (parameter names the setting) |
 | Another writer owns the directory, or the directory or lock file cannot be created, or the directory cannot be listed | `IOException`, or `UnauthorizedAccessException` for a permission failure. The lock is released and nothing is written |
-| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before a task is returned |
-| `WriteAsync` after `Dispose` | `ObjectDisposedException`, thrown before a task is returned |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before anything is returned |
+| `WriteAsync` after `Dispose` | `ObjectDisposedException`, thrown before anything is returned |
 
 All option checks run before the directory is touched. `WriteAsync` does not throw for storage trouble: a file that cannot be opened is a FAILED receipt and a failure during the write is an UNKNOWN one ([below](#receipt-outcomes-from-the-jsonl-writer)).
 
@@ -92,13 +103,13 @@ All option checks run before the directory is touched. `WriteAsync` does not thr
 | `contextFactory` or `options` is `null` | `ArgumentNullException` |
 | `MaxEventBytes` is below 128, `MaxConcurrentWrites` is not positive, `MaxWaitingWrites` is negative, or `CommandTimeout` or `ResolutionTimeout` is not positive or exceeds `int.MaxValue` milliseconds | `ArgumentOutOfRangeException` (parameter names the setting). All checks run before the factory is used. |
 | `WriterId` is not a valid identifier | `ArgumentException` |
-| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before a task is returned |
-| `WriteAsync` while `Transaction.Current` is not null (an ambient `TransactionScope`) | `InvalidOperationException`, thrown before a task is returned and before anything else (before the token, the size and admission are looked at). Nothing was stored. |
-| The factory returns a context that already has a transaction (`Database.CurrentTransaction`) | `InvalidOperationException` from the returned task. The context is disposed and nothing was stored. |
-| The context's model does not include `Web3AuditRecord` (no `AddWeb3Auditing`) | `InvalidOperationException` from the returned task. Nothing was stored, and no resolution read follows. |
+| `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before anything is returned |
+| `WriteAsync` while `Transaction.Current` is not null (an ambient `TransactionScope`) | `InvalidOperationException`, thrown before anything is returned and before anything else (before the token, the size and admission are looked at). Nothing was stored. |
+| The factory returns a context that already has a transaction (`Database.CurrentTransaction`) | `InvalidOperationException` from the returned `ValueTask`. The context is disposed and nothing was stored. |
+| The context's model does not include `Web3AuditRecord` (no `AddWeb3Auditing`) | `InvalidOperationException` from the returned `ValueTask`. Nothing was stored, and no resolution read follows. |
 | `StageWeb3Audit` with a null argument, a model without the table, or a key already tracked on that context | `ArgumentNullException` or `InvalidOperationException` |
 
-These `InvalidOperationException`s are misconfigurations and are loud on purpose: they are not storage failures. A context that cannot build its model, or that has no database provider configured, throws `InvalidOperationException` through the returned task too (`context.Database.CurrentTransaction` and `context.Model` are read outside the `try` whose `catch` turns failures into receipts). Every failure of the database itself is a receipt: a failure before the save is FAILED, a failure of the save is settled by one read ([the rule](ef-writer.md#the-one-resolution-rule)) into COMMITTED, ACCEPTED, FAILED or UNKNOWN.
+These `InvalidOperationException`s are misconfigurations and are loud on purpose: they are not storage failures. A context that cannot build its model, or that has no database provider configured, throws `InvalidOperationException` through the returned `ValueTask` too (`context.Database.CurrentTransaction` and `context.Model` are read outside the `try` whose `catch` turns failures into receipts). Every failure of the database itself is a receipt: a failure before the save is FAILED, a failure of the save is settled by one read ([the rule](ef-writer.md#the-one-resolution-rule)) into COMMITTED, ACCEPTED, FAILED or UNKNOWN.
 
 ### `AuditReceipt`
 
@@ -114,6 +125,10 @@ This table is the single source for the coherence matrix, and `DocumentationTest
 | ACCEPTED | `None`, `Retained`, `DuplicateRetry` |
 | FAILED | `None`, `Cancelled`, `Conflict`, `EventTooLarge`, `Saturated`, `StorageUnavailable` |
 | UNKNOWN | `None` |
+
+### `EfAuditReader<TContext>` and `EfAuditReaderOptions`
+
+A read returns a page with an `AuditReadStatus`, not a receipt; [Reading the audit table](reads.md#outcomes-and-errors) owns the statuses and the exceptions.
 
 ## Receipt outcomes from the memory writer
 
@@ -134,6 +149,10 @@ The memory writer never returns the next two reasons: it has no admission limit 
 
 A durable writer may also return FAILED with reason `None`, and UNKNOWN after a timeout or a lost acknowledgement. Handle UNKNOWN as "may or may not be stored": do not assume either. Reconcile by scope and event ID on an authoritative store.
 
+## Receipt outcomes from the log mirror
+
+The [log mirror](logging.md#receipts) returns ACCEPTED / `Retained` when the logger call returned, FAILED / `Cancelled` for a cancelled token, FAILED / `StorageUnavailable` when `Information` is disabled for its category and UNKNOWN when the logger threw. **ACCEPTED there means handed to the logging pipeline, not stored.** It never returns COMMITTED, `DuplicateRetry`, `Conflict`, `EventTooLarge` or `Saturated`. Do not act on its receipt and do not retry to make it authoritative: it is a copy for diagnostics.
+
 ## Receipt outcomes from the JSONL writer
 
 The [JSONL writer](jsonl-writer.md) returns every pair the memory writer does, with ACCEPTED meaning "the line was written and flushed to the operating system", and three more that the memory writer cannot reach. It never returns COMMITTED. The full table of when each occurs is in [the JSONL page](jsonl-writer.md#receipts); these are the three and what to do.
@@ -152,13 +171,13 @@ The [EF Core writer](ef-writer.md) returns every pair the memory writer does, pl
 
 | Status | Reason | When it occurs | What the caller should do |
 | --- | --- | --- | --- |
-| COMMITTED | `Retained` or `DuplicateRetry` | The save succeeded (or a failed save was settled by finding an identical record) and the durability checks pass: SQLite with `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal` and a file database, or another provider with `AssertDurableCommit`. The writer cannot check the file system or the disk's write cache. | This is the only receipt that opens a durable gate, through `IsCommittedFor`. |
-| ACCEPTED | `Retained` or `DuplicateRetry` | The row is stored but durability could not be verified (SQLite `synchronous` of `OFF` or `NORMAL`, a journal mode of MEMORY or OFF, an in-memory database, or another provider without the assertion). | Treat as non-durable evidence. A route that requires durable evidence withholds. Fix the database settings or assert them. |
+| COMMITTED | `Retained` or `DuplicateRetry` | The save succeeded (or a failed save was settled by finding an identical record) and durability is established: SQLite with `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal` and a file database; PostgreSQL with `StrictDurabilityCheck`, `synchronous_commit` other than `off` and `fsync` and `full_page_writes` on; or, where the writer makes no check (another provider, and PostgreSQL without that option), the host set `AssertDurableCommit`, on whose word alone the receipt then rests. The writer cannot check the file system or the disk's write cache, and says nothing about a replica. | This is the only receipt that opens a durable gate, through `IsCommittedFor`. |
+| ACCEPTED | `Retained` or `DuplicateRetry` | The row is stored but durability could not be verified (SQLite `synchronous` of `OFF` or `NORMAL`, a journal mode of MEMORY or OFF, an in-memory database; with `StrictDurabilityCheck` a PostgreSQL `synchronous_commit`, `fsync` or `full_page_writes` off; or, where the writer checks nothing, no assertion). | Treat as non-durable evidence. A route that requires durable evidence withholds. Fix the database settings; where the writer checks nothing, assert them or on PostgreSQL turn the check on. |
 | FAILED | `Saturated` | More writes than `MaxConcurrentWrites` plus `MaxWaitingWrites` are inside. The call returned at once and created no context. | Retry later with backoff, or withhold. Do not retry in a tight loop. |
-| FAILED | `StorageUnavailable` | The factory, the connection or the durability check failed **before the save began**. Nothing was sent. | The same event can be written again once the cause is fixed. Withhold if the route requires audit and raise a health signal. |
+| FAILED | `StorageUnavailable` | The factory, the connection, the durability check or with the strict PostgreSQL check the transaction failed **before the save began**. Nothing was inserted. | The same event can be written again once the cause is fixed. Withhold if the route requires audit and raise a health signal. |
 | FAILED | `Conflict` | A save failed and the stored record under the key is different (or a case-insensitive column made two distinct keys collide). | A different event owns this key. Fix the caller. If you rebuilt the event for a retry, send the original object instead; if it is a genuinely new event, give it a new event ID. Do not resend the conflicting event unchanged. See [collation](ef-writer.md#the-schema). |
 | FAILED | `Cancelled` | The token was cancelled before the save began, or while waiting for a slot. | Nothing was stored. Retry with a live token if the route needs one. A cancellation after the save began is UNKNOWN or settled by the read, never this. |
-| UNKNOWN | (none) | A save failed (a timeout, a lost connection, a cancellation after dispatch) and the one resolution read found **no row** or failed. The row may or may not exist. | Do not assume either outcome. Write the same event again: it is stored, recognised as an identical duplicate (COMMITTED or ACCEPTED / `DuplicateRetry`) or reported as a conflict. While the cause persists (a held lock, a missing table, a lost connection) the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. Withhold if the route requires audit. An absent row is never FAILED, because the failed save may have committed. |
+| UNKNOWN | (none) | A save, or with the strict PostgreSQL check its `COMMIT`, failed (a timeout, a lost connection, a cancellation after dispatch) and the one resolution read found **no row** or failed. The row may or may not exist. | Do not assume either outcome. Write the same event again: it is stored, recognised as an identical duplicate (COMMITTED or ACCEPTED / `DuplicateRetry`) or reported as a conflict. While the cause persists (a held lock, a missing table, a lost connection) the retry can be UNKNOWN again, and only a COMMITTED receipt opens a gate. Withhold if the route requires audit. An absent row is never FAILED, because the failed save may have committed. |
 
 On SQLite a call can block its thread for up to `CommandTimeout` for each durability PRAGMA and for the save (and `ResolutionTimeout` again after a failed save): see [SQLite](ef-writer.md#sqlite).
 
@@ -175,7 +194,7 @@ public static string Describe(AuditReceipt receipt, string authoritativeWriterId
 
     if (receipt.IsCommittedFor(authoritativeWriterId, entry))
     {
-        return "committed, and the writer had checked the settings that make a commit durable";
+        return "committed: the writer checked the durability settings or, where it makes no check, took the host's assertion";
     }
 
     return (receipt.Status, receipt.Reason) switch

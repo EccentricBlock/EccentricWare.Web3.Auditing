@@ -1,0 +1,19 @@
+Console output of the contended scenario (memory writer, 3 seconds per cell), 25 December 2026.
+Source: the working tree with `IAuditWriter.WriteAsync` returning `ValueTask<AuditReceipt>`, on top of commit 70adacb, built Release.
+Load average (1, 5, 15 minutes; running/total tasks; last pid): before 2026-12-25T21:51:24Z 5.36 7.57 7.76 6/11389 1028790; after 2026-12-25T21:52:01Z 6.92 7.69 7.79 4/11414 1035418 exit 0. Mean CPU idle 57 per cent over 7 vmstat samples.
+The machine is shared with other users and was NOT quiet: see valuetask-environment.txt.
+
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Logical processors: 16; measured duration per case: 3.0 s after a 1 s warm-up
+
+| Mode | Threads | Total ops/s | Per-thread ops/s | Allocated B/op | Retained at end | Evicted | Duplicates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| distinct, evicting | 1 | 8,093,267 | 8,093,267 | 80.0 | 256 | 30,423,312 | 0 |
+| distinct, evicting | 8 | 4,759,366 | 594,921 | 80.0 | 256 | 18,517,513 | 0 |
+| distinct, evicting | 32 | 4,776,419 | 149,263 | 80.0 | 256 | 18,310,526 | 0 |
+| same instance, duplicate | 1 | 22,197,398 | 22,197,398 | 80.0 | 1 | 0 | 88,809,746 |
+| same instance, duplicate | 8 | 6,896,988 | 862,123 | 80.0 | 1 | 0 | 26,477,448 |
+| same instance, duplicate | 32 | 7,388,560 | 230,892 | 80.0 | 1 | 0 | 30,161,807 |
+| equal instances, duplicate | 1 | 10,216,146 | 10,216,146 | 80.0 | 1 | 0 | 43,023,053 |
+| equal instances, duplicate | 8 | 5,650,952 | 706,369 | 80.0 | 1 | 0 | 22,518,969 |
+| equal instances, duplicate | 32 | 5,811,502 | 181,609 | 80.0 | 1 | 0 | 23,253,004 |

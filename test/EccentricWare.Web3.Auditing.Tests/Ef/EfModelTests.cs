@@ -68,17 +68,25 @@ public sealed class EfModelTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public void TheOnlySecondaryIndex_IsScopeOperationItem_AndThereIsNoTimeIndex()
+    public void TheSecondaryIndexes_AreTheOperationOrderAndTheTimeOrder_BothEndingInTheEventId()
     {
         IEntityType entity = Entity();
 
-        IIndex index = Assert.ContainsSingle(entity.GetIndexes());
+        (string? Name, string Columns, bool Unique)[] actual =
+        [
+            .. entity.GetIndexes()
+                .Select(i => (i.GetDatabaseName(), string.Join(',', i.Properties.Select(p => p.Name)), i.IsUnique))
+                .OrderBy(i => i.Item1, StringComparer.Ordinal),
+        ];
+
         CollectionAssert.AreEqual(
-            new[] { nameof(Web3AuditRecord.Scope), nameof(Web3AuditRecord.OperationId), nameof(Web3AuditRecord.ItemOrdinal) },
-            index.Properties.Select(p => p.Name).ToArray());
-        Assert.IsFalse(index.IsUnique);
-        Assert.AreEqual("ix_web3_audit_events_scope_operation_item", index.GetDatabaseName());
-        Assert.IsFalse(entity.GetIndexes().Any(i => i.Properties.Any(p => p.Name == nameof(Web3AuditRecord.ObservedAtUnixMilliseconds))), "a time index is deferred (roadmap), not built");
+            new (string?, string, bool)[]
+            {
+                ("ix_web3_audit_events_scope_observed_event", "Scope,ObservedAtUnixMilliseconds,EventId", false),
+                ("ix_web3_audit_events_scope_operation_item_event", "Scope,OperationId,ItemOrdinal,EventId", false),
+            },
+            actual);
+        Assert.IsTrue(entity.GetIndexes().All(i => i.IsDescending is null && i.GetFilter() is null), "ascending, and over every row");
     }
 
     [TestMethod]
@@ -150,7 +158,8 @@ public sealed class EfModelTests
             "\"schema_version\" INTEGER NOT NULL",
             "\"record\" TEXT NOT NULL",
             "CONSTRAINT \"pk_web3_audit_events\" PRIMARY KEY (\"scope\", \"event_id\")",
-            "CREATE INDEX \"ix_web3_audit_events_scope_operation_item\" ON \"web3_audit_events\" (\"scope\", \"operation_id\", \"item_ordinal\")",
+            "CREATE INDEX \"ix_web3_audit_events_scope_operation_item_event\" ON \"web3_audit_events\" (\"scope\", \"operation_id\", \"item_ordinal\", \"event_id\")",
+            "CREATE INDEX \"ix_web3_audit_events_scope_observed_event\" ON \"web3_audit_events\" (\"scope\", \"observed_at_ms\", \"event_id\")",
         })
         {
             Assert.Contains(expected, script, "the create script lacks: " + expected);

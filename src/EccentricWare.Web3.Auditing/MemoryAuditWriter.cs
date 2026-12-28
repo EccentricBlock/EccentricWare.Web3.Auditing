@@ -97,7 +97,7 @@ public sealed class MemoryAuditWriter : IAuditWriter
     public AuditWriterDurability Durability => AuditWriterDurability.Volatile;
 
     /// <inheritdoc />
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -125,7 +125,7 @@ public sealed class MemoryAuditWriter : IAuditWriter
         AuditReceiptStatus status = reason is AuditReceiptReason.Retained or AuditReceiptReason.DuplicateRetry
             ? AuditReceiptStatus.Accepted
             : AuditReceiptStatus.Failed;
-        return Task.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
+        return ValueTask.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
     }
 
     /// <summary>Returns the retained events, oldest first, as an immutable copy. Events are immutable, so the copy is safe to keep.</summary>

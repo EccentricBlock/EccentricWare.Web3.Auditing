@@ -3,7 +3,7 @@ using System.Reflection;
 namespace EccentricWare.Web3.Auditing.Tests.Writer;
 
 /// <summary>
-/// The rule "no queue of writes, no timer, no <c>Task.Run</c>" for the JSONL and memory writers, held on the code the writers
+/// The rule "no queue of writes, no timer, no <c>Task.Run</c>" for the writers outside the EF namespace (JSONL, memory and log mirror), held on the code the writers
 /// run, not only on the types of their fields. A field scan cannot see a <c>Task.Run</c> or a <c>new Timer</c> inside a method, so
 /// this reads the IL of every method of each writer, its nested types, its lambdas (compiler-generated nested types) and its
 /// state machines, with the scanner that holds the same rule for the EF writer. It sees a call, <c>newobj</c> or field access the
@@ -12,7 +12,7 @@ namespace EccentricWare.Web3.Auditing.Tests.Writer;
 [TestClass]
 public sealed class WriterThreadingBoundaryTests
 {
-    private static readonly Type[] WriterTypes = [typeof(JsonlAuditWriter), typeof(MemoryAuditWriter)];
+    private static readonly Type[] WriterTypes = [typeof(JsonlAuditWriter), typeof(MemoryAuditWriter), typeof(LogMirrorAuditWriter)];
 
     // The reason a member the IL uses starts work on another thread or sets a timer, or null when it does not.
     private static string? StartsWork(MemberInfo used)
@@ -63,11 +63,27 @@ public sealed class WriterThreadingBoundaryTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public void TheJsonlAndMemoryWriters_NeverStartATaskThreadTimerOrParallelWork_InAnyMethodLambdaOrStateMachine()
+    public void TheWritersOutsideEf_NeverStartATaskThreadTimerOrParallelWork_InAnyMethodLambdaOrStateMachine()
     {
         List<string> offences = [.. WriterTypes.SelectMany(Offences)];
 
         Assert.IsEmpty(offences, string.Join(Environment.NewLine, offences));
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void TheDiagnostics_SpaceTheirEntriesByTimestamps_NeverByATimerOrAnotherThread()
+    {
+        Type[] diagnostics =
+        [
+            .. new[] { "LogSignal", "JsonlWriterLog", "LoggedException" }.Select(name => typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing." + name, throwOnError: true)!),
+            .. new[] { "EfWriterLog", "EfReaderLog" }.Select(name => typeof(Web3AuditEvent).Assembly.GetType("EccentricWare.Web3.Auditing.EntityFrameworkCore." + name, throwOnError: true)!),
+        ];
+
+        List<string> offences = [.. diagnostics.SelectMany(Offences)];
+
+        Assert.IsEmpty(offences, string.Join(Environment.NewLine, offences));
+        Assert.IsTrue(ReferenceScanner.UsedMembers(diagnostics[0]).Any(m => m.Name == nameof(TimeProvider.GetTimestamp)), "the scan reads the limiter's own calls");
     }
 
     [TestMethod]
@@ -78,8 +94,18 @@ public sealed class WriterThreadingBoundaryTests
         {
             MemberInfo[] used = [.. ReferenceScanner.UsedMembers(writer)];
 
-            Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(Task) && m.Name == nameof(Task.FromResult)), $"{writer.Name}: the scan must see the Task.FromResult every write returns");
-            Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(Lock)), $"{writer.Name}: and its lock");
+            Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(ValueTask) && m.Name == nameof(ValueTask.FromResult)), $"{writer.Name}: the scan must see the ValueTask.FromResult every write returns");
+            // The mirror holds no state between writes, so it has no lock: its own landmark is the level check, and the messages it
+            // nests are part of what is scanned.
+            if (writer == typeof(LogMirrorAuditWriter))
+            {
+                Assert.IsTrue(used.Any(m => m.Name == nameof(Microsoft.Extensions.Logging.ILogger.IsEnabled)), $"{writer.Name}: and its level check");
+                Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(Microsoft.Extensions.Logging.LoggerMessage)), $"{writer.Name}: and its generated messages");
+            }
+            else
+            {
+                Assert.IsTrue(used.Any(m => m.DeclaringType == typeof(Lock)), $"{writer.Name}: and its lock");
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 
 namespace EccentricWare.Web3.Auditing;
@@ -22,7 +23,7 @@ namespace EccentricWare.Web3.Auditing;
 /// on Unix and does not stop other programs from writing to the files.
 /// </para>
 /// <para>
-/// A write is synchronous. It takes one lock, writes one line and returns an already completed task. There is no queue, no
+/// A write is synchronous. It takes one lock, writes one line and returns an already completed <see cref="ValueTask{TResult}"/>. There is no queue, no
 /// timer and no <c>Task.Run</c>. A caller blocks while an earlier write finishes, up to
 /// <see cref="JsonlAuditWriterOptions.MaxWaitingWrites"/> callers; beyond that the write returns
 /// <see cref="AuditReceiptReason.Saturated"/> before it builds anything. Cancellation is honoured before the write starts.
@@ -38,6 +39,12 @@ namespace EccentricWare.Web3.Auditing;
 /// The file is never modified once written. A reader skips an incomplete last line and collapses duplicate lines by scope and
 /// event ID, because deduplication covers only a bounded window of recent keys and ends at a restart. A key leaves the window when
 /// retention deletes the file that holds its line, so a retry of an event whose only copy was deleted is a new write.
+/// </para>
+/// <para>
+/// With <see cref="JsonlAuditWriterOptions.Logger"/> set, it logs a warning when a write or a close fails or it starts over an
+/// incomplete or unreadable tail (each degrades it, and being degraded is not warned about again), when retention fails and when
+/// a write is refused as <see cref="AuditReceiptReason.StorageUnavailable"/>: at once, then at most once a minute for each, after
+/// its lock is released, on the calling thread. A failing logger changes nothing.
 /// </para>
 /// </remarks>
 public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
@@ -70,6 +77,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private readonly Queue<Web3AuditEvent> _windowOrder;
     private readonly Dictionary<Web3AuditEvent, WindowEntry> _windowIndex = new(AuditEventKeyComparer.Instance);
 
+    // Null without a logger, and then no fault is gathered either.
+    private readonly JsonlWriterLog? _log;
+
     private Stream? _current;
     private string? _currentPath;
     private string? _currentName;
@@ -80,6 +90,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private bool _retentionIsCurrent;
     private bool _disposed;
     private bool _degraded;
+    private JsonlFaults _faults;
 
     // Incremented without the lock: those writes are refused before they need it.
     private int _inFlight;
@@ -130,6 +141,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         int maxWaitingWrites = options.MaxWaitingWrites;
         int recentKeyWindow = options.RecentKeyWindow;
         string? writerId = options.WriterId;
+        ILogger? logger = options.Logger;
 
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath, nameof(options.DirectoryPath));
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEventBytes, MemoryAuditWriterOptions.MinimumEventBytes, nameof(options.MaxEventBytes));
@@ -153,6 +165,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         _openFile = openFile ?? OpenFileStream;
         _deleteFile = deleteFile ?? File.Delete;
         WriterId = resolvedWriterId;
+        _log = logger is null ? null : new JsonlWriterLog(logger, timeProvider, resolvedWriterId);
 
         // The one buffer every line is built in, allocated once: the largest record an event can have, or MaxEventBytes if that is
         // smaller, plus the newline.
@@ -183,6 +196,8 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             _lockFile.Dispose();
             throw;
         }
+
+        _log?.Report(TakeFaults());
     }
 
     /// <summary>
@@ -203,7 +218,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     /// <summary>
     /// Appends one line for the event, unless an identical event was written recently, and returns one receipt. The call is
-    /// synchronous and returns a completed task.
+    /// synchronous and returns a completed <see cref="ValueTask{TResult}"/>.
     /// </summary>
     /// <param name="entry">The immutable event to append.</param>
     /// <param name="cancellationToken">A token honoured before the write starts. A write cannot be unwritten once its line is in the file.</param>
@@ -216,13 +231,14 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The writer has been disposed.</exception>
-    public Task<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+    public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
 
         AuditReceiptStatus status;
         AuditReceiptReason reason;
+        JsonlFaults faults = default;
 
         // Admission comes first and costs one compare-and-swap: a refused write builds nothing and touches no file.
         if (!TryAdmit())
@@ -259,6 +275,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
                         else
                         {
                             (status, reason) = Append(entry, size);
+                            faults = TakeFaults();
                         }
                     }
                 }
@@ -269,7 +286,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             }
         }
 
-        return Task.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
+        // After the lock and the admission slot are given back, so a slow logger holds up only its own caller.
+        _log?.Report(faults);
+        return ValueTask.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
     }
 
     /// <summary>Returns a snapshot of the counters. It stays available after <see cref="Dispose"/>.</summary>
@@ -306,6 +325,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     /// </summary>
     public void Dispose()
     {
+        JsonlFaults faults;
         lock (_gate)
         {
             if (_disposed)
@@ -316,6 +336,27 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             Volatile.Write(ref _disposed, true);
             CloseCurrent();
             _lockFile.Dispose();
+            faults = TakeFaults();
+        }
+
+        _log?.Report(faults);
+    }
+
+    // Caller holds _gate (or is the constructor).
+    private JsonlFaults TakeFaults()
+    {
+        JsonlFaults faults = _faults;
+        _faults = default;
+        return faults;
+    }
+
+    // Caller holds _gate (or is the constructor). Marks the writer degraded and notes why, for the log.
+    private void Degrade(ref JsonlFault fault, Exception? error)
+    {
+        _degraded = true;
+        if (_log is not null)
+        {
+            fault.Add(error);
         }
     }
 
@@ -379,13 +420,13 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             _current.Flush();
         }
 #pragma warning disable CA1031 // Any failure once the write has begun is ambiguous: the line may be complete, partial or absent.
-        catch (Exception)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
             // Never retry on the same file and never trust it again: a partial line stays at the end of a closed file.
             AbandonCurrent();
             _unknownWrites++;
-            _degraded = true;
+            Degrade(ref _faults.WriteFailed, ex);
             return (AuditReceiptStatus.Unknown, AuditReceiptReason.None);
         }
 
@@ -444,9 +485,15 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             stream = _openFile(path);
         }
 #pragma warning disable CA1031 // Nothing has been written, so every failure to open a file means the same thing: storage is unavailable.
-        catch (Exception)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
+            // Not damage, so the writer is not degraded: only noted for the log.
+            if (_log is not null)
+            {
+                _faults.StorageUnavailable.Add(ex);
+            }
+
             return false;
         }
 
@@ -478,7 +525,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _deletionFailures++;
-            _degraded = true;
+            Degrade(ref _faults.RetentionFailed, ex);
             return;
         }
 
@@ -547,7 +594,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _deletionFailures++;
-            _degraded = true;
+            Degrade(ref _faults.RetentionFailed, ex);
             return false;
         }
     }
@@ -599,10 +646,10 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             stream.Dispose();
         }
 #pragma warning disable CA1031 // A close that fails leaves the file as it is. It is reported as damage, never thrown.
-        catch (Exception)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
-            _degraded = true;
+            Degrade(ref _faults.CloseFailed, ex);
         }
     }
 
@@ -630,13 +677,13 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             if (!EndsWithNewline(newest.Path, newest.Length))
             {
                 _incompleteTailsFound++;
-                _degraded = true;
+                Degrade(ref _faults.IncompleteTail, null);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Not being able to read the tail means it cannot be said to be complete.
-            _degraded = true;
+            Degrade(ref _faults.IncompleteTail, ex);
         }
     }
 

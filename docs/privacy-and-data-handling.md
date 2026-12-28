@@ -19,7 +19,7 @@ Every string is an identifier or a code. There is no free-text field. The exact 
 | Excluded | How it is kept out |
 | --- | --- |
 | Arbitrary payloads, dictionaries, property bags | No such member exists. |
-| Free text and diagnostic strings | No such member exists. Diagnostics belong in logging, outside the hot path. |
+| Free text and diagnostic strings | No such member exists. A host's own diagnostics belong in its logging, not in an event. |
 | Raw requests, JSON bodies | Braces, quotes, commas and whitespace are rejected. |
 | Exception text and stack traces | No such member exists, and whitespace and most punctuation are rejected. |
 | URLs | The allowlist rejects `/`, `?`, `=`, `&`, `#` and `%`, so a URL with a path, query or `//` cannot be stored. This is a heuristic, not a URL parser: a bare host name (`example.test`) or a value such as `https:example.test` passes, because it is only letters, digits, `.` and `:`. |
@@ -54,9 +54,21 @@ The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, w
 The [EF Core writer](ef-writer.md) and `StageWeb3Audit` store the same allowlisted data in the table `web3_audit_events`, one row per event: the identity columns, the kind, disposition and outcome names, the time in epoch milliseconds, the withheld flag, the fingerprint, the schema version and one `record` column that holds the canonical record, which repeats the references and codes. Nothing is added: no host name, no process information, no exception text. A row therefore holds whatever the host put into its event, and the host is responsible for it.
 
 - **Access, encryption and retention belong to the database and the host.** This package grants nothing, encrypts nothing, deletes nothing and signs nothing. Anyone who can update the table can change evidence. Restrict who can read, update and delete the table; consider an append-only role for the writer.
-- **Reads are the host's.** There is no read API. Scope every read through trusted host authorisation and use bounded projections (the `record` column can be up to a few kilobytes).
+- **Reads are scoped by the host.** [The reader](reads.md#scope-isolation) returns rows of the one scope it is asked for, compared byte for byte, but it authorises no one: derive the scope from the authenticated principal, never from request input. A host's own queries need the same care, and a comparison that does not depend on the column's collation.
+- **Stored text is untrusted.** Whoever can update the table chooses what a row holds. A validated read checks a row against its record; a row read otherwise is checked only in the columns the query filtered on. Do not log or render its values as if they were checked.
+- **A page of rows holds pooled memory.** It is cleared when the page is disposed; a span kept beyond that can show another read's data ([lifetime](reads.md#a-page-of-rows-and-its-lifetime)).
 - **The record column repeats the other columns**, so a redaction or deletion has to cover both.
 - **Do not put personal data in identifiers**, for the same reason as above: the rows keep them until the host deletes them.
+
+## The log mirror
+
+[`LogMirrorAuditWriter`](logging.md) hands events to your logging pipeline, at the level of content you choose. The default, `Outcome`, carries no scope, identifier, code, reference, fingerprint or record. `Keys` adds the scope and identifiers and `Full` adds the whole event.
+
+- **The log pipeline has its own access control, retention and backups.** `Keys` and `Full` copy the tenant identity and identifiers out of the table's or the directory's controls into it, and identifiers can carry personal data. Route the category `EccentricWare.Web3.Auditing.Mirror` where the people who may see that data can read it, and keep it no longer than you may.
+- **The package cannot delete or redact a log entry.** A deletion request reaches the pipeline through your own means.
+- **The content checks are a typo guard, not a security control** ([above](#the-sensitive-input-backstop)). What the host put into an event is what a `Full` entry holds.
+
+The [warnings of the writers and the reader](logging.md#warnings-from-the-writers-and-the-reader) are a different thing: they carry nothing of an event, a request or a row, and no exception message.
 
 ## Retention and your responsibilities
 

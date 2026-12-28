@@ -1,0 +1,44 @@
+# spike concurrency 2026-12-25T20:10Z
+# load_before=9.67 10.49 12.59
+# runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 cpus=16 server_gc=False
+# image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+# container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+# show data_directory=/var/lib/postgresql/18/docker
+# show datcollate=en_US.utf8
+# show fsync=on
+# show full_page_writes=on
+# show max_connections=100
+# show max_wal_size=1GB
+# show server_encoding=UTF8
+# show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+# show shared_buffers=128MB
+# show synchronous_commit=on
+# show synchronous_standby_names=
+# show wal_sync_method=fdatasync
+# data_volume=anonymous Docker volume under the Docker root on an ext4 volume (not tmpfs)
+round_trip select_1 bytes_min=2271 bytes_med=2275 us_p50=395.5 us_p99=827.1 us_mean=408.9 n=600
+load factory=pooled rows=1 readers=1 writers=0 reads_per_s=1631 writes_per_s=0 client_cpu_us_per_op=588 read_us_p50=586 read_us_p99=1133 n=8162 failures=0
+load factory=pooled rows=1 readers=1 writers=1 reads_per_s=1543 writes_per_s=649 client_cpu_us_per_op=722 read_us_p50=611 read_us_p99=1408 n=7715 failures=0
+load factory=pooled rows=1 readers=8 writers=0 reads_per_s=9766 writes_per_s=0 client_cpu_us_per_op=157 read_us_p50=757 read_us_p99=1821 n=48822 failures=0
+load factory=pooled rows=1 readers=8 writers=1 reads_per_s=8035 writes_per_s=403 client_cpu_us_per_op=200 read_us_p50=909 read_us_p99=2383 n=40180 failures=0
+load factory=pooled rows=1 readers=32 writers=0 reads_per_s=12856 writes_per_s=0 client_cpu_us_per_op=105 read_us_p50=1525 read_us_p99=34938 n=64316 failures=0
+load factory=pooled rows=1 readers=32 writers=1 reads_per_s=13040 writes_per_s=171 client_cpu_us_per_op=104 read_us_p50=1608 read_us_p99=30323 n=65185 failures=0
+load factory=pooled rows=50 readers=1 writers=0 reads_per_s=1272 writes_per_s=0 client_cpu_us_per_op=602 read_us_p50=692 read_us_p99=3074 n=6363 failures=0
+load factory=pooled rows=50 readers=1 writers=1 reads_per_s=1301 writes_per_s=667 client_cpu_us_per_op=577 read_us_p50=729 read_us_p99=1546 n=6506 failures=0
+load factory=pooled rows=50 readers=8 writers=0 reads_per_s=7735 writes_per_s=0 client_cpu_us_per_op=193 read_us_p50=945 read_us_p99=2376 n=38678 failures=0
+load factory=pooled rows=50 readers=8 writers=1 reads_per_s=7038 writes_per_s=421 client_cpu_us_per_op=222 read_us_p50=1038 read_us_p99=2615 n=35204 failures=0
+load factory=pooled rows=50 readers=32 writers=0 reads_per_s=11510 writes_per_s=0 client_cpu_us_per_op=119 read_us_p50=1678 read_us_p99=36872 n=57580 failures=0
+load factory=pooled rows=50 readers=32 writers=1 reads_per_s=10560 writes_per_s=155 client_cpu_us_per_op=133 read_us_p50=1905 read_us_p99=35434 n=52819 failures=0
+load factory=fresh rows=1 readers=1 writers=0 reads_per_s=1215 writes_per_s=0 client_cpu_us_per_op=717 read_us_p50=791 read_us_p99=1656 n=6076 failures=0
+load factory=fresh rows=1 readers=1 writers=1 reads_per_s=1167 writes_per_s=688 client_cpu_us_per_op=650 read_us_p50=817 read_us_p99=1790 n=5835 failures=0
+load factory=fresh rows=1 readers=8 writers=0 reads_per_s=6658 writes_per_s=0 client_cpu_us_per_op=315 read_us_p50=1072 read_us_p99=3340 n=33288 failures=0
+load factory=fresh rows=1 readers=8 writers=1 reads_per_s=6017 writes_per_s=433 client_cpu_us_per_op=336 read_us_p50=1185 read_us_p99=3694 n=30043 failures=0
+load factory=fresh rows=1 readers=32 writers=0 reads_per_s=11644 writes_per_s=0 client_cpu_us_per_op=227 read_us_p50=2230 read_us_p99=8855 n=57978 failures=0
+load factory=fresh rows=1 readers=32 writers=1 reads_per_s=11443 writes_per_s=205 client_cpu_us_per_op=236 read_us_p50=2245 read_us_p99=9291 n=56896 failures=0
+load factory=fresh rows=50 readers=1 writers=0 reads_per_s=1117 writes_per_s=0 client_cpu_us_per_op=737 read_us_p50=856 read_us_p99=1859 n=5587 failures=0
+load factory=fresh rows=50 readers=1 writers=1 reads_per_s=793 writes_per_s=491 client_cpu_us_per_op=721 read_us_p50=1029 read_us_p99=4548 n=3967 failures=0
+load factory=fresh rows=50 readers=8 writers=0 reads_per_s=4618 writes_per_s=0 client_cpu_us_per_op=348 read_us_p50=1475 read_us_p99=5536 n=23068 failures=0
+load factory=fresh rows=50 readers=8 writers=1 reads_per_s=5745 writes_per_s=436 client_cpu_us_per_op=362 read_us_p50=1250 read_us_p99=3873 n=28684 failures=0
+load factory=fresh rows=50 readers=32 writers=0 reads_per_s=10635 writes_per_s=0 client_cpu_us_per_op=255 read_us_p50=2291 read_us_p99=17189 n=52886 failures=0
+load factory=fresh rows=50 readers=32 writers=1 reads_per_s=9717 writes_per_s=189 client_cpu_us_per_op=267 read_us_p50=2509 read_us_p99=15963 n=48515 failures=0
+# load_after=22.13 14.46 13.72

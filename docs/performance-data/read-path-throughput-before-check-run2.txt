@@ -1,0 +1,18 @@
+# read-path throughput 2026-12-27T19:52Z
+# load_before=11.67 16.97 17.86
+loading rows=2000000 hot_scope_rows=1000000 small_scopes=10000 small_scope_rows=100 load=11.67 16.97 17.86
+loaded rows | table_bytes | index_bytes | mean_record_bytes: 2000000 | 1489944576 | 307068928 | 555
+throughput cell=warmup query=time_rows_50 distribution=hot readers=8 writer=1 seconds=20.1 reads=32894 reads_per_s=1640 writes=2888 writes_per_s=144 receipts=Accepted/Retained:2888 load_before=9.22 14.59 16.91 load_after=17.61 16.11 17.35
+throughput cell=reads_only query=time_rows_50 distribution=hot readers=8 writer=0 seconds=20.0 reads=33354 reads_per_s=1667 writes=0 writes_per_s=0 receipts= load_before=17.61 16.11 17.35 load_after=25.31 17.96 17.94
+throughput cell=reads_only query=operation_rows_50 distribution=hot readers=8 writer=0 seconds=20.0 reads=27776 reads_per_s=1388 writes=0 writes_per_s=0 receipts= load_before=25.31 17.96 17.94 load_after=36.69 20.99 18.93
+throughput cell=reads_only query=time_rows_50 distribution=small readers=8 writer=0 seconds=20.0 reads=21452 reads_per_s=1072 writes=0 writes_per_s=0 receipts= load_before=36.69 20.99 18.93 load_after=42.95 23.45 19.79
+throughput cell=writer_beside_readers query=time_rows_50 distribution=hot readers=0 writer=1 seconds=20.0 reads=0 reads_per_s=0 writes=3905 writes_per_s=195 receipts=Accepted/Retained:3905 load_before=42.95 23.45 19.79 load_after=37.47 23.48 19.88
+throughput cell=writer_beside_readers query=time_rows_50 distribution=hot readers=1 writer=1 seconds=20.0 reads=8759 reads_per_s=438 writes=6431 writes_per_s=322 receipts=Accepted/Retained:6431 load_before=37.47 23.48 19.88 load_after=30.05 22.68 19.69
+throughput cell=writer_beside_readers query=time_rows_50 distribution=hot readers=8 writer=1 seconds=20.0 reads=40221 reads_per_s=2010 writes=3577 writes_per_s=179 receipts=Accepted/Retained:3577 load_before=30.05 22.68 19.69 load_after=29.33 23.03 19.87
+throughput cell=reads_only query=time_rows_50 distribution=hot readers=8 writer=0 seconds=20.0 reads=43720 reads_per_s=2186 writes=0 writes_per_s=0 receipts= load_before=29.33 23.03 19.87 load_after=28.12 23.16 19.98
+throughput cell=reads_only query=operation_rows_50 distribution=hot readers=8 writer=0 seconds=20.0 reads=46862 reads_per_s=2343 writes=0 writes_per_s=0 receipts= load_before=28.12 23.16 19.98 load_after=26.67 23.15 20.04
+throughput cell=reads_only query=time_rows_50 distribution=small readers=8 writer=0 seconds=20.0 reads=34128 reads_per_s=1706 writes=0 writes_per_s=0 receipts= load_before=26.67 23.15 20.04 load_after=26.89 23.41 20.20
+throughput cell=writer_beside_readers query=time_rows_50 distribution=hot readers=8 writer=1 seconds=20.0 reads=44250 reads_per_s=2212 writes=4055 writes_per_s=203 receipts=Accepted/Retained:4055 load_before=26.89 23.41 20.20 load_after=29.42 24.30 20.57
+throughput cell=writer_beside_readers query=time_rows_50 distribution=hot readers=1 writer=1 seconds=20.0 reads=9878 reads_per_s=494 writes=7438 writes_per_s=372 receipts=Accepted/Retained:7438 load_before=29.42 24.30 20.57 load_after=24.30 23.47 20.37
+throughput cell=writer_beside_readers query=time_rows_50 distribution=hot readers=0 writer=1 seconds=20.0 reads=0 reads_per_s=0 writes=6781 writes_per_s=339 receipts=Accepted/Retained:6781 load_before=24.30 23.47 20.37 load_after=19.31 22.39 20.08
+# load_after=19.31 22.39 20.08

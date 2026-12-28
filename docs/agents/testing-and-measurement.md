@@ -15,18 +15,61 @@ Warnings are errors. Check the build error count before trusting a test count. C
 
 A filter takes `FullyQualifiedName~Fragment` (contains), for example a class name, a method name or a namespace such as `Documentation`. Combine with `|`.
 
+## PostgreSQL tests
+
+The `Ef/*Postgres*` classes, and the PostgreSQL tests of the reader, run the EF Core writer and reader against PostgreSQL 18.7 in a container that Testcontainers starts from an image pinned by tag and digest (`TestSupport/PostgresServer.cs`, `TestSupport/PostgresFixtures.cs`). **They need a Docker daemon.** Without one they are inconclusive on a developer machine and fail when `GITHUB_ACTIONS=true`, so `ci.yml` and the release gates need Docker, and Docker Hub for the first pull (unauthenticated: never add a registry login; report a rate limit).
+
+| Tier | Runs | Category | Holds |
+| --- | --- | --- | --- |
+| Light | In the default suite, so wherever the whole suite runs | `Postgres` | The migration helper, the script (also with the image's `psql`), a host's `Migrate`, schemas and collation, the receipt rules and the resolution read on a real key violation, concurrent writers, cancellation, command timeout, a terminated backend, connections that cannot be opened, a retrying execution strategy and a pooled context factory, that without `StrictDurabilityCheck` a write adds no transaction and no settings read, and with it when a write is COMMITTED (sessions, roles and servers that are and are not durable, settings reloaded between writes, a settings read that fails or answers something else, a `COMMIT` that fails or hangs, retried transactions), the two fixtures' settings; the reader's contract tests, the warnings after a real unique violation and for a missing table, its isolation under a non-deterministic collation, its plans (custom and generic), cancellation, timeout and pool health, reads beside the writer, a schema of the host's own and the Npgsql byte accessor |
+| Large | Only with `AUDITING_PG_HEAVY=1`; in CI only the `postgres-heavy` job | `PostgresHeavy` | Four writers writing 25,000 keys each, 100,000 writes; the reader's plans over one scope of 1,000,000 rows and 10,000 scopes of 100; [the soak run](#the-soak-run) |
+
+- **Two fixtures and one server of a test's own.** The durable one replaces the module's `fsync=off`, `full_page_writes=off` and `synchronous_commit=off` with `on`; the fast one keeps them and is for no claim about durability. A command-line setting cannot be changed by `ALTER SYSTEM`, so the test that reloads the three between writes starts a server with none (`settableByReload`) and removes it. A test that changes the catalogue (it replaces `pg_catalog.current_setting` to make the writer's read fail, hang or answer something else) does so in a database of its own. Each start reads the settings back with `SHOW` and fails on any difference, and proves with `docker port` that the port is bound to the loopback address only. The password is random per run; never write a connection string to a message, a log or a file.
+- **Lifetime.** A container starts on the first use of its fixture, at most one per fixture per run, and the assembly cleanup removes it (Testcontainers' reaper, left enabled, removes it if the run dies). Each test class has its own database, copied from a template whose audit table is the checked-in PostgreSQL script (the business table is made with `EnsureCreated`); each test has its own scope and connection pool. The migration tests take databases that start empty (`EmptyScopeAsync`).
+- **Writing one.** Hold a statement in the server with `PostgresScope.LockTableAsync` and wait for `WaitForABlockedBackendAsync`; never sleep and hope. Give the test a `[Timeout]` without cooperative cancellation: a write that waits on a slot that was never returned ignores a cancelled test token.
+- **Cost.** On one shared 16-CPU machine (25 December 2026, load average 3 to 8, image already pulled) the light tier took 14 to 15 s on its own, and the whole suite went from 17 to 18 s without these tests to 30 to 33 s with them, so about 13 s on each full run and about two minutes on a ten-run series. The large test took 36 to 50 s. These are observed wall times with no raw output kept. [The soak run](#the-soak-run), added on 27 December 2026, took 1 m 43 s to 1 m 54 s on its own on the same machine at higher loads; since 28 December 2026 it runs twice, with the strict durability check off and on, 1 m 35 s and 1 m 30 s of test time. A first run also pulls the two images. On the hosted runner, from the job logs on GitHub: at commit `c210230`, before the read tests, the default suite took 38 s and the one large test 1 m 1 s; at commit `ba18098` (27 December 2026, run 52150563087), with the read tests and the soak run, the default suite took 1 m 11 s (1,234 passed, 3 skipped), the invariant-globalization run 57 s (1,183 passed, 54 skipped) and the three large tests 3 m 22 s, in jobs of 2 m 59 s and 4 m 10 s. With the migration tests (26 December 2026, the same machine, load average 4 to 9), the `Postgres` category took 17 s on its own (43 tests run) and the whole suite 31 to 34 s in ten consecutive runs. With the reader's tests (the same day, load average 4 to 8) the whole suite took 44 to 46 s in ten consecutive runs, and the two large tests 1 m 1 s together.
+
+### The soak run
+
+`EfPostgresSoakTests`, in the large tier, runs writers and far more readers than the reader admits against one database on the durable fixture, for 90 seconds, and asserts that no invariant broke. It runs twice, with `StrictDurabilityCheck` off (the default write path) and on, each run in a database of its own. To run it alone and see its report (the lines that start `soak|`):
+
+```bash
+AUDITING_PG_HEAVY=1 dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~EfPostgresSoakTests" --logger "console;verbosity=detailed"
+```
+
+**Set-up.** One `NpgsqlDataSource` of 13 connections serves a pooled context factory for the writer and another for the reader. 13 is the smallest pool the [sizing rule](../reads.md#running-it-under-load) allows: `MaxConcurrentReads` 8 (the default) plus `MaxConcurrentWrites` 4 is below it. Hosts are told to give reads a factory of their own; sharing one is what puts the rule to the test. Eight callers write through one writer (timeouts at their defaults) and one event in ten is written twice at once. Thirty-two callers read through one reader (`MaxWaitingReads` 8), with all six queries, and wait 1 ms after a refusal. Four scopes use the same event and operation IDs, and each event's producer names its scope, so a row of another scope differs from the row asked for.
+
+The run has two parts. First, every admitted read is held on its open connection while 200 events are written. Then all of them run freely for the 90 seconds. The first part is what lets the run fail for the thing it is there for. Short reads give their connections back quickly: in a trial with 16 reads allowed on the 13 connections and none held, writes waited longer and none failed.
+
+**It asserts**, and nothing about time or rate:
+
+- every write is ACCEPTED by default and COMMITTED with `StrictDurabilityCheck`, `Retained` for one call of each event and `DuplicateRetry` for a second one, and no write has any other status (the server is durable and no durable commit is asserted);
+- every read is `Success`, `Saturated` or `Timeout` (a timeout is counted, not judged);
+- every returned row or event is the one written to the scope asked for under those keys, lies inside what was asked, and a walk never returns a row twice or out of order; a point read of an acknowledged event finds it;
+- no walk passes over an event of what was asked that was acknowledged before it began: not before or between the rows it returns, not after its last row when there is no next page, and a walk that stops at four pages with more to come has returned the event sought;
+- the table, read without the reader, holds one row for each event written, under its own scope with its own record, and no other;
+- the held reads hold as many connections as the read limit and no more, and still hold them after the last of those writes; in the 90 seconds reads were both admitted and refused; a resolution read ran, each of the six queries succeeded and each of the four walk queries followed a continuation.
+
+**No fault is injected**, so any FAILED or UNKNOWN is a violation, whatever its cause. Lost acknowledgements, terminated backends, exhausted pools and cancellations are tested one at a time in the light tier, where each receipt has one known cause.
+
+**It records** the image digest, the server settings, the container limits, the load averages, throughput, receipts by status and reason, read statuses by query, the share of reads refused, the process's allocated bytes (the harness included, so not a cost per call), service-time percentiles, and the audit table's `pg_stat_user_tables` counters with the autovacuum settings. [The raw output of two runs](../performance-data/soak-postgres.txt), the second with added CPU load, is kept; they were taken before the writer could check PostgreSQL's durability, so they are of the default write path, whose receipts read ACCEPTED, and there is none of a run with the check on. Both come from a shared, busy machine; the service times are closed-loop and are no budget.
+
+**It does not show** behaviour across a network, with a standby or a replica, with more than one writer or reader instance on a pool, on a table of millions of rows, with larger events, or over hours.
+
 ## Layout
 
 | Folder | What it covers |
 | --- | --- |
-| `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. |
-| `Ef/` | The EF Core writer on real SQLite files (`EfModelTests`: the table, key, index, columns and staging; `EfAuditWriterReceiptTests`: COMMITTED only with verified durability, retries, conflicts, size, the order of the checks, ambient and context transactions, failures before the save; `EfAuditWriterResolutionTests`: the one resolution read and its branches, the timeouts, a lock held by another connection; `EfAuditWriterConcurrencyTests`: admission, saturation, cancellation while waiting, several writers on one file; `EfAuditWriterBatteryTests`: the shared outcome battery with durability verified and unverified; `EfAuditWriterJournalModeTests`: the journal-mode condition of COMMITTED; `EfAuditWriterFaultTests`: a context that fails to dispose, a missing audit table, a context with no provider; `EfAuditWriterOptionsTests`; `EfBoundaryTests`: no EF type outside the EF namespace, no provider in the shipping assembly, no `Task.Run` or `EnsureCreated`, the trim and AOT annotations). |
-| `Writer/` | The JSONL writer (`JsonlAuditWriter*Tests`: format against the independent encoder, options, receipts and the dedup window, the window after retention deletes a file (`JsonlAuditWriterRetentionWindowTests`), file-name order and overflow (`JsonlAuditWriterFileOrderAndOverflowTests`), persistent write failures (`JsonlAuditWriterPersistentFailureTests`), rotation, quota and expiry with a manual clock, incomplete tail, ownership and Unix permissions, injected write failures, admission, cancellation and concurrent producers), and `WriterThreadingBoundaryTests`, an IL scan that the JSONL and memory writers start no task, thread, timer or parallel work in any method, lambda or state machine. Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
+| `Events/` | The internal canonical encoder against the independent encoder, the size and the fingerprint (`AuditCanonicalEncoderTests`); valid events of each kind; every identifier and code rule; control characters; the sensitive-input backstop and its false-positive corpus; NFC; exact UTF-8 byte boundaries with one- to four-byte characters; kind rules; time; immutability; reflection-driven equality; the encoded-size model and fingerprint against the independent encoder; the check-then-copy race test. The strict record parser (`AuditCanonicalParserTests`): every valid shape from the independent encoder, hand-written and seeded damaged records, no exception and no event unless canonical, and allocation no more than building the event. |
+| `Ef/` | The EF Core writer on real SQLite files (`EfModelTests`: the table, key, index, columns and staging; `EfAuditWriterReceiptTests`: COMMITTED only with verified durability, retries, conflicts, size, the order of the checks, ambient and context transactions, failures before the save; `EfAuditWriterResolutionTests`: the one resolution read and its branches, the save's connection released before it and left uncounted in a pooled context, the host's execution strategy retrying the opening, the timeouts, a lock held by another connection; `EfAuditWriterConcurrencyTests`: admission, saturation, cancellation while waiting, several writers on one file; `EfAuditWriterBatteryTests`: the shared outcome battery with durability verified and unverified; `EfAuditWriterJournalModeTests`: the journal-mode condition of COMMITTED; `EfAuditWriterFaultTests`: a connection that fails to close, a context that fails to dispose, a missing audit table, a context with no provider; `EfAuditWriterOptionsTests`; `EfBoundaryTests`: no EF type outside the EF namespace, no provider in the shipping assembly, no `Task.Run` or `EnsureCreated`, the trim and AOT annotations). The PostgreSQL classes need a Docker daemon ([PostgreSQL tests](#postgresql-tests)): `PostgresFixtureTests` (the two fixtures' settings, and what a test does without Docker), `EfAuditWriterPostgresTests` (the table and the receipt rules), `EfAuditWriterPostgresConcurrencyTests` (writers that meet on one key, many writers on the same keys, saturation while a statement waits in the server) and `EfAuditWriterPostgresFailureTests` (cancellation, command timeout, a terminated backend, connections that cannot be opened, a retrying execution strategy and a pooled context factory) and `EfMigrationPostgresTests` (the catalogue of the migrated, scripted and model-created tables, `Migrate` and pending model changes, `psql`, a writer role with INSERT and SELECT only, schemas, the collation), with `EfDiagnosticsPostgresTests` (no logged value from a PostgreSQL error). No other test uses Docker. The migration tests that need no Docker are `EfMigrationBuilderTests` (the helper's operations against EF Core's diff of the model, providers, schema names) and `EfMigrationGeneratedFileTests` (the SQL scripts and the model snapshots under `Ef/Snapshots`, byte for byte; `AUDITING_UPDATE_GENERATED=1` writes them instead and reports the test as skipped). The reader: `EfAuditReaderContractTests` (the same tests on SQLite, `EfAuditReaderSqliteTests`, and PostgreSQL, `EfAuditReaderPostgresTests`: what each query returns, the cursor walk, rows committed during a walk, a seeded comparison with an in-memory model, damaged and hostile rows), `EfAuditReaderIsolationTests` (SQLite `NOCASE` and a PostgreSQL non-deterministic collation), `EfAuditReaderArgumentTests` (refusals before any context, caps, options, misconfiguration), `EfAuditReaderBehaviourTests` (admission, cancellation, timeout, failures, the command text and parameters, tracking, pooled contexts, several models, concurrent reads), `EfAuditReaderPageTests` (the pooled buffer), `EfAuditReaderHostileDataTests` (a NULL where the table forbids one, huge stored values, and every kind of damaged value through the validated point lookup, on both providers), `EfAuditReadCursorTests`, `EfAuditReaderAllocationTests` (the row decoder against a synthetic reader, further rows end to end on SQLite, and Npgsql's `GetFieldType` and `GetBytes`), `EfAuditReaderPlanTests` (every command uses its index), `EfAuditReaderPostgresOnlyTests`, and `EfCompiledModelTests` (a compiled model under `Ef/CompiledModel`, checked byte for byte like the snapshots, with the writer and reader on it). |
+| `Writer/` | The JSONL writer (`JsonlAuditWriter*Tests`: format against the independent encoder, options, receipts and the dedup window, the window after retention deletes a file (`JsonlAuditWriterRetentionWindowTests`), file-name order and overflow (`JsonlAuditWriterFileOrderAndOverflowTests`), persistent write failures (`JsonlAuditWriterPersistentFailureTests`), rotation, quota and expiry with a manual clock, incomplete tail, ownership and Unix permissions, injected write failures, admission, cancellation and concurrent producers), the log mirror (`LogMirrorAuditWriterTests`: each receipt, a canary in every text field of the event at each content level, the disabled and throwing loggers, a real `LoggerFactory` with filters, and allocation), and `WriterThreadingBoundaryTests`, an IL scan that the JSONL, memory and log mirror writers start no task, thread, timer or parallel work in any method, lambda or state machine. Receipts, binding and `IsCommittedFor` (`AuditReceiptTests`, including the status and reason matrix); the writer capability members and the invariant `only-durable-writers-commit` (`WriterCapabilityTests`); duplicates, conflicts, oversize; eviction by count and by bytes; exact boundaries; cancellation; counters; options validation; concurrent producers, retries, conflicts and mixed traffic; the randomised differential test against a naive model. |
 | `Flows/` | The no-key flow with synthetic assessments. `SyntheticHost` is a test-local stand-in for the host gate, not a policy engine. `NoKeyFlowTests` runs it over the memory writer and test doubles. `WriterBackedFlowTests` runs the same host over the EF Core writer on a real SQLite file with verified durability (a matching approval is COMMITTED and dispatched exactly once; a denied and an unknown decision are withheld and audited; an injected save failure and an unavailable store withhold; an UNKNOWN receipt withholds and `SyntheticHost.RetryAsync` then resolves as COMMITTED / `DuplicateRetry` and dispatches once; unverified durability gives ACCEPTED and withholds; a mirror's receipt is refused) and over the JSONL writer (a gate that requires COMMITTED never dispatches on ACCEPTED, the writer is rejected by `RequireDurableWriter`, and a route that deliberately accepts best-effort evidence dispatches once with ACCEPTED receipts). Failures are injected with the EF test kit's interceptors. No keys, no network, no secrets. |
-| `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them), `DocumentationTests` (what the page for docs lists, in `DocumentationTests.cs`, `DocumentationClaimTests.cs`, `EfDocumentationTests.cs` and `JsonlDocumentationTests.cs`), `EfMigrationSample.cs` with `EfMigrationSampleTests` (the migration sample on the EF page, applied to a new SQLite database) and `WriterSwitchingTests` (the order of checks and the combination rules of the writers). |
-| `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `EfTestKit.cs` (a host's `AuditTestContext`, `TestContextFactory`, the interceptors that inject failures, `SqliteFile`, `RenamedProvider`), `ReferenceScanner` (a metadata and IL scan used to prove no EF Core reference outside the EF namespace), `BuildInputPaths`, `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `TempDirectory` (a unique directory under the temporary directory, deleted on dispose and by an assembly cleanup), `JsonlHarness` (a writer, its directory, a manual clock and an optional fault seam, with disposal in order), `FaultInjector` (fails or blocks a chosen write, an open, a close or a delete), `UnixModes`, `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
-| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references (the base class library and the two approved EF Core packages); one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, the package description (JSONL named first, then EF Core, then memory) and the nuspec dependency group (read from the restore's assets file), no reference outside the repository. |
-| `WorkflowTests.cs`, `WorkflowTests.Scripts.cs`, `CheckPackageScriptTests.cs` | The two workflows under `.github/workflows` (`ci.yml`, `release.yml`) read as text, with no YAML library: every action pinned to a commit with a version comment, the workflow permissions `contents: read` and `id-token: write` exactly once, on the publish job of `release.yml`, no line of the gates job that mentions `permissions`, `environment` or `id-token`, the publish job's `needs`, its exact condition `github.event_name == 'release' && needs.gates.outputs.version != ''`, `production` environment and the serialised concurrency group `nuget-publish`, exactly the six listed steps with every code line of each (the pushes' `--source`, `--no-symbols` and `--api-key`, the login and download inputs, the record checks) and the two allowed actions (download-artifact and `NuGet/login`), no checkout, restore, build, pack, download tool or package code in it, the gates job and `ci.yml` each as an ordered pipeline (the SDK band, restore, build, both test runs, the vulnerable-package check with its `exit 1`, pack, the package check, the upload) with no `continue-on-error`, `|| true` or `set +e` anywhere, no expression inside any `run:` script, the exact record-hash comparison and file check before the login before every push, `NUGET_API_KEY` only in the env and script of the two push steps, the record of both packages, the job outputs and the upload paths, `NUGET_USER` as the only secret, `ubuntu-24.04` as the only runner, no persisted checkout credentials, the triggers, the version read from the props file with no override, and the release-event-only guard (the checked-out commit is the release commit, and it is on `main`). Each text rule is a function over the text, and `TheRule_FailsWhenItsMutationIsApplied` applies 73 mutations to the real text and expects each to be refused. `WorkflowTests.Scripts.cs` runs two real `run:` blocks of `release.yml` with `bash -eo pipefail`: the "Resolve version" step against a fake `dotnet` (a tag equal to the props version, with or without a leading `v`, passes; other tags, shell-looking tag text and a props version with build metadata fail; a manual run passes with an empty `release-version`) and the release-commit guard in a scratch git repository (tip of `main` and an older `main` commit pass; a commit not on `main`, a moved tag and a missing `origin/main` fail); they skip without bash and git on a developer machine and fail there when `GITHUB_ACTIONS=true` (`TestProcess.Require`, tested by `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere`). `CheckPackageScriptTests` runs `scripts/check-package.sh` (the package assertions both workflows make) on small packages built in the test, one sound and one broken per rule (including the README, the licence expression, a `packageTypes` element and the nuspec id and version of both packages); it skips without bash and unzip in the same way. |
+| `Documentation/` | `DocSamples.cs` (the compiled source of every sample), `DocSampleTests` (run them), `DocumentationTests` (what the page for docs lists, in `DocumentationTests.cs`, `DocumentationClaimTests.cs`, `EfDocumentationTests.cs` and `JsonlDocumentationTests.cs`), `EfMigrationSample.cs` with `EfMigrationSampleTests` (the migration samples of the migrations page, applied with `Migrate` to SQLite files and compared with the model and the script) and `WriterSwitchingTests` (the order of checks and the combination rules of the writers). |
+| `TestSupport/` | `AuditWriterRegistry` (one entry per writer the package ships, built by a factory; add yours here), `EfTestKit.cs` (a host's `AuditTestContext`, `TestContextFactory`, the interceptors that inject failures, `SqliteFile`, `RenamedProvider`), `EfSchemaKit.cs` (the migration test hosts, the model customisers, the script generator and the SQLite and PostgreSQL catalogue readers), `EfReadKit.cs` (a read host per provider, a SQLite connection that records the raw commands, the cursor walk), `SyntheticReader` (a row that allocates only what a provider would), `ReferenceScanner` (a metadata and IL scan used to prove no EF Core reference outside the EF namespace), `BuildInputPaths`, `OutcomeBattery` (the reusable run of outcomes the invariant test applies to every non-durable writer), `ViaInterface` (reads default interface members), `CapturingLogger.cs` (a logger and factory that keep every entry and can be disabled or made to throw, a discarding logger for allocation measurements and throwing and capturing providers for a real `LoggerFactory`), `StuckSink.cs` (a logger that blocks until the test releases it, and a count of open connections), `DiagnosticAssertions.cs` (what every warning must be), `Allocations` (the smallest batch of repeated calls, for allocation assertions), `ValueTaskResults` (reads a writer's `ValueTask` from code that cannot await), `EventSpec`, `TestEvents`, `ReferenceEncoder` (independent canonical encoder, literal schema version), `Fnv`, `TestEnv` (skips tests that need ICU normalisation under invariant globalization), `BackgroundReaders` (stops and awaits spinning reader threads), `TempDirectory` (a unique directory under the temporary directory, deleted on dispose and by an assembly cleanup), `JsonlHarness` (a writer, its directory, a manual clock and an optional fault seam, with disposal in order), `FaultInjector` (fails or blocks a chosen write, an open, a close or a delete), `PostgresServer` (one PostgreSQL container; the benchmark project compiles it too) and `PostgresFixtures.cs` (`PostgresFixture`, the two shared fixtures, and `PostgresScope`, a test's scope, pool and helpers), `UnixModes`, `RandomEvents`, `EventVariants` (the variant table the equality test walks), `MaximalEvents`. |
+| `LoggingContractTests.cs` | Every `LoggerMessage` method of the assembly: one event ID and name each, a fixed level and an ID inside its source's range. The logging page's event, settings and receipt tables are in `Documentation/LoggingDocumentationTests.cs`. |
+| `Diagnostics/` | The warnings: the shared rate limit and what of an exception may be logged (`LogSignalTests`), and for the JSONL writer, the EF writer and the reader (`*DiagnosticsTests`) each signal's fields, canaries in every text field, the limit with a moved clock, each scenario's receipts or outcomes with no logger, a disabled one and throwing ones, a stuck one that holds nothing, and allocation with a disabled one. |
+| `PublicSurfaceTests.cs`, `BuildInputTests.cs` | The exact public type set and references (the base class library and the three approved runtime packages); one version input (0.1.0 in `Directory.Build.props`) and no other release input, the licence expression and copyright holder, the approved package pins, the package description (JSONL named first, then EF Core, then memory, and the three dependencies) and the nuspec dependency group (read from the restore's assets file), no reference outside the repository. |
+| `WorkflowTests.cs`, `WorkflowTests.Scripts.cs`, `CheckPackageScriptTests.cs` | The two workflows under `.github/workflows` (`ci.yml`, `release.yml`) read as text, with no YAML library: every action pinned to a commit with a version comment, the workflow permissions `contents: read` and `id-token: write` exactly once, on the publish job of `release.yml`, no line of the gates job that mentions `permissions`, `environment` or `id-token`, the publish job's `needs`, its exact condition `github.event_name == 'release' && needs.gates.outputs.version != ''`, `production` environment and the serialised concurrency group `nuget-publish`, exactly the six listed steps with every code line of each (the pushes' `--source`, `--no-symbols` and `--api-key`, the login and download inputs, the record checks) and the two allowed actions (download-artifact and `NuGet/login`), no checkout, restore, build, pack, download tool or package code in it, the gates job and `ci.yml` each as an ordered pipeline (the SDK band, restore, build, both test runs, the vulnerable-package check with its `exit 1`, pack, the package check, the upload) with no `continue-on-error`, `|| true` or `set +e` anywhere, no expression inside any `run:` script, the exact record-hash comparison and file check before the login before every push, `NUGET_API_KEY` only in the env and script of the two push steps, the record of both packages, the job outputs and the upload paths, `NUGET_USER` as the only secret, `ubuntu-24.04` as the only runner, no persisted checkout credentials, the triggers, the version read from the props file with no override, and the release-event-only guard (the checked-out commit is the release commit, and it is on `main`). Each text rule is a function over the text, and `TheRule_FailsWhenItsMutationIsApplied` applies 83 mutations to the real text and expects each to be refused. `WorkflowTests.Scripts.cs` runs two real `run:` blocks of `release.yml` with `bash -eo pipefail`: the "Resolve version" step against a fake `dotnet` (a tag equal to the props version, with or without a leading `v`, passes; other tags, shell-looking tag text and a props version with build metadata fail; a manual run passes with an empty `release-version`) and the release-commit guard in a scratch git repository (tip of `main` and an older `main` commit pass; a commit not on `main`, a moved tag and a missing `origin/main` fail); they skip without bash and git on a developer machine and fail there when `GITHUB_ACTIONS=true` (`TestProcess.Require`, tested by `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere`). `CheckPackageScriptTests` runs `scripts/check-package.sh` (the package assertions both workflows make) on small packages built in the test, one sound and one broken per rule (including the README, the licence expression, a `packageTypes` element and the nuspec id and version of both packages); it skips without bash and unzip in the same way. |
 
 ## Writing a test that can fail
 
@@ -143,7 +186,7 @@ Checked after the audit corrections, in a scratch copy outside the working tree,
 | a duplicate adds an entry to the window's queue | 1 | `ADuplicateDoesNotRefreshTheWindow_AndTheWindowEvictsInTheOrderTheKeysWereWritten`, `AfterAKeyIsDropped_...`, `AcrossManyRotations_...` (the older test of that rule survived this edit) |
 | `TryDelete` catches only `IOException` | 1 | `AnUnauthorizedAccessExceptionFromAQuotaDeletion_...`, `AnUnauthorizedAccessExceptionFromAnAgeDeletion_...` (no test injected that exception before) |
 | the file-name pattern `{6,}` changed to `{6}` | 1 | `ASuffixOfSevenDigits_SortsAfterOneOfSixDigits_...` (it survived the first pass) |
-| `Task.Run` in the JSONL write, `Task.Run` in a lambda in it, `Task.Factory.StartNew` in it | 3 | `TheJsonlAndMemoryWriters_NeverStartATaskThreadTimerOrParallelWork_...` (`JsonlAuditWriter_HasNoTimerThreadTaskOrQueueOfPendingWrites` passed) |
+| `Task.Run` in the JSONL write, `Task.Run` in a lambda in it, `Task.Factory.StartNew` in it | 3 | `TheWritersOutsideEf_NeverStartATaskThreadTimerOrParallelWork_...` (`JsonlAuditWriter_HasNoTimerThreadTaskOrQueueOfPendingWrites` passed) |
 | `new Timer` in the JSONL constructor, `TimeProvider.CreateTimer` there, `new Thread(...).Start()` in `Dispose` | 3 | the same test |
 | `Task.Run` in `MemoryAuditWriter`, `ThreadPool.QueueUserWorkItem` and `Parallel.For` there | 3 | the same test |
 | the quota check back to `keptBytes + MaxFileBytes > MaxTotalBytes` | 1 | `AQuotaCheckNearLongMaxValue_DoesNotOverflow`, `AQuotaOfLongMaxValueWithAFileOfLongMaxValue_...` |
@@ -179,10 +222,10 @@ Checked on 23 December 2026 in a scratch copy of the repository outside the work
 | Absent row reported FAILED; any existing row a duplicate; case-insensitive record comparison; no resolution; a resolved duplicate always COMMITTED; the read without its timeout; the scope left out of the key; a wider projection | `ASaveThatFailedWithNoRowStored_...`, `ARebuiltEventWithADifferentObservedAt_...`, `AKeyThatDiffersOnlyByCase_...`, `ARowThatLandedWithALostAcknowledgement_...`, `AResolutionReadThatHangs_...`, `TheResolutionRead_ProjectsOnlyTheRecordForTheKey_...` |
 | Admission one too generous or absent; no early cancelled check; size off by one; a pre-dispatch failure UNKNOWN or `StorageUnavailable` for a cancellation; no check before the save; cancellation while waiting wrong; the slot never returned; one concurrent write only; the semaphore never released; a factory failure rethrown | `BeyondTheAdmissionLimit_...`, `ACancelledToken_IsCheckedBeforeTheSize_...`, `AnEventOverMaxEventBytes_...`, `AFactoryThatThrows_...`, `ACancellationBetweenCreatingTheContextAndTheSave_...`, `ACancellationWhileWaitingForASlot_...`, `ManyConcurrentWrites_...`, `MaxConcurrentWrites_IsHonoured_AndReached` |
 | Command timeout truncated, missing on the save or on the read; zero or infinite timeouts; a negative waiting count; no size minimum; zero concurrency; an overflowing admission count; no `ef:` prefix; an unvalidated identity; `Durability` lowered | `ASubSecondCommandTimeout_...`, `TheCommandTimeout_IsAppliedToTheSave_...`, `ATimeout_MustBePositive_AndFitATimer`, `EfAuditWriterOptionsTests`, `TheLargestLimits_...`, `TheWriter_ReportsItsIdentityAndDurable_...`, `EveryRegisteredWriter_...` |
-| Key order swapped; the fingerprint column not fixed width; the index changed; a column type set; a time index added; a length changed; the table renamed | `ThePrimaryKey_IsScopeThenEventId`, `TheColumns_AreExactlyTheDocumentedOnes_...`, `TheOnlySecondaryIndex_...`, `NoColumnUsesAProviderSpecificTypeAConversionOrAProviderAnnotation`, `TheCreateScript_OnSqlite_...` |
+| Key order swapped; the fingerprint column not fixed width; the index changed; a column type set; a time index added; a length changed; the table renamed | `ThePrimaryKey_IsScopeThenEventId`, `TheColumns_AreExactlyTheDocumentedOnes_...`, `TheSecondaryIndexes_...` (formerly `TheOnlySecondaryIndex_...`), `NoColumnUsesAProviderSpecificTypeAConversionOrAProviderAnnotation`, `TheCreateScript_OnSqlite_...` |
 | The row: upper-case or unpadded fingerprint, a short record, `none` instead of null, the outcome from the disposition, seconds for milliseconds, no item ordinal, another schema version; staging saving at once; no null guard | `TheFingerprint_IsSixteenLowerCaseHexCharacters_...`, `TheStoredRow_HasEveryColumnFilledFromTheEvent_...`, `TheRow_CarriesTheCanonicalNamesForEveryKindDispositionAndOutcome`, `Staging_TracksOneAddedRow_AndSavesNothing`, `Staging_RejectsNullArguments_...` |
-| An EF Core type in a non-EF type; `Task.Run` or `EnsureCreated` in the writer; the memory writer annotated; an annotation removed from an entry point or the type parameter; `IsAotCompatible` removed | `NoTypeOutsideTheEfNamespace_...`, `TheEfCode_NeverCreatesAMigratesOrDeletesASchema_...`, `TheEfEntryPoints_CarryBothTrimAndAotAnnotations_...`, `TheEfWritersTypeParameter_...`, `TheShippingProject_KeepsIsAotCompatibleOn_...` |
-| The Sqlite provider referenced by the shipping project; an EF package hidden from consumers; a pin changed (the restore failed with NU1605, a build kill) | `TheShippingProject_HasExactlyTheTwoApprovedRuntimeDependencies_...`, `TheResolvedPackageGraph_GivesTheNuspecExactlyTheTwoEfPackages_...` |
+| An EF Core type in a non-EF type; `Task.Run` or `EnsureCreated` in the writer; the memory writer annotated; an annotation removed from an entry point or the type parameter; `IsAotCompatible` removed | `NoTypeOutsideTheEfNamespace_...`, `TheEfCode_NeverCreatesAMigratesOrDeletesASchema_...`, `TheEfEntryPoints_CarryBothTrimAndAotAnnotations_...`, `TheEfWritersAndReadersTypeParameters_...`, `TheShippingProject_KeepsIsAotCompatibleOn_...` |
+| The Sqlite provider referenced by the shipping project; an EF package hidden from consumers; a pin changed (the restore failed with NU1605, a build kill) | `TheShippingProject_HasExactlyTheThreeApprovedRuntimeDependencies_...`, `TheResolvedPackageGraph_GivesTheNuspecExactlyTheThreeApprovedPackages_...` |
 | The EF page: a length, a nullability, a default, a limit, a key name changed, a receipt row removed | `TheEfSchemaTable_...`, `TheEfSettingsTable_...`, `TheLimitsTables_MatchTheConstantsInCode`, `TheEfPage_NamesTheTableTheKeyAndTheIndex_...`, `TheEfReceiptTable_...` |
 
 ### EF Core writer mutations, audit-correction pass
@@ -195,7 +238,7 @@ Each edit applied to a scratch copy, the named tests failed, the edit reverted. 
 | `memory` added to the crash-safe list | 1 | the MEMORY row of the unsafe-mode test, `TheJournalMode_IsReadOnTheConnectionTheWriterSavesWith`, the `memory` and `MEMORY` rows of `OnlyTheFourJournalModesThatKeepARecoverableJournalCount_CaseInsensitively_AndAnythingElseDoesNot` |
 | `wal` dropped from the crash-safe list | 1 | `EachSafeJournalMode_WithSynchronousFull_IsCommitted` (the WAL row), the `wal` and `WAL` rows of `OnlyTheFourJournalModesThatKeepARecoverableJournalCount_CaseInsensitively_AndAnythingElseDoesNot`, and the dispose-fault tests that expect COMMITTED |
 | `DisposeQuietlyAsync` rethrows instead of swallowing (it survived the earlier pass) | 1 | `AContextThatFailsToDispose_AfterASuccessfulSave_DoesNotChangeTheReceiptOrEscape` (the exception escapes), `ContextsThatFailToDispose_OnTheSavePathAndTheResolutionPath_DoNotChangeAnIdenticalRetrysReceipt` and `ContextsThatFailToDispose_DoNotChangeAConflictReceipt` (the resolution read became UNKNOWN) |
-| in `EfMigrationSample`: `kind` made nullable, the primary-key columns swapped, the index columns reordered | 3 | `TheMigrationSample_BuildsTheSameSqliteSchemaAsEnsureCreatedFromTheModel` and `TheEfPagesMigrationBlock_IsTheCompiledSampleInEfMigrationSample` (two tests failed for each edit) |
+| in `EfMigrationSample`: `kind` made nullable, the primary-key columns swapped, the index columns reordered | 3 | Two tests failed for each edit: the schema comparison, formerly `TheMigrationSample_BuildsTheSameSqliteSchemaAsEnsureCreatedFromTheModel`, and the page comparison, formerly `TheEfPagesMigrationBlock_IsTheCompiledSampleInEfMigrationSample` (the sample was a hand-written `CreateTable` then) |
 | the line `command.CommandTimeout = _commandTimeoutSeconds;` removed from `IsDurableAsync` | 1 | `ADurabilityCheckBlockedByAnotherConnectionsLock_WaitsOnlyAsLongAsTheCommandTimeout_ThenIsFailedAsStorageUnavailable_BecauseNothingWasStored` (the wait was 30,102 ms against a limit of 10,000) |
 | a `PRAGMA journal_mode` read that throws is treated as crash safe | 1 | the `PRAGMA journal_mode` row of `ADurabilityPragmaThatThrows_IsFailedAsStorageUnavailable_NeverTreatedAsDurable_AndNothingIsStored` (it survived while the only way to fail the read was a locked database, where `PRAGMA database_list` fails next) |
 | benchmark: the explicit mode pragma replaced by a constant `delete` | 1 | not a test: the setup assertion threw for the `wal` parameter ("The effective settings are journal_mode=delete ... needs journal_mode=wal"), shown by a short unmeasured smoke run of `Setup`, `BuildFreshEvents`, three `Write` calls and `Cleanup`, not a benchmark run |
@@ -273,7 +316,7 @@ Run against the documentation tests as they are at the last commit, the edits to
 
 ### Workflow test mutations
 
-Eleven edits to a copy of the workflow files, applied one at a time against `WorkflowTests` (the in-suite mutation check was left out of these runs), on 25 December 2026. Each edit failed the test named, and the files were restored afterwards. The suite also holds `TheRule_FailsWhenItsMutationIsApplied` (73 edits applied in memory to the real text), so the text rules stay checked. The two scripts that decide what is published are checked by running them: see the next section.
+Eleven edits to a copy of the workflow files, applied one at a time against `WorkflowTests` (the in-suite mutation check was left out of these runs), on 25 December 2026. Each edit failed the test named, and the files were restored afterwards. The suite also holds `TheRule_FailsWhenItsMutationIsApplied` (83 edits applied in memory to the real text today), so the text rules stay checked. The two scripts that decide what is published are checked by running them: see the next section.
 
 | Mutation | Result | A test that failed |
 | --- | --- | --- |
@@ -373,6 +416,393 @@ A second independent review found that the publish job's steps were pinned only 
 | the `[[ "$sdk" == 10.0.1* ]]` line removed from `ci.yml` | killed | `Ci_RunsTheSdkBandRestoreBuildBothTestRunsTheVulnerableCheckAndThePackageCheck_InOrder_AndNothingSwallowsAFailure` |
 | the `GITHUB_ACTIONS` check in `TestProcess.RequireOnPath` made to never match (needs a rebuild: run by hand) | killed | `AMissingTool_FailsOnGitHubActions_AndSkipsElsewhere` |
 
+### Record parser mutations
+
+One edit at a time on `AuditCanonicalParser.cs`, rebuilt after each, in a scratch copy. 19 edits, each killed by the named test. The size-limit edit first survived and was killed by a test added for it.
+
+| Mutation | A test that failed |
+| --- | --- |
+| Accept without comparing bytes | `EveryTruncationOfARecord_IsCorrupt` |
+| Publish the event before comparing | `ANonCanonicalSpelling_IsCorrupt` |
+| Later version treated as current | `ALaterSchemaVersion_IsUnsupported_AndNothingElseIsInterpreted` |
+| Current version treated as later | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| Any byte may follow a later version | `AVersionThatIsNotAPlainLaterNumber_IsCorrupt` |
+| Size limit applied before the version | `ALaterSchemaVersion_IsUnsupported_AndNothingElseIsInterpreted` |
+| Constructor rejection escapes | `AValueTheConstructorRejects_IsCorrupt_AndNothingIsThrown` |
+| Digit cap removed | `AVersionThatIsNotAPlainLaterNumber_IsCorrupt` |
+| Leading zero accepted | `AVersionThatIsNotAPlainLaterNumber_IsCorrupt` |
+| List overflow unchecked | `AListBeyondItsLimit_IsCorrupt_AndNothingIsThrown` |
+| Name tables include "none" | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| `withheld` ignored | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| Optional members out of order | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| Gap codes dropped | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| List stops after one element | `EveryShapeOfValidAsciiEvent_ParsesBackToAnEqualEvent` |
+| One extra string per record | `Parsing_AllocatesNoMoreThanBuildingTheEventFromNewStrings` |
+| The result's zero value means success | `TheResultsZeroValue_IsCorrupt` |
+| Size limit removed | `ARecordOverTheSizeLimit_IsRefusedBeforeAnyValueIsRead` |
+| Size comparison removed | `AnythingBeforeOrAfterTheRecord_IsCorrupt` |
+
+### PostgreSQL writer mutations
+
+One edit at a time on `EfAuditWriter.cs`, rebuilt after each, in a scratch copy, run against the `Postgres` category only. 17 edits: 16 were killed there. The timer on the read token survived, because the command timeout still bounds a read that the database holds; `AResolutionReadThatHangs_IsBoundedByItsOwnTimeout_AndTheReceiptIsUnknown` (SQLite) kills it. The unreleased running slot first hung the run instead of failing it, which led to the enforcing test timeouts.
+
+| Mutation | A test that failed |
+| --- | --- |
+| Durability asserted for every other provider | `ANewEvent_IsAcceptedNotCommitted_AndStoredByOneInsert_WithNoTransactionAndNoRead` |
+| The assertion ignored for every other provider | `ARetryOfAStoredEvent_IsADuplicateRetry_ResolvedFromARealPrimaryKeyViolationByOneRead` |
+| PostgreSQL treated as SQLite | `ADifferentEventUnderAStoredKey_IsFailedAsConflict_AndTheStoredRecordIsUnchanged` |
+| An absent row is FAILED | `ASaveThatOutlivesTheCommandTimeout_IsUnknown_EvenWhenTheReadCannotFinishEither` |
+| Any stored record counts as identical | `TwoWritersOfOneKeyAtOnce_StoreOneRow_AndTheOtherLearnsWhatItMet` |
+| The resolution read ignores the scope | `ARetryOfAStoredEvent_IsADuplicateRetry_ResolvedFromARealPrimaryKeyViolationByOneRead` |
+| A cancellation after dispatch is FAILED | `ACancellationWhileTheInsertIsInTheServer_IsResolvedByARead_AndIsNeverFailed` |
+| No resolution read | `ABackendTerminatedDuringTheSave_GivesUnknownOrTheResolvedResult_NeverAFalseCommitted` |
+| The save ignores the caller's token | `ACancellationWhileTheInsertIsInTheServer_IsResolvedByARead_AndIsNeverFailed` |
+| No command timeout on the save | `ASaveThatOutlivesTheCommandTimeout_IsUnknown_EvenWhenTheReadCannotFinishEither` |
+| No command timeout on the read | `ASaveThatOutlivesTheCommandTimeout_IsUnknown_EvenWhenTheReadCannotFinishEither` |
+| No timer on the read token | `AResolutionReadThatHangs_IsBoundedByItsOwnTimeout_AndTheReceiptIsUnknown` |
+| A found record is reported `Retained` | `ARetryOfAStoredEvent_IsADuplicateRetry_ResolvedFromARealPrimaryKeyViolationByOneRead` |
+| A failed save is taken as successful | `ADifferentEventUnderAStoredKey_IsFailedAsConflict_AndTheStoredRecordIsUnchanged` |
+| Admission never refuses | `AWriteWaitingInTheServer_DoesNotHoldTheCallingThread_AndTheNextIsSaturated` |
+| The running slot is not released | `AWriteWaitingInTheServer_DoesNotHoldTheCallingThread_AndTheNextIsSaturated` |
+| The admission count is not returned | `ASaveThatOutlivesTheCommandTimeout_IsUnknown_EvenWhenTheReadCannotFinishEither` |
+
+### Connection-opening mutations
+
+One edit at a time on `EfAuditWriter.cs`, rebuilt after each, in a scratch copy, run against the `Ef/` and `Flows/` tests on SQLite and PostgreSQL. 9 edits: 8 killed. The survivor resolves from inside the `catch` after closing the connection, before the context is disposed: since every opening is closed, no test sees a difference. The two edits that resolve from inside the `catch` were built with warnings not as errors, because they make the code after it unreachable. A second pass of 7 further edits, on 28 December 2026 against the code as it then was (warnings not as errors, the same test folders), is in the last 7 rows: 6 were killed at once, and one survived, the failure of the closing left to escape, until a test was added for it. In all 16 edits: 15 killed, 1 survives.
+
+| Mutation | A test that failed |
+| --- | --- |
+| No open before the save | `ACancellationAfterTheRowLanded_IsCommittedAsDuplicateRetry_ThroughTheCallerIndependentRead` |
+| The connection opened before the save for SQLite only | `AConnectionThatCannotBeOpened_IsFailedAndStoresNothing_AndTheSameEventSucceedsLater` |
+| The open bypasses the execution strategy | `TheHostsExecutionStrategy_RetriesTheOpeningOfTheConnection` |
+| The open ignores the caller's token | `AConnectionThatCannotBeOpened_IsFailedAndStoresNothing_AndTheSameEventSucceedsLater` |
+| The save's context not released before the resolution read | `TheSavesConnection_IsReleasedBeforeTheResolutionRead` |
+| The connection never closed | `APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery` |
+| The save's context never disposed | `AContextThatFailsToDispose_AfterASuccessfulSave_DoesNotChangeTheReceiptOrEscape` |
+| A cancelled step before the save is `StorageUnavailable` | `ACancellationBetweenCreatingTheContextAndTheSave_IsFailedAsCancelled_NotResolvedAsUnknown` |
+| A failure to close the connection left to escape | `AConnectionThatFailsToClose_ChangesNoReceiptAndDoesNotEscape` (added for it) |
+| A failure to dispose the context left to escape | `AContextThatFailsToDispose_AfterASuccessfulSave_DoesNotChangeTheReceiptOrEscape` |
+| The connection opened twice and closed once | `APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery` |
+| The context disposed before its connection is closed | `ARetriedAttemptThatOpensTheConnectionAgain_LeavesNoOpeningCounted` |
+| The connection closed only after a save that succeeds | `ATransactionThatCannotStart_LeavesNoOpeningCounted` |
+| The connection closed only after a save that fails | `APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery` |
+| The opening outside the handler of failures before the save | `AConnectionThatCannotBeOpened_IsFailedAndStoresNothing_AndTheSameEventSucceedsLater` |
+
+### Runtime dependency mutations
+
+One edit at a time on the central pins, the project file, `scripts/check-package.sh` or a probe file added under `src/`, rebuilt after each, in a scratch copy, run against `BuildInputTests`, `PublicSurfaceTests` and `CheckPackageScriptTests`. 16 edits: 16 killed. A probe that uses `ILogger` passes, as it should.
+
+| Mutation | A test that failed |
+| --- | --- |
+| The logging pin raised to 10.0.16; given an upper bound | `CentralPackagePins_AreTheOnlyPackageVersionElements_AndTheyAreTheApprovedOnes` |
+| The reference removed; hidden from consumers; without its runtime assets; a fourth runtime reference | `TheShippingProject_HasExactlyTheThreeApprovedRuntimeDependencies_...` |
+| The description without the logging abstractions; without EF Core itself; naming a further package | `ThePackageDescription_LeadsWithTheJsonlWriter_ThenEfCore_ThenMemory_AndNamesTheRuntimeDependencies` |
+| Shipping code referencing an unapproved `Microsoft.Extensions` assembly | `TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages` |
+| The package script: another logging version; the third dependency not expected | `ARealisticPackage_Passes` |
+| The package script: no tag count; three or more tags accepted; the third version ignored; the third id ignored | `APackageThatBreaksARule_IsRefused` |
+
+### Migration and index mutations
+
+One edit at a time to the migration helper, the model configuration or a checked-in script, rebuilt after each, in a scratch copy, run against the `EfMigration*` classes, `EfModelTests`, `EfBoundaryTests`, `PublicSurfaceTests` and `EfAuditWriterPostgresTests` (26 December 2026). 31 edits: 31 killed. The helper builds no SQL text, so there is no delimiting function to weaken; the schema rule was weakened in five ways and raw SQL was added instead.
+
+| Mutation | A test that failed |
+| --- | --- |
+| The collation of `scope`, of `event_id`, of `operation_id` dropped (3 edits) | `OnPostgreSql_TheOperationsAreThoseTheModelDescribes_AndOnlyThreeKeyColumnsHaveACollation` |
+| The column order of the operation index, of the time index, changed in the helper (2 edits) | `Migrate_TheHelpersMigration_TheScript_AndTheModel_GiveTheExpectedTable` |
+| The column order of the operation index, of the time index, changed in the model (2 edits) | `AfterMigrate_TheModelHasNoPendingChanges_AModelOnlyChangeIsOne_AndDownDropsTheTable` |
+| The schema check skipped | `AnInvalidSchemaName_IsRefusedBeforeAnythingIsAdded_AndIsNotEchoed` |
+| The schema rule accepts upper case, non-ASCII letters, a double quote, a leading digit, 64 characters (5 edits) | `AnInvalidSchemaName_IsRefusedBeforeAnythingIsAdded_AndIsNotEchoed` |
+| The provider matched by prefix, ignoring case; a null provider treated as SQLite; an unknown provider accepted (4 edits) | `AnyOtherProvider_OrNone_IsRefused_AndNothingIsAdded` |
+| SQLite ignores a schema instead of refusing it | `Sqlite_HasNoSchemas_SoAnyNameIsRefused_AndNothingIsAdded` |
+| `EnsureSchema` removed | `ASchemaNamedAfterTheConnectingRole_IsWhereAModelWithNoSchemaWrites` |
+| `EnsureSchema` added before the checks | `AnInvalidSchemaName_IsRefusedBeforeAnythingIsAdded_AndIsNotEchoed` |
+| The schema not passed to the table, to the time index, to the drop (3 edits) | `AValidSchemaName_IsPassedToEveryOperation` |
+| Raw SQL added to the helper | `TheHelperAddsNoRawSql_AndNothingThatIsNotOneOfTheExpectedOperations` |
+| A column length changed; the fixed width dropped; a nullable column made required; the key columns swapped (4 edits) | `Migrate_TheHelpersMigration_TheScript_AndTheModel_GiveTheExpectedTable` |
+| The trim annotations removed from the helper | `TheEfEntryPoints_CarryBothTrimAndAotAnnotations_AndNoOtherMemberOfTheAssemblyDoes` |
+| The SQLite script edited by hand | `TheSqliteScript_IsExactlyWhatTheHelperGenerates` |
+| The PostgreSQL script edited by hand (a collation removed) | `ThePostgresScript_IsExactlyWhatTheHelperGenerates` |
+
+### Read mutations
+
+One edit at a time on the reader's source files in a scratch copy, rebuilt after each (warnings not as errors), run against the reader's tests on SQLite and PostgreSQL. 40 edits: 39 killed, one of them only after a test was added. The survivor is equivalent: the check that a cursor is at most 128 characters can be loosened with no observable difference, because the decode buffer and the 128-character buffer of the canonical comparison refuse anything longer anyway. The "Edits" column counts the killed edits a row names (the rows sum to 39).
+
+The validated point lookup was then an EF Core compiled query. It is now read by the reader's own command ([Read mutations, validated point lookup](#read-mutations-validated-point-lookup)), so the rows and parts of rows about its own checks, here and in the next table, name code since removed. They stay as the record of what was run.
+
+| Mutation | Edits | Killed by |
+| --- | --- | --- |
+| The scope predicate removed from the command text | 1 | `ACursor_SelectsOnlyAPositionInsideTheCallsOwnScope_AndIsRefusedByAnotherKindOfQuery` |
+| The returned row's scope compared ignoring case | 1 | `OnPostgres_ANonDeterministicCollationNeverGivesAReadAnotherScopesOrKeysRows` |
+| The in-process scope check skipped | 1 | `OnSqlite_ANocaseColumnNeverGivesAReadAnotherScopesOrKeysRows`, `OnPostgres_ANonDeterministicCollationNeverGivesAReadAnotherScopesOrKeysRows` |
+| The in-process event ID check skipped | 1 | `OnSqlite_ANocaseColumnNeverGivesAReadAnotherScopesOrKeysRows`, `OnPostgres_ANonDeterministicCollationNeverGivesAReadAnotherScopesOrKeysRows` |
+| The in-process operation ID check skipped | 1 | `OnSqlite_ANocaseColumnNeverGivesAReadAnotherScopesOrKeysRows`, `OnPostgres_ANonDeterministicCollationNeverGivesAReadAnotherScopesOrKeysRows` |
+| The scope and event ID check of the validated point lookup skipped | 1 | `OnSqlite_ANocaseColumnNeverGivesAReadAnotherScopesOrKeysRows`, `OnPostgres_ANonDeterministicCollationNeverGivesAReadAnotherScopesOrKeysRows` |
+| The cursor's time overrides the start of the range | 1 | `ACursorFromBeforeTheTimeRange_StartsAtTheRange_AndOneFromAfterItFindsNothing` |
+| A cursor's canonical spelling not required | 1 | `ACursorThisPackageDidNotWrite_IsInvalid_WithNoContextAndNoThrow` |
+| The page-size cap removed; the time-range cap removed | 2 | `EachCap_AcceptsItsLargestValue_AndRefusesTheNextWithoutAdjustingIt` |
+| The largest concurrency not enforced | 1 | `TheOptions_AcceptTheirBounds_AndRefuseOneBeyondThem` |
+| Admission never refuses | 1 | `AReadBeyondBothLimits_IsSaturated_AndCreatesNoContext` |
+| The page buffer returned uncleared | 1 | `Disposal_ClearsTheBuffer_SoTheNextReadCannotSeeTheRows` |
+| An outgrown buffer returned uncleared | 1 | `ABufferOutgrownWhileThePageFills_IsClearedBeforeItGoesBack` |
+| The double-disposal guard removed | 1 | `ASecondDisposal_ReturnsNothingTwice_SoNoTwoRentersShareTheBuffer` |
+| A row readable after disposal | 1 | `ADisposedPage_ShowsNoRow_ThroughTheIndexerOrAViewTakenBefore` |
+| A value interpolated into a command's text; the command timeout not set on a raw command | 2 | `EveryRawCommand_IsTheModelsFixedText_WithEveryValueAsAParameter_AndOneRowMoreThanThePage` |
+| The table name without its schema; one compiled query for every model | 2 | `ATableInASchemaOfTheModels_IsTheOneRead_NeverOneOfTheSameNameElsewhere` |
+| The producer not compared with the record on a page; the attempt ID not on the point lookup; the fingerprint not on a page | 3 | `AColumnThatDisagreesWithTheRecord_IsCorrupt_OnBothValidatedPaths` |
+| The in-process range check skipped (it survived until a direct decoder test was added) | 1 | `ARowOutsideTheAskedRange_IsRefused_HoweverItCameBack` |
+| A later schema version interpreted | 1 | `ARowOfALaterSchema_IsNotInterpreted_OnAnyPath` |
+| The event ID not validated before a context | 1 | `AnInvalidIdentifier_IsRefusedByEveryQuery_BeforeAnyContext_WithoutEchoingIt` |
+| One extra string allocated per row | 1 | `OnSqlite_AFurtherRowAllocatesItsStringsOnly_AndACallAConstant`, `DecodingARowFromStoredBytes_AllocatesNothing` |
+| PostgreSQL identifiers read as strings | 1 | `DecodingARowFromStoredBytes_AllocatesNothing` |
+| No row read beyond the page | 1 | `ARowCommittedDuringAWalk_WithAPositionAlreadyPassed_IsLeftToTheNextWalk` |
+| A continuation includes the cursor's row; an operation's first page breaks ties downwards | 2 | `ByOperation_ReturnsThatOperationInItemThenIdOrder_WithinTheOrdinalRange_PageByPage` |
+| A time bound rounded down | 1 | `ByTime_IncludesTheStartAndExcludesTheEnd_AndOrdersByTimeThenId` |
+| A query filter on the entity accepted | 1 | `AQueryFilterOrAValueConverterOnTheAuditEntity_IsRejected` |
+| The connection never closed | 1 | `APooledContextTheReaderUsed_KeepsNothingForItsNextUser` |
+| The ambient transaction not refused | 1 | `AnAmbientTransaction_Throws_Synchronously_BeforeAnyContext` |
+| A timeout reported as cancellation | 1 | `AReadTheServerHoldsPastItsTimeout_IsTimeout_OnEveryPath` |
+| SQLite's stored integer types not checked | 1 | `ARowThatNoWriterCouldHaveStored_FailsTheReadAsCorrupt_AndNothingOfThePageIsReturned` |
+| The ordinal lower bound dropped from a first page; the upper time bound dropped from a continuation | 2 | `OnSqlite_EveryCommandSeeksItsIndex_AndAContinuationSeeksPastTheCursor` |
+
+### Read mutations, after review
+
+The same method on the fixes made after two independent reviews. 20 edits, all caught: one by the build, the others by a test. The "Edits" column sums to 20.
+
+| Mutation | Edits | Killed by |
+| --- | --- | --- |
+| A by-operation read taking the ordinal bounds before the page size again (the tests' positional calls no longer compile) | 1 | the build of `EfAuditReaderContractTests` |
+| SQLite's stored type of a text column not checked | 1 | `ABlobInATextColumn_IsCorrupt_AndAWalkOverItEnds` |
+| No bound on SQLite text; a bound measured by a length that stops at a NUL | 2 | `OnSqlite_AHugeStoredValue_CostsARawReadNoMoreThanItsBound` |
+| No bound on the PostgreSQL record (at first caught only by the command-text test: Npgsql keeps its large row buffer, so allocations did not show it) | 1 | `OnPostgres_AHugeStoredRecord_CostsAValidatedPageNoMoreThanItsBound` |
+| A conversion-typed failure of the factory, or of the opening, reported as corrupt; any `InvalidOperationException` taken for a stored value | 3 | `AFailureThatIsNotAStoredValue_IsNeverCalledCorrupt_WhateverItsType` |
+| A SQLite NULL not recognised on the point lookup; a wrapped conversion failure not unwrapped; a NULL record not refused on a page | 3 | `OnSqlite_ANullWhereTheTableForbidsOne_IsCorrupt`, `OnPostgres_ANullWhereTheTableForbidsOne_IsCorrupt` |
+| A default row not guarded | 1 | `ADefaultRow_IsARowOfNoPage_AndEveryMemberSaysSo` |
+| SQLite's size bound in the command text not doubled for a UTF-16 database | 1 | `InAUtf16Database_TheLongestStoredValuesAreStillRead`, `TheCommandTextBuilder_UsesOnlyTheNamesItIsGiven_AndTheParametersOfItsShape` |
+| The decoder's own identifier limit dropped | 1 | `AValueJustOverItsLimit_WhichTheCommandTextLetsThrough_IsCorrupt`, `ARowThatNoWriterCouldHaveStored_FailsTheReadAsCorrupt_AndNothingOfThePageIsReturned` |
+| A row view one byte longer than its value | 1 | `ABufferLeftDirtyByAnotherUser_NeverShowsInAPage` |
+| `ORDER BY` with bare column names, by operation or by time | 2 | `ColumnsNamedLikeTheSelectListsOwnNames_AreStillOrderedByTheirColumns` |
+| The time continuation not raised to the cursor's time | 1 | `EveryRawCommand_IsTheModelsFixedText_WithEveryValueAsAParameter_AndOneRowMoreThanThePage` |
+| A scalar lower bound on the by-operation continuation (PostgreSQL reads the same blocks, so SQLite's plan holds it) | 1 | `OnSqlite_EveryCommandSeeksItsIndex_AndAContinuationSeeksPastTheCursor` |
+| A context neither closed nor disposed | 1 | `FiveHundredCancelledReadsInARow_LeaveThePoolsIdleAndUsedCountsAsTheyWere` |
+
+The plan test's block bound was also shown to fail by itself: with the by-operation continuation written as an expanded `OR` form and the row-value and filter assertions removed, it reported 5,634 blocks against a bound of 75.
+
+### Read mutations, validated point lookup
+
+The same method, after the validated point lookup moved to the reader's own command. 11 edits, all killed, one of them only after a test was corrected: each write makes two contexts, so the two-model test had given the resolution read the same model every time. The "Edits" column sums to 11.
+
+| Mutation | Edits | Killed by |
+| --- | --- | --- |
+| The record's stored type not checked; a text column's stored type not checked | 2 | `ABlobInATextColumn_IsCorrupt_AndAWalkOverItEnds`, `OnSqlite_TheValidatedPointLookup_RefusesEveryKindOfDamagedValue`, `OnPostgres_TheValidatedPointLookup_RefusesEveryKindOfDamagedValue` |
+| Either of those checked on SQLite only | 2 | `OnPostgres_TheValidatedPointLookup_RefusesEveryKindOfDamagedValue` |
+| A NULL record not refused | 1 | `OnPostgres_ANullWhereTheTableForbidsOne_IsCorrupt`, `OnPostgres_TheValidatedPointLookup_RefusesEveryKindOfDamagedValue` |
+| SQLite's stored integer types not checked | 1 | `ARowThatNoWriterCouldHaveStored_FailsTheReadAsCorrupt_AndNothingOfThePageIsReturned`, `OnSqlite_TheValidatedPointLookup_RefusesEveryKindOfDamagedValue` |
+| A SQLite boolean other than 0 or 1 accepted | 1 | `ARowThatNoWriterCouldHaveStored_FailsTheReadAsCorrupt_AndNothingOfThePageIsReturned` |
+| The attempt ID not compared with the record; the withheld flag not compared | 2 | `AColumnThatDisagreesWithTheRecord_IsCorrupt_OnBothValidatedPaths` |
+| The writer's resolution query compiled for the first model only | 1 | `ContextsWithDifferentModels_AreEachReadAndResolvedWithTheirOwn` |
+| The validated point lookup drops the caller's token | 1 | `ATokenCancelledBeforeTheRead_IsCancelled_WithNoContext`, `AReadCancelledWhileTheServerHoldsIt_IsCancelled_AndTheConnectionsStayUsable`, `FiveHundredCancelledReadsInARow_LeaveThePoolsIdleAndUsedCountsAsTheyWere` |
+
+### Log mirror mutations
+
+Checked on 26 December 2026 in a scratch copy, one edit at a time, rebuilt with `--no-incremental` after each (warnings not as errors), with the filter `LogMirror`, `LoggingContract`, `WriterCapability`, `WriterThreading`, `PublicSurface`, `Documentation` and `DocSample`. All 20 were killed.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the `IsEnabled` guard removed | `ADisabledLevel_IsFailedAsStorageUnavailable_AndNothingIsEmitted` |
+| a disabled level answered ACCEPTED | `TheMirrorReceiptTable_ListsEveryOutcomeTheWriterReturns_AndWhetherItEmits` |
+| COMMITTED returned on success | `AReturnedLogCall_IsAcceptedAsRetained_WithOneInformationEntry_WhoseIdAndNameAreFixedByTheContentLevel` |
+| the cancellation check removed | `ACancelledToken_IsFailedAsCancelled_AndTheLoggerIsNotAsked_EvenWhenItIsDisabled` |
+| only `InvalidOperationException` caught | `AProviderThatThrows_UnderARealLoggerFactory_IsUnknown` |
+| a throwing logger answered ACCEPTED | `ALoggerThatThrows_FromIsEnabledOrFromLog_IsUnknown_NothingEscapes_AndTheNextWriteWorks` |
+| a logging failure not counted | `ALoggerThatThrows_FromIsEnabledOrFromLog_IsUnknown_NothingEscapes_AndTheNextWriteWorks` |
+| the `Outcome` level logs the identifiers | `TheOutcomeLevel_PutsNoScopeIdentifierCodeReferenceFingerprintOrRecordAnywhereInTheEntry` |
+| the `Keys` level logs the content and the record | `TheKeysLevel_AddsExactlyTheScopeAndTheIdentifiers_AndNoContent` |
+| a log scope holding the scope opened | `TheOutcomeLevel_PutsNoScopeIdentifierCodeReferenceFingerprintOrRecordAnywhereInTheEntry` |
+| the default level changed to `Keys` | `TheOutcomeLevel_IsTheDefault` |
+| the event and operation IDs swapped at `Keys` | `TheKeysLevel_AddsExactlyTheScopeAndTheIdentifiers_AndNoContent` |
+| the category changed | `TheWriter_AsksTheFactoryForOneLogger_UnderItsCategory` |
+| an event ID moved outside the mirror's range | `EveryLogMessage_HasItsOwnId_AnExplicitName_AFixedLevel_AndAnIdInTheRangeOfItsSource` |
+| an event name dropped | `EveryLogMessage_HasItsOwnId_AnExplicitName_AFixedLevel_AndAnIdInTheRangeOfItsSource` |
+| the level asked about is `Error` | `ADisabledLevel_IsFailedAsStorageUnavailable_AndNothingIsEmitted` |
+| the content value not validated | `TheOptions_AreRefusedWhenTheyAreInvalid_WithoutEchoingTheValue_AndBeforeALoggerIsCreated` |
+| the durability level changed | `TheWriter_ReportsItsIdentityAndVolatile_ThroughTheInterface` |
+| the fingerprint written in upper case | `TheFullLevel_AddsExactlyTheCodesReferencesFingerprintAndRecord` |
+| every writer given the same generated identity | `TheWriter_ReportsItsIdentityAndVolatile_ThroughTheInterface` |
+
+### Diagnostics mutations
+
+Checked on 26 December 2026 in a scratch copy, one edit at a time, rebuilt with `--no-incremental` after each (warnings not as errors), with the filter `Diagnostics`, `LoggingContract`, `Documentation`, `DocSample`, `WriterThreading` and `LogSignal`, Docker available. All 30 were killed; one limiter for both degradation causes survived first and was killed by a test added for it.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the `IsEnabled` guard removed | `ADisabledLevel_CountsNothing_AndReadsNoClock` |
+| the rate limit removed | `TenThousandRefusals_AreOneEntry_AndTheNextMinutesEntryCountsThem` |
+| a minute exactly still limited | `AMissingTable_IsOneWarningAMinute_WithTheSuppressedCount` |
+| the suppressed count includes the entry itself | `ASaturatedRefusal_IsOneWarningAMinute_HoweverManyThereAre` |
+| a logger exception escapes | `WhateverTheLoggerThrows_StaysInside` |
+| the exception message logged as its type | `AfterARealUniqueViolation_NoEntryOfTheWriter_CarriesAKeyValueFromTheErrorsDetail` |
+| any `SqlState` passed on | `ASqlStateThatIsNotFiveLettersOrDigits_IsNotPassedOn` |
+| the exception object passed to a log call | `AfterARealUniqueViolation_NoEntryOfTheWriter_CarriesAKeyValueFromTheErrorsDetail` |
+| the scope logged as the provider name | `AWriteStoredWithoutVerifiedDurability_IsAWarning_AfterItsPlaceIsGivenBack` |
+| a saturated write not warned of | `ASaturatedRefusal_IsOneWarningAMinute_HoweverManyThereAre` |
+| an UNKNOWN with no row not warned of | `ASaveThatFailsAndFindsNoRow_IsAWarning_WithTheExceptionsTypeOnly` |
+| an UNKNOWN with a failed resolution not warned of | `ADatabaseError_IsDescribedByItsTypeAndCode_AndAFailedResolutionReadByItsType` |
+| a durability warning for a committed write | `HealthyAndRefusedWrites_LogNothing` |
+| the save's exception not kept for the log | `ASaveThatFailsAndFindsNoRow_IsAWarning_WithTheExceptionsTypeOnly` |
+| the JSONL log called under the writer's lock | `TheLoggerRuns_AfterTheWritersLockAndAdmissionSlotAreGivenBack` |
+| a close failure not gathered | `AFileThatCannotBeClosed_AndAnIncompleteTail_AreEachTheirOwnCause` |
+| a failed deletion reported as a write failure | `AFailedDeletion_WarnsOfRetention_AndCountsTheOthersOfTheMinute` |
+| one limiter for both degradation causes | `EachCauseOfDegradation_HasItsOwnLimit_SoOneDoesNotHideAnother` |
+| a cancelled read warned of | `ASuccessfulReadAndACancelledOne_LogNothing` |
+| an integrity violation warned of as a refusal | `ARowOfAnotherScopeThatTheDatabaseMatched_IsAnIntegrityWarning_WithNoIdentifier` |
+| one limiter for every read status | `ADamagedRowAndALaterSchema_AreWarnings_OfTheirOwnStatuses` |
+| a read of exactly one second warned of | `AReadOverOneSecond_IsAWarning_AndOneOfExactlyASecondIsNot` |
+| a read timed while warnings are disabled | `AReadIsTimed_OnlyWhileWarningsAreWanted` |
+| a saturated read not warned of | `SaturationAndTimeout_AreWarnings` |
+| a factory failure not warned of | `EachRefusal_IsAWarning_WithItsStatusAndTheKindOfQuery` |
+| the scope logged as the query | `EachRefusal_IsAWarning_WithItsStatusAndTheKindOfQuery` |
+| a reader event ID outside its range | `EveryLogMessage_HasItsOwnId_AnExplicitName_AFixedLevel_AndAnIdInTheRangeOfItsSource` |
+| `DbUpdateException` not looked through | `ASaveThatFailsAndFindsNoRow_IsAWarning_WithTheExceptionsTypeOnly` |
+| a failed listing not gathered | `ADirectoryThatCannotBeListed_AndATailThatCannotBeRead_AreWarnedOfWithTheTypeAndNoPath` |
+| an unreadable tail not gathered | `ADirectoryThatCannotBeListed_AndATailThatCannotBeRead_AreWarnedOfWithTheTypeAndNoPath` |
+
+### Diagnostics mutations, after review
+
+The review found that the reader and the EF writer logged while they held a place, that the exception of a failed save was kept while warnings were disabled, and that the allocation test could not fail for logging. Checked in the same way on the fixed code, with the filter `Diagnostics` and `LogSignal`; all 18 were killed. The edits of the table above were then run again on the fixed code, moved to where the code now is.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the exception kept whenever a logger is set | `TheSavesException_IsKeptOnlyWhileWarningsAreEnabled` |
+| a throwing `IsEnabled` escapes the check | `ALoggerThatIsAbsentDisabledOrThrowing_ChangesNoReceipt` |
+| an UNKNOWN with no row logged inside the place | `ALoggerStuckOnAWarning_HoldsNoPlaceOrConnectionOfTheWriter` |
+| an UNKNOWN with a failed read logged inside the place | `ALoggerStuckOnAWarning_HoldsNoPlaceOrConnectionOfTheWriter` |
+| unverified durability logged inside the place | `ALoggerStuckOnAWarning_HoldsNoPlaceOrConnectionOfTheWriter` |
+| an UNKNOWN not logged after the places are given back | `ASaveThatFailsAndFindsNoRow_IsAWarning_WithTheExceptionsTypeOnly` |
+| an UNKNOWN noted while warnings are disabled | `AnUnknownWriteNotedWhileWarningsAreDisabled_IsNotKept` |
+| a refusal logged while the read holds its slot | `ALoggerStuckOnAWarning_HoldsNoSlotOrConnectionOfTheReader` |
+| a damaged row logged while the read holds its slot | `ALoggerStuckOnAWarning_HoldsNoSlotOrConnectionOfTheReader` |
+| the logger's own time counted as the read's | `TheLoggersOwnTime_IsNotCountedAsTheReads` |
+| what a read threw not handed to the log | `AProviderError_NamesTheDatabaseExceptionAndItsCode` |
+| the provider not kept for the integrity warning | `ARowOfAnotherScopeThatTheDatabaseMatched_IsAnIntegrityWarning_WithNoIdentifier` |
+| a read logged while warnings are disabled | `AReadIsTimed_OnlyWhileWarningsAreWanted` |
+| an unreadable tail reported as incomplete | `ADirectoryThatCannotBeListed_AndATailThatCannotBeRead_AreWarnedOfWithTheTypeAndNoPath` |
+| the saturated warning builds a string before the level check | `ADisabledLogger_AddsNothingToASaturatedRefusal_WhichReachesTheLogCall` |
+| the refused read warning builds a string before the level check | `EveryWarning_AllocatesNothing_WhileItsLevelIsDisabled` |
+| the signal boxes its state before the level check | `EveryWarning_AllocatesNothing_WhileItsLevelIsDisabled` |
+| a lost entry counted again | `ALoggerThatThrowsFromLog_LosesThatEntry_AndWhatItWouldHaveCounted` |
+
+### Unavailable-storage warning mutations
+
+Checked on 27 December 2026 in a scratch copy, one edit at a time, rebuilt with `--no-incremental` after each (warnings not as errors), with the filter of the diagnostics mutations, Docker available. All 16 were killed.
+
+| Mutation | A test that failed |
+| --- | --- |
+| a factory failure not noted for the log | `AFactoryThatCannotCreateAContext_IsAStorageWarning_WithTheExceptionsTypeOnly` |
+| a failure between the context and the save not noted | `ADatabaseThatCannotBeOpened_IsOneStorageWarningAMinute_WithTheSuppressedCount` |
+| the EF warning raised inside the writer's place | `ALoggerStuckOnAWarning_HoldsNoPlaceOrConnectionOfTheWriter` |
+| the EF warning not raised after the places are given back | `ADatabaseThatCannotBeOpened_IsOneStorageWarningAMinute_WithTheSuppressedCount` |
+| a cancelled write's exception kept | `AWriteTheCallerCancelsBeforeTheSave_IsNotAStorageWarning` |
+| the exception kept while warnings are disabled | `AStorageRefusalNotedWhileWarningsAreDisabled_IsNotKept` |
+| the EF warning sharing the limit of UNKNOWN | `AStorageRefusal_HasItsOwnLimit_SoAnUnknownWriteOfTheSameMinuteDoesNotHideIt` |
+| the EF warning logging the provider's message as the type | `ADatabaseThatDoesNotExist_IsOneStorageWarning_WithItsSqlState_AndNothingOfTheServer` |
+| the error code not logged | `ADatabaseThatCannotBeOpened_IsOneStorageWarningAMinute_WithTheSuppressedCount` |
+| the SQL state not logged | `ADatabaseThatDoesNotExist_IsOneStorageWarning_WithItsSqlState_AndNothingOfTheServer` |
+| a failure to open a JSONL file not gathered | `ADirectoryThatIsGone_IsOneStorageWarningAMinute_WithTheSuppressedCount` |
+| a failure to open a JSONL file marking the writer degraded | `ADirectoryThatIsGone_IsOneStorageWarningAMinute_WithTheSuppressedCount` |
+| the JSONL warning sharing the limit of failed writes | `AFileThatCannotBeOpened_HasItsOwnLimit_SoAFailedWriteOfTheSameMinuteDoesNotHideIt` |
+| the JSONL warning logging the exception's message as the type | `ADirectoryThatIsGone_IsOneStorageWarningAMinute_WithTheSuppressedCount` |
+| the JSONL warning building a string before the level check | `EveryWarning_AllocatesNothing_WhileItsLevelIsDisabled` |
+| the reader not warning of `StorageUnavailable` | `ADatabaseThatCannotBeOpened_IsTheRefusalWarning_AndNoOtherOne` |
+
+A comparison of whole writes that throw cannot be exact: over the JSONL writer's failing open, the first writer measured read 24 bytes a call more than the two measured after it, for one pass of three rounds, and then the same. The two `ADisabledLogger_IsSilentAndAddsNothingToAStorageRefusal` tests therefore assert that a logger adds no more than nothing; the exact zero-byte check of each log call is `EveryWarning_AllocatesNothing_WhileItsLevelIsDisabled`.
+
+### Diagnostics mutations, second review
+
+A second review found that the warnings work had changed a receipt with no logger set (the EF Core writer took the record text before the save, so a record that a host's `SaveChanges` interceptor rewrote read back as a conflict), and that some mutations failed no test. Checked on 27 December 2026 in a scratch copy, one edit at a time, rebuilt with `--no-incremental` after each (warnings not as errors), with the filter of the diagnostics mutations and `EfAuditWriterResolution`, Docker available. All 7 were killed: the first by its regression test, which failed before the fix, and the rest by tests added or written for them.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the record text taken before the save (the file as it was before the fix) | `ARecordTheHostsInterceptorRewrites_IsStillADuplicateRetryTheSecondTime` |
+| the JSONL writer's `Dispose` logging under its lock | `TheLoggerRuns_AfterDisposeGivesBackTheWritersLock` |
+| a slow read warned of only when it succeeded | `ASlowReadThatReturnsNothing_IsWarnedOfAsRefusedAndAsSlow` |
+| the failed deletions of one rotation counted as one | `SeveralDeletionsThatFailInOneRotation_AreOneEntry_ThatCountsEveryOne` |
+| the limiter's compare-and-swap replaced by a plain exchange | `ACallerOvertakenWhileItClaimsTheMinutesEntry_LogsNothing_AndMovesNoWindow` |
+| the compare-and-swap replaced by an exchange whose result is still compared | `ACallerOvertakenWhileItClaimsTheMinutesEntry_LogsNothing_AndMovesNoWindow` |
+| a PostgreSQL read logged with the SQLite provider's name | `ARowOfAnotherScopeThatPostgresMatched_IsAnIntegrityWarning_NamingItsProvider` |
+
+### Soak run mutations
+
+Checked on 27 December 2026 in a scratch copy against [the soak run](#the-soak-run) alone, one edit at a time, rebuilt with `--no-incremental` after each (warnings not as errors), Docker available. The first fifteen ran before the check of the held connections was narrowed to the held part of the run; each of them that was killed was killed by invariant violations. A run that finds 20 violations stops early.
+
+The check that no walk passes over an acknowledged event was added later. The soak passed with each of the last three edits of the table before that check, and fails with each of them since. The two connection closes were run again and still survive it; the other rows were not run again, because the later checks only add to what is asserted.
+
+| Mutation | Result | What the soak reported |
+| --- | --- | --- |
+| the resolution read's record comparison inverted | killed | the second write of an event was `Failed/Conflict` |
+| a stored row resolved as absent | killed | the second write of an event was `Unknown` |
+| the writer admitting four writes in all | killed | writes `Failed/Saturated` |
+| PostgreSQL claimed durable without the assertion | killed | receipts `Committed` |
+| a receipt given without the save | killed | both writes of one event `Retained`, and acknowledged events not in the table |
+| every row stored under one scope | killed | writes `Unknown` and `Failed/Conflict` |
+| every save storing a new event ID | killed | both writes of one event `Retained`, and rows never written |
+| the script's table without its primary key | killed | both writes of one event `Retained`, and duplicate rows |
+| the stored fingerprint altered | killed | rows that were not the ones written, and `CorruptRecord` |
+| the reads' scope predicate matching other scopes (`=` to `>=`) | killed | `IntegrityViolation` |
+| the operation predicate matching other operations | killed | `IntegrityViolation` |
+| the time continuation repeating the cursor's row | killed | a row twice in one walk |
+| the operation continuation repeating the cursor's row | killed | a row twice in one walk |
+| the time order descending | killed | rows out of order in one walk |
+| the reader running its waiting reads too | killed | writes `Failed/StorageUnavailable`, and reads `StorageUnavailable` |
+| the reader not closing the connection it opened | killed outside the soak | nothing, it survives the soak; `APooledContextTheReaderUsed_KeepsNothingForItsNextUser` and `ALoggerStuckOnAWarning_HoldsNoSlotOrConnectionOfTheReader` fail |
+| the writer not closing the connection it opened | killed outside the soak | nothing, it survives the soak; `APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery` and `ALoggerStuckOnAWarning_HoldsNoPlaceOrConnectionOfTheWriter` fail |
+| the soak's pool made as small as the read limit, below the sizing rule | killed | writes `Failed/StorageUnavailable` |
+| every walk statement given a row limit of zero | killed | walks passing over acknowledged events |
+| no page given a next cursor, so that a walk stops after its first page | killed | walks passing over acknowledged events |
+| the time continuation skipping the row after the cursor | killed | time walks passing over acknowledged events |
+
+The soak cannot see the two connection closes: without the explicit close, the connection still goes back to the pool when the context is disposed, and writes went on without a failure. The light tier kills both, so the totals count them as killed.
+
+### PostgreSQL COMMITTED rule mutations
+
+One edit at a time on `PostgresSave.cs`, `EfAuditWriter.cs` and `EfAuditWriterOptions.cs` in a scratch copy, the test project rebuilt with `--no-incremental` after each (warnings not as errors), run against the tests of the EF writer, its warnings and the PostgreSQL migrations, on a shared, loaded machine. 34 edits, each killed: the first 24 rows are of the rule and were run again on the final code, after the check became opt-in, the next 8 are of the option and of the findings of a review, and the last 2 were run on 28 December 2026, each only against the tests it names (the second needs `AUDITING_PG_HEAVY=1`). The three edits of [the PostgreSQL writer mutations](#postgresql-writer-mutations) about PostgreSQL going through the writer's own branch (the assertion always taken, never taken, and PostgreSQL treated as SQLite) were run again with them, and each was killed. An edit that needed two or three replacements in the file to compile counts once. The defect behind the savepoint row was found in self-review and was first shown by its test on the code without the savepoint.
+
+| Edit | Killed by (among others) |
+| --- | --- |
+| `synchronous_commit` of `off` treated as durable | `EachValueOfSynchronousCommit_ButOff_IsCommitted_AndTheHostsAssertionCannotChangeThat`, `ASettingOfTheRole_IsSeen` |
+| a listed value (`remote_apply`) not accepted | `EachValueOfSynchronousCommit_ButOff_IsCommitted_AndTheHostsAssertionCannotChangeThat`, `OnlyTheListedValues_AreDurable` |
+| the `fsync` check dropped | `ASettingReloadedBetweenTwoWrites_ChangesTheNextReceipt_BecauseNothingIsKept`, `ANullOrUnrecognisedAnswer_IsAccepted` |
+| the `full_page_writes` check dropped | `ASettingReloadedBetweenTwoWrites_ChangesTheNextReceipt_BecauseNothingIsKept`, `ANullOrUnrecognisedAnswer_IsAccepted` |
+| the first answer kept for the process and used afterwards (a cached setting) | `ASettingReloadedBetweenTwoWrites_ChangesTheNextReceipt_BecauseNothingIsKept`, `ASettingOfTheRole_IsSeen` |
+| the three functions named without their schema | `AFunctionOfTheSameNameOnTheSearchPath_DoesNotAnswerForTheServer` |
+| the settings read before the transaction begins | `SetLocalInTheTransactionBeforeTheCheck_IsSeen` |
+| the save accepts its changes (`acceptAllChangesOnSuccess: true`) | `ATransientFailureThatStoredNothing_IsRetried_AndTheRowIsReallyStored` |
+| a sent `COMMIT` not remembered | `ARetryThatCannotStart_IsFailedOnlyIfNoCommitWasSent` |
+| an earlier attempt that reached the save still counted | `ARetryThatCannotStart_IsFailedOnlyIfNoCommitWasSent` |
+| a failed INSERT counted as nothing inserted | `AnInsertThatFailedAfterItRan_IsUnknown_BecauseItsTransactionWasNeverCommitted` |
+| a later attempt may claim more than the attempt that sent the first `COMMIT` | `ACommitThatSucceededBeforeATransientError_IsADuplicateRetry_NeverOverclaimed` |
+| EF Core's automatic savepoint left on | `ASaveIsOneTransaction_OfOneSettingsReadAndOneInsert_WithNoSavepoint` |
+| the `COMMIT` without the command timeout | `ACommitThatDoesNotEnd_IsEndedByTheCommandTimeoutOrTheCallersToken_AndIsUnknown` |
+| the `COMMIT` without the caller's token | `ACancellation_IsFailedOnlyBeforeAnythingWasSent`, `ACommitThatDoesNotEnd_IsEndedByTheCommandTimeoutOrTheCallersToken_AndIsUnknown` |
+| the settings read without the command timeout | `ASettingsReadThatDoesNotAnswer_EndsAtTheCommandTimeoutOrTheCallersToken_AndNothingIsInserted` |
+| the transaction run outside the execution strategy | `WithARetryingStrategy_AWriteAndItsRetryAreCommitted` |
+| the savepoint before the `COMMIT` dropped | `HostCodeThatEndsOrAbortsTheTransactionAfterTheSave_IsNeverCommitted` |
+| the transaction of a failed attempt not disposed | `ATransientFailureThatStoredNothing_IsRetried_AndTheRowIsReallyStored` |
+| `AssertDurableCommit` honoured on PostgreSQL | `OnAServerThatIsNotDurable_AWriteAndItsRetryAreAccepted` |
+| `StrictDurabilityCheck` ignored: the check never runs | `ASaveIsOneTransaction_OfOneSettingsReadAndOneInsert_WithNoSavepoint`, `TheOptionChoosesBetweenTheServersSettingsAndTheHostsAssertion` |
+| a failure that inserted nothing resolved by the read | `ASettingsReadTheServerRefuses_IsFailed_AndNothingIsInserted` |
+| the check's result lost on the resolution path | `ACommitWhoseAcknowledgementIsLost_IsResolvedByTheRead_AfterTheSavesConnectionIsReleased` |
+| every successful save claimed durable | `OnAServerThatIsNotDurable_AWriteAndItsRetryAreAccepted`, `SetLocalInTheTransactionBeforeTheCheck_IsSeen` |
+| a start that fails keeps the opening EF Core counted (no close after `BeginTransactionAsync` throws) | `ATransactionThatCannotStart_LeavesNoOpeningCounted` |
+| the opening made for a lost connection not given back | `ARetriedAttemptThatOpensTheConnectionAgain_LeavesNoOpeningCounted` |
+| a lost connection not opened before the transaction starts | `ARetriedAttemptThatCannotOpenTheConnection_GivesBackNothingOfTheHosts` |
+| the provider name for the warning kept only where the strict check does not run | `EachValueOfSynchronousCommit_ButOff_IsCommitted_AndTheHostsAssertionCannotChangeThat` |
+| the disposal of the transaction not guarded | `ADisposalThatFailsAfterTheCommit_DoesNotChangeTheReceipt`, `ADisposalThatFailsAfterAFailedSave_DoesNotHideTheSavesFailure` |
+| `StrictDurabilityCheck` ignored: the check always runs | `TheOptionChoosesBetweenTheServersSettingsAndTheHostsAssertion`, `ByDefault_AWriteIsOneInsert_WithNoTransactionAndNoSettingsRead` |
+| the option on by default | `TheDefaults_AreTheDocumentedOnes`, `ByDefault_AWriteIsOneInsert_WithNoTransactionAndNoSettingsRead` |
+| the option applied to every provider | `ForSqlite_TheStrictDurabilityCheck_ChangesNothing`, `ForAnotherProvider_TheStrictDurabilityCheck_ChangesNothing` |
+| the row read back after a save that returned, so that an undone or suppressed INSERT would be seen | `HostCodeThatUndoesTheInsertWithoutAbortingTheTransaction_IsNotSeen`, `AnInterceptorOfTheHosts_ThatLeavesNoRow_IsNotSeen` (all seven rows) |
+| a write claimed durable without the assertion where the writer makes no check | `SaturatingReadersOnTheWritersPool_BreakNoWriteReceiptScopeOrRowInvariant` (the default write path) |
+
 ### Mutation totals for the branch
 
 The counts below are of what the tables and lists on this page name. The areas count differently (an edit, a clause of a table row, a table row), so the total adds the counts each area lists and is not a count of distinct source mutations. An edit that survived at first and was killed after a test was added counts as killed. Survivors are the edits that still survive.
@@ -389,8 +819,23 @@ The counts below are of what the tables and lists on this page name. The areas c
 | The documentation tests | 40 | 37 | 3 | the table rows: the three survivors are in the pages, named in the table |
 | The workflow tests, first pass (edits to the files) | 11 | 11 | 0 | the table rows; the in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` are not counted |
 | The workflow and package-script tests, independent-review pass | 36 | 36 | 0 | the 36 rows of that table: 17 edits the review's tests did not properly kill (the findings name them) and 19 added by the pass. Seven of the 36 edits are to `scripts/check-package.sh` (two of the review's, five new). The review's other edits are not counted (see the section), and the in-memory edits are not counted |
-| The workflow and package-script tests, second review round | 30 | 30 | 0 | the 30 rows of that table: 29 edits to the workflows and 1 to the test helper. The 44 + 29 in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` (73 in all) are not counted |
-| **The branch** | **329** | **322** | **7** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 survived |
+| The workflow and package-script tests, second review round | 30 | 30 | 0 | the 30 rows of that table: 29 edits to the workflows and 1 to the test helper. The 44 + 29 in-memory edits of `TheRule_FailsWhenItsMutationIsApplied` (73 in all at that round) are not counted |
+| The canonical record parser | 19 | 19 | 0 | the 19 rows of its table |
+| The EF Core writer on PostgreSQL | 17 | 17 | 0 | 17 table rows; one is killed by a SQLite test |
+| The EF Core writer, opening the connection before the save | 16 | 15 | 1 | 15 table rows, and the survivor named above them |
+| The third runtime dependency | 16 | 16 | 0 | the edits of its table |
+| The migration helper, the indexes and the scripts | 31 | 31 | 0 | the edits of its table |
+| The EF reader | 40 | 39 | 1 | 40 edits; the rows of its table sum to the 39 killed |
+| The EF reader, after review | 20 | 20 | 0 | the "Edits" column; one edit was caught by the build |
+| The EF reader, validated point lookup | 11 | 11 | 0 | the "Edits" column |
+| The log mirror writer | 20 | 20 | 0 | the 20 rows of its table |
+| The writers' and reader's warnings | 30 | 30 | 0 | the 30 rows of its table |
+| The warnings, after review | 18 | 18 | 0 | the 18 rows of its table; the edits run again are not counted twice |
+| The `StorageUnavailable` warnings | 16 | 16 | 0 | the 16 rows of its table |
+| The warnings, second review | 7 | 7 | 0 | the 7 rows of its table |
+| The soak run | 21 | 21 | 0 | the 21 rows of its table; two of them survive the soak and are killed by light-tier tests |
+| The PostgreSQL COMMITTED rule | 34 | 34 | 0 | the 34 rows of its table |
+| **The branch** | **645** | **636** | **9** | 44 + 59 + 57 + 7 + 34 + 10 + 1 + 40 + 11 + 36 + 30 + 19 + 17 + 16 + 16 + 31 + 40 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 + 34 applied; 43 + 56 + 57 + 7 + 34 + 10 + 1 + 37 + 11 + 36 + 30 + 19 + 17 + 15 + 16 + 31 + 39 + 20 + 11 + 20 + 30 + 18 + 16 + 7 + 21 + 34 killed; 1 + 3 + 0 + 0 + 0 + 0 + 0 + 3 + 0 + 0 + 0 + 0 + 0 + 1 + 0 + 0 + 1 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 survived |
 
 ## Verification matrix
 
@@ -402,12 +847,12 @@ What a pull request needs before it is ready, as a numbered procedure. Run it fr
 4. **Invariant globalization.** One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` set, the same command. Expect every test that is not skipped to pass. Skips and inconclusive results are by design: tests that build a non-ASCII identifier (the library fails closed without normalisation), Unix permission tests on Windows or as a privileged user, and tests that need a file a platform will not delete.
 5. **The documentation tests from a path that contains "scratchpad".** Copy the repository (without `bin`, `obj`, `deps` and `.git`) to a folder whose path has a `scratchpad` component and run `dotnet test EccentricWare.Web3.Auditing.slnx -c Release --filter "FullyQualifiedName~Documentation"` there. The link check tests the repository-relative path, so a checkout under a folder with that name must still pass. Delete the copy afterwards.
 6. **The resolved packages.** `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows no new runtime dependency (see Package and dependency inspection), and `dotnet list EccentricWare.Web3.Auditing.slnx package --vulnerable --include-transitive` reports no vulnerable package.
-7. **A scratch pack.** `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <directory outside the repository>`. Unzip the `.nupkg` and `.snupkg` and read the nuspec (version, licence expression, copyright, a dependency group of exactly the two EF Core packages as minimum versions) and the contents (the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the pdb in the symbol package). Delete the output: it is not a release artefact and must never be pushed.
+7. **A scratch pack.** `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <directory outside the repository>`. Unzip the `.nupkg` and `.snupkg` and read the nuspec (version, licence expression, copyright, a dependency group of exactly the three approved runtime packages as minimum versions) and the contents (the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the pdb in the symbol package). Delete the output: it is not a release artefact and must never be pushed.
 8. **No local folder is a build input.** `dotnet msbuild <project> -getItem:Compile -getItem:None` for the library, the tests and the benchmarks: no item whose repository-relative path starts with `deps/`, `docs/specs/` or `scratchpad/`. (Use the repository-relative path: a checkout may itself sit under a folder with one of those names.)
 9. **Native AOT, by hand.** After any change to the EF code, repeat the manual publish described under Package and dependency inspection. The Roslyn analysers do not see what ILC sees, and no test runs it.
 10. **Benchmarks, only when the change can move a cost.** Rerun a benchmark only after a change to the write path, rotation, retention, the durability check, the resolution read or the benchmark code, and only on a machine with nothing else running (check `uptime` and `ps`, sample the machine with `vmstat -t 5`, put `AUDITING_BENCH_DIRECTORY` on a real disk, and keep a noisy run rather than dropping it). The raw files in `docs/performance-data/` are trimmed as the Measurement rules below say: the report tables, the iteration lines and the tally lines are kept, and the raw BenchmarkDotNet log is dropped because its build command lines carry local paths. Update [performance](../performance.md) in the same change.
 
-### Results of the last run of the matrix
+### Results of the run for the audit corrections
 
 Run on 24 December 2026 on the working tree that became the audit-corrections commit (Linux x64, SDK 10.0.116, runtime 10.0.16, `MSBUILDDISABLENODEREUSE=1`, no benchmark running), by the main thread:
 
@@ -425,11 +870,100 @@ Run on 24 December 2026 on the working tree that became the audit-corrections co
 
 A first series of ten runs failed one test every time. The cause was a stale binary: a mutation had been built, the source was restored, and the runs used `--no-build`. After a clean `--no-incremental` rebuild the series was repeated and passed. This is the trap the Mutation checks section warns about; the table above is the repeated series. The Native AOT checks and the benchmarks were not part of this run: their evidence is in [performance](../performance.md) and the `aot-*.txt` files.
 
+### Results of the run for the read API
+
+Run on 26 December 2026 on the working tree with the read API, the fixes from its reviews and the validated point lookup on the reader's own command (Linux x64, SDK 10.0.116, `MSBUILDDISABLENODEREUSE=1`, a shared machine at a load average of about 15 to 30, Docker available). It was run in a scratch copy, before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, ten consecutive runs | 1,128 passed, 0 failed, 2 skipped (the large PostgreSQL tests) in every run, 50 to 87 s each |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,078 passed, 52 skipped by design, 0 failed |
+| The large PostgreSQL tests, `AUDITING_PG_HEAVY=1` | 2 passed, 1 m 28 s |
+| The documentation tests from a path containing "scratchpad" | passed as part of the runs above |
+| `dotnet list package --vulnerable --include-transitive` | no vulnerable package in the shipping, test or benchmark project |
+| A scratch `dotnet pack` with `scripts/check-package.sh` | passed; the dependency group is exactly the three approved packages |
+| `dotnet msbuild -getItem` for the three projects | no `deps/`, `docs/specs` or `scratchpad` input |
+| Native AOT and trimmed publishes | [`aot-reads.txt`](../performance-data/aot-reads.txt), summarised in [compatibility](../compatibility-and-versioning.md#the-reader-under-native-aot-and-trimming) |
+
+No benchmark was run: the soak and the BenchmarkDotNet benchmarks of the reads against the budgets were still to do then, and the allocation figures are [one exploratory measurement](../performance-data/read-allocations.txt).
+
+### Results of the run for the soak
+
+Run on 27 December 2026 on the tree with the soak run added (Linux x64, SDK 10.0.116, `MSBUILDDISABLENODEREUSE=1`, a shared machine at load averages of about 12 to 50, Docker available), in a scratch copy, before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, one run | 1,234 passed, 0 failed, 3 skipped (the large PostgreSQL tests) |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,183 passed, 54 skipped by design, 0 failed |
+| The full suite with `AUDITING_PG_HEAVY=1` | 1,237 passed, 0 failed, 0 skipped |
+| The `postgres-heavy` job's test command | 3 passed in 4 m 25 s |
+| [The soak run](#the-soak-run) on the final code: three times on its own (one of them with sixteen CPU-bound processes added), once in the job's command and once in the full suite with `AUDITING_PG_HEAVY=1` | passed every time, with no invariant violation |
+
+Ten consecutive runs, the vulnerable-package check, the pack and the Native AOT publishes were not repeated: the change adds a test and documentation, and no package or library code.
+
+### Results of the run for the read-path measurements
+
+Run on 27 December 2026 on the tree with the `read-path` measurements added (Linux x64, SDK 10.0.116, `MSBUILDDISABLENODEREUSE=1`, a shared machine at load averages of about 8 to 12, Docker available), in a scratch copy, before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, one run | 1,234 passed, 0 failed, 3 skipped (the large PostgreSQL tests) |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,183 passed, 54 skipped by design, 0 failed |
+| The documentation tests from a path containing "scratchpad" | passed as part of the runs above |
+| `dotnet msbuild -getItem` for the benchmark project | no `deps/`, `docs/specs` or `scratchpad` input; the one new item is the checked-in PostgreSQL script |
+| The measurements | every `read-path` phase ran, the timing phases twice; results, and which timings are only indicative, in [performance](../performance.md#reads-and-the-ef-write-on-postgresql) |
+
+Ten consecutive runs, the large PostgreSQL tests, the vulnerable-package check, the pack and the Native AOT publishes were not repeated: the change adds measurement code and documentation, and no package or library code.
+
+### Results of the run for the PostgreSQL COMMITTED rule
+
+Run on 28 December 2026 on the working tree with the change applied, the opt-in `StrictDurabilityCheck` included (Linux x64, SDK 10.0.116, a shared machine at one-minute load averages of about 6 to 42, Docker available), before the change was committed.
+
+| Step | Result |
+| --- | --- |
+| Release build, `--no-incremental` | 0 warnings, 0 errors |
+| The full suite, one run | 1,331 passed, 0 failed, 4 skipped (the large PostgreSQL tests), 1 m 12 s |
+| One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,280 passed, 55 skipped by design, 0 failed |
+| The full suite with `AUDITING_PG_HEAVY=1` | 1,335 passed, 0 failed, 0 skipped, 5 m 33 s |
+| The `postgres-heavy` job's test command | 4 passed in 4 m 30 s, the soak run once with the check off and once with it on |
+| Native AOT publish of a consumer with the whole package rooted (`TrimmerRootAssembly`), warnings allowed, before and after | exit 0 both times, the same 124 distinct warning lines, none naming this package ([`aot-strict-check-rooted.txt`](../performance-data/aot-strict-check-rooted.txt)); the program only starts, so nothing about the PostgreSQL path at run time under Native AOT is claimed |
+
+Ten consecutive runs, the vulnerable-package check and the pack were not repeated: the change adds no package, and its new public API is the one option (two lines in `PublicAPI.Unshipped.txt`). The `write-profile` and `throughput` phases of `read-path` were run before and after the check, and `write-profile` again for the default path after the check became opt-in ([performance](../performance.md#the-postgresql-durability-check)). The exploratory spikes are unchanged by this work.
+
+### Results of the run on the finished reads and migrations branch
+
+Run on 28 December 2026 on commit `5a6eaf0` (Linux x64, SDK 10.0.116, runtime 10.0.16, `MSBUILDDISABLENODEREUSE=1`, a shared machine at one-minute load averages of about 4 to 15, other projects' containers running, Docker available, no benchmark running). The run was made in the working tree, whose only difference from the commit was an uncommitted edit to `AGENTS.md`; the copy, the clone and the Native AOT sources were taken from the commit. No step failed. The only raw output kept in the repository is that of the step 9 publishes and runs, in [`aot-reads-migrations-final.txt`](../performance-data/aot-reads-migrations-final.txt).
+
+| Step | Result |
+| --- | --- |
+| 1. Restore | succeeded |
+| 2. Release build, `--no-incremental` | 0 warnings, 0 errors |
+| 3. The full suite, ten consecutive runs (`--no-build`) | 1,331 passed, 0 failed, 4 skipped (the large PostgreSQL tests) in every run, 64 to 71 s each |
+| 4. One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,280 passed, 55 skipped by design, 0 failed |
+| 5. The documentation tests from a `git archive` copy under a path containing "scratchpad" | 119 passed, 0 failed |
+| 6. `dotnet list package --include-transitive` | the shipping project resolves the three runtime packages at 10.0.15 with their transitive packages, the private analyser 5.6.0 and the implicit `Microsoft.NET.ILLink.Tasks` 10.0.16 |
+| 6. `dotnet list package --vulnerable --include-transitive` | no vulnerable package in the shipping, test or benchmark project (nuget.org) |
+| 7. A scratch `dotnet pack` and `scripts/check-package.sh` | passed: version 0.1.0, `GPL-3.0-only`, copyright EccentricBlock, a dependency group of exactly the three approved packages at 10.0.15, `LICENSE` identical to the repository file, the library, its XML documentation and `README.md`, and the pdb in the symbol package. The output was not pushed |
+| 8. `dotnet msbuild -getItem` for the three projects | no `deps/`, `docs/specs/` or `scratchpad/` input. The copy of step 5 and the clone below hold neither `deps/` nor `docs/specs/` and built and passed, and the packages hold no file from them |
+| 9. Native AOT publish, memory and JSONL consumer, warnings as errors | exit 0, no warning, no EF Core file in the output and no `Microsoft.EntityFrameworkCore` string in the binary; it ran and printed ACCEPTED / `Retained` for both writers |
+| 9. Trimmed self-contained publish of the same consumer | exit 0, no warning, no EF Core file; `Microsoft.Extensions.Logging.Abstractions.dll` is in the output; it ran and printed the same |
+| 9. Native AOT publish with the whole package rooted, warnings allowed | exit 0, 124 distinct warning lines, none naming this package; the program only starts |
+| 9. Native AOT publish of a consumer of the EF writer (SQLite, no compiled model) | warnings as errors: exit 1 with 9 distinct errors, all at the consumer's own call sites. Warnings allowed: exit 0, 568 distinct warning lines, 16 at the consumer's call sites and 552 from ILC, none of the 552 naming this package. The binary fails at run time (exit 2, `Model building is not supported when publishing with NativeAOT`), as on 24 December |
+
+The consumer programs of step 9 are those kept in [`aot-lite-native.txt`](../performance-data/aot-lite-native.txt), [`aot-ef-strict.txt`](../performance-data/aot-ef-strict.txt) and [`aot-strict-check-rooted.txt`](../performance-data/aot-strict-check-rooted.txt). The last of these covers only the rooted publish, which is why all the publishes of step 9 were repeated. The two memory and JSONL publishes were then repeated once more from the same commit, to log their output files and a string search: that is the source of what the two rows above say about files and strings, and it is the last four sections of [`aot-reads-migrations-final.txt`](../performance-data/aot-reads-migrations-final.txt). Not published again: the framework-dependent publish, the memory and JSONL consumer's own rooted variant, the consumers with a compiled model, the migration helper, the log mirror and the logger consumers of [`aot-diagnostics.txt`](../performance-data/aot-diagnostics.txt). No PostgreSQL path was run under Native AOT.
+
+Reverting `5a6eaf0` was tried in a throwaway clone: `git revert --no-commit 5a6eaf0` applied without conflict and left the tree of `c58fdb3`, the Release build had 0 warnings and 0 errors, and the full suite had 1,234 passed, 0 failed and 3 skipped (the large PostgreSQL tests). That was while it was the newest commit. A later commit changed some of the same files, and the same command now stops on conflicts in this page, the decision log and `EfDocumentationTests.cs`; no hand-resolved tree has been built or tested.
+
+Not run: step 10 (no benchmark: the machine was not free for one; the measurements of the durability check are those of the section above) and the large PostgreSQL tests, which are not a step of the matrix.
+
 ## Continuous integration
 
-Two workflows exist in `.github/workflows` on the feature branch. **`release.yml` has not run on GitHub**, and its first run is the first release (or a dry run once it is on `main`). `ci.yml` has run once, on the pull request (run 51766212123, 25 December 2026): all eleven steps passed on an `ubuntu-24.04` runner. What follows is what the workflows are written to do, checked locally by running each shell step with the same flags and by `actionlint`; the one recorded run is that CI run.
+Two workflows exist in `.github/workflows`. **`release.yml` has not run on GitHub**, and its first run is the first release or a dry run (possible now that the file is on `main`). `ci.yml` has: its first run, on a pull request (run 51766212123, 25 December 2026), passed all eleven steps on an `ubuntu-24.04` runner, and the run of commit `ba18098` (run 52150563087, 27 December 2026) passed both of its jobs. What follows is what the workflows are written to do, checked locally by running each shell step with the same flags and by `actionlint`; the runs on GitHub are of `ci.yml` only.
 
-`ci.yml` (push to `main`, pull request, manual run; one job on `ubuntu-24.04`) installs only the SDK 10.0.1xx band into a private folder (the runner image's newer bands would otherwise satisfy `global.json`'s `latestFeature`), restores and builds the solution in Release (warnings are errors; the benchmark project is compiled, never run), runs the test suite with `--blame-hang-timeout 10m` and a TRX log, runs it again with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, fails if `dotnet list package --vulnerable --include-transitive` reports a vulnerable package, packs to a folder outside the checkout and runs `scripts/check-package.sh` on the result, and uploads the TRX files. `release.yml` repeats these gates (without the TRX logger) before it publishes: see [Releasing](change-checklist.md#releasing-through-releaseyml). The vulnerable-package step reads a live advisory feed, so a new advisory against any package (test and benchmark dependencies included) can fail pull requests and the release gates until it is fixed. What is still unverified until the first runs on GitHub is listed in [Releasing](change-checklist.md#releasing-through-releaseyml) under "Not verified until the first runs".
+`ci.yml` (push to `main`, pull request, manual run; two jobs on `ubuntu-24.04`) has a `build-test-pack` job that installs only the SDK 10.0.1xx band into a private folder (the runner image's newer bands would otherwise satisfy `global.json`'s `latestFeature`), restores and builds the solution in Release (warnings are errors; the benchmark project is compiled, never run), runs the test suite with `--blame-hang-timeout 10m` and a TRX log, runs it again with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, fails if `dotnet list package --vulnerable --include-transitive` reports a vulnerable package, packs to a folder outside the checkout and runs `scripts/check-package.sh` on the result, and uploads the TRX files. That suite includes the light [PostgreSQL tests](#postgresql-tests). The second job, `postgres-heavy` (20 minute timeout), builds the same way and runs only the large PostgreSQL tests, with `AUDITING_PG_HEAVY=1` and `--filter "TestCategory=PostgresHeavy"`; it has run and passed on GitHub with all three large tests, the reader's million-row plan test and the soak run among them (commit `ba18098`). `WorkflowTests` holds its steps in order, that the variable is set there and nowhere else, that no condition or dependency can skip it, and that the category it selects exists (`dotnet test` succeeds when a filter matches nothing). `release.yml` repeats these gates (without the TRX logger) before it publishes: see [Releasing](change-checklist.md#releasing-through-releaseyml). The vulnerable-package step reads a live advisory feed, so a new advisory against any package (test and benchmark dependencies included) can fail pull requests and the release gates until it is fixed. What is still unverified until the first runs on GitHub is listed in [Releasing](change-checklist.md#releasing-through-releaseyml) under "Not verified until the first runs".
 
 What CI does **not** run, so it is still the verification matrix's job:
 
@@ -451,12 +985,25 @@ dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- 
 dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- contended 3
 AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- --filter '*JsonlWriterBenchmarks*' '*EfWriterBenchmarks*' --artifacts artifacts/bdn
 AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- jsonl-rotation 200000
+AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- spike <name> <output directory>
+AUDITING_BENCH_DIRECTORY=<directory on a real disk> dotnet run -c Release --project bench/EccentricWare.Web3.Auditing.Benchmarks -- read-path <output directory>
 ```
 
+- **`read-path <directory> [phase...]`** (`ReadPath/`): the read path and the EF write path on PostgreSQL, measured against the approved budgets. It needs a Docker daemon and creates the table with the checked-in script. Without a phase it runs them all, the load-independent ones first, and each writes `read-path-<phase>.txt` into the directory, beside `read-path-environment.txt` (image, limits, server settings). The kept outputs are `docs/performance-data/read-path-*.txt`, and [performance](../performance.md#reads-and-the-ef-write-on-postgresql) owns the figures.
+  - `allocation`: BenchmarkDotNet `MemoryDiagnoser`, in this process so that one server serves every case; each kind of read, first and continuation pages, a pooled and a non-pooled factory. Append the `Summary` and `Hints` blocks of the console output to the kept file.
+  - `allocation-floor`: the smallest and the median of 400 single calls of the same cases. A budget of 2 bytes a further row is finer than BenchmarkDotNet's mean, which carries what else the process allocated.
+  - `index-cost`: WAL and index bytes of one server-side insert of 500,000 rows with the primary key alone, with each secondary index, and with both.
+  - `write-profile`: bytes of one EF write and of its parts on PostgreSQL and SQLite, and the types the runtime's allocation sampling sees during writes.
+  - `latency`: 2,000,000 rows (one scope of 1,000,000, and 10,000 scopes of 100). Each read in a closed loop with 1 and 8 callers (service times; client CPU is the whole process's CPU divided by calls) and in an open loop at two fixed arrival rates (each latency counted from the time the call was due), 10,000 calls each, with `SELECT 1` through the same path first and last. The 1,000-row pages by operation come only from the first 100,000 rows of the hot scope and those by time from all of it, so the two are [not comparable](../performance.md#the-1000-row-pages-by-operation-and-by-time).
+  - `cold`: each read with PostgreSQL's buffers and the operating system's cache of the data files dropped, then again.
+  - `throughput`: reads of 50 rows a second with 8 readers, and the writer's rate beside 0, 1 and 8 readers, in reversed order in the second round.
+
+  `AUDITING_BENCH_CPUSET=0-3` pins the container; start the program under `taskset -c 4-15` to keep the load generator off those CPUs. Run `latency`, `cold` and `throughput` only when the one-minute load average is below about 6; every line records the load. With `AUDITING_BENCH_WAIT_MINUTES=60` each of these phases first waits, after the table is loaded, for that average, until 60 minutes after the first wait began, and then measures whatever the load is.
 - **BenchmarkDotNet, the memory writer (`AppendBenchmarks` and `FirstPassBenchmarks`; the second isolates the once-per-event size and fingerprint pass with a per-iteration batch of fresh events)**: warm append cost and allocation (events prebuilt, a pool larger than the capacity forces one eviction per append), duplicate retries (same and equal-but-distinct instance), cached reads, and the cold costs of constructing an event, its first size and fingerprint pass, and a first append.
 - **BenchmarkDotNet, the JSONL writer (`JsonlWriterBenchmarks`)**: a warmed append on default options, in a directory on disk, from a pool of 1,024 distinct events (larger than the 256-key window, so no call is a duplicate). Event construction and the first size and fingerprint pass are in setup. The writer's own byte encoding, the write and the flush are inside the measured call, and so is the amortised rotation (about one per 30,000 appends). A cleanup check fails the run if any measured receipt was not ACCEPTED / `Retained`, or if any was a duplicate.
 - **BenchmarkDotNet, the EF Core writer (`EfWriterBenchmarks`)**: one write to a SQLite file, `synchronous` FULL, once with `journal_mode=delete` and once with `wal` (`[Params("delete", "wal")]`, run in that order). Setup sets the mode explicitly (EF Core's `EnsureCreated` leaves a new file in WAL, so leaving it alone would run both parameters in WAL: the first version did), then reads `journal_mode` and `synchronous` back on a connection from the measured factory and fails the run if they are not what the parameter names. Check the `// EF setup: effective journal_mode=...` lines in the log. The factory builds its options once, as `AddDbContextFactory` would (the documented sample factory builds them on every call, which was not measured), and adds no interceptor: the writer verifies `synchronous` and `journal_mode` itself on every measured write (three PRAGMA reads, inside the measured call). Every stored event needs a new key, so each iteration (exactly 128 invocations, `invocationCount`) is preceded by an `[IterationSetup]` that builds fresh events and warms their size and fingerprint; that setup is outside the measured region. The setup write must be COMMITTED, and the cleanup check fails the run if any measured receipt was not COMMITTED / `Retained`. The schema is created by `EnsureCreated` in benchmark setup only. The benchmark project references `Microsoft.EntityFrameworkCore.Sqlite` (the approved test and benchmark pin); `TheSqliteProviderIsATestAndBenchmarkDependencyOnly` keeps it out of every other project.
 - **`AUDITING_BENCH_DIRECTORY`**: the parent of the scratch directories the file benchmarks create (deleted when they finish). When unset they use the system temporary directory, which on many Linux machines is a RAM file system where `fsync` costs nothing, so a durability measurement there means nothing. `df -T <directory>` before a run tells you.
+- **`spike <name> <directory>`**: one exploratory measurement made before the read path and PostgreSQL support exist (`Spikes/`); each writes `spike-<name>.txt` into the directory. All but the SQLite, `in-process` and `row-values` scenarios start a PostgreSQL container, so they need a Docker daemon and pull the pinned image from Docker Hub. The kept outputs are `docs/performance-data/read-spike-*.txt`, and the [decision log](decision-log.md#reads-migrations-postgresql-verification-and-logging-third-increment-proposal) owns the figures taken from them. It is not BenchmarkDotNet and not a source for [performance](../performance.md).
 - **`retained [writes]`**: `writes` is the number of appends per case (default 1,000,000). A million appends per case with fixed limits, retained and evicted counts, and managed heap growth against encoded size. It warms up for two million appends and pauses so the tiered JIT settles; without that the first case reads about three times slower.
 - **`contended [seconds]`**: `seconds` is the measured duration of each cell after a fixed 1 second warm-up (default 3; the command above passes 3). One shared writer at 1, 8 and 32 threads in three modes, total and per-thread throughput and allocation per operation.
 - **`jsonl-rotation [writes]`**: the JSONL writer under a 64 KiB file size and a 256 KiB quota (default 200,000 appends, so about 1,700 rotations). Pass 1 times the appends and counts allocation and garbage collections with nothing else in the loop. Pass 2 lists the directory after every write and counts any write after which the bytes on disk exceed the quota. It prints rotations, quota and age deletions, retained bytes, whether the counters balance and whether retention stayed within the quota.
@@ -475,8 +1022,8 @@ Rules:
 
 ## Package and dependency inspection
 
-- `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows, for the shipping project, the two runtime packages `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (10.0.15) with their transitive packages, the private `Microsoft.CodeAnalysis.PublicApiAnalyzers` and the implicit auto-referenced `Microsoft.NET.ILLink.Tasks`. The last comes from `IsAotCompatible`, is restored from the SDK's `library-packs` source and is not in the nuspec. No provider package should appear for the shipping project; the Sqlite provider, with `Microsoft.Data.Sqlite.Core` and `SQLitePCLRaw`, appears only under the test project. The dated resolved graph is in the [decision log](decision-log.md#resolved-dependency-graph-23-december-2026). `dotnet list package --vulnerable --include-transitive` reported nothing on 23 December 2026.
+- `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive` shows, for the shipping project, the three runtime packages `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions` (10.0.15) with their transitive packages, the private `Microsoft.CodeAnalysis.PublicApiAnalyzers` and the implicit auto-referenced `Microsoft.NET.ILLink.Tasks`. The last comes from `IsAotCompatible`, is restored from the SDK's `library-packs` source and is not in the nuspec. No provider package should appear for the shipping project; the Sqlite provider, with `Microsoft.Data.Sqlite.Core` and `SQLitePCLRaw`, appears only under the test project. The dated resolved graph is in the [decision log](decision-log.md#resolved-dependency-graph-26-december-2026). `dotnet list package --vulnerable --include-transitive` reported nothing on 26 December 2026.
 - Check `project.assets.json` for each project: `packageFolders` is the user NuGet cache and `sources` are nuget.org (through the user-level configuration) plus the SDK's implicit `library-packs` folder. There is no repository `nuget.config`. No `project` entry points under `deps/`.
 - `dotnet msbuild <project> -getItem:Compile -getItem:None` for each project: no path under `deps/`, `docs/specs/` or `scratchpad/`.
-- **Pack inspection.** Run `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp directory outside the repository>`, unzip the `.nupkg` and `.snupkg` to look, then delete the directory. The package is named 0.1.0 (the version in `Directory.Build.props`) and is **not** a release artefact: it must never be pushed. Check the nuspec for `<version>0.1.0</version>`, `<license type="expression">GPL-3.0-only</license>` and `<copyright>Copyright (C) 2026 EccentricBlock</copyright>`, that `LICENSE` is identical to the repository file, and that the dependency group has exactly the two EF Core packages, each `version="10.0.15"` (a minimum, no upper bound) with `exclude="Build,Analyzers"`. Expect the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the nuspec, and a symbol package with the pdb.
+- **Pack inspection.** Run `dotnet pack src/EccentricWare.Web3.Auditing -c Release -o <temp directory outside the repository>`, unzip the `.nupkg` and `.snupkg` to look, then delete the directory. The package is named 0.1.0 (the version in `Directory.Build.props`) and is **not** a release artefact: it must never be pushed. Check the nuspec for `<version>0.1.0</version>`, `<license type="expression">GPL-3.0-only</license>` and `<copyright>Copyright (C) 2026 EccentricBlock</copyright>`, that `LICENSE` is identical to the repository file, and that the dependency group has exactly the three approved runtime packages, each `version="10.0.15"` (a minimum, no upper bound) with `exclude="Build,Analyzers"`. Expect the library for `net10.0`, its XML documentation, the package README, `LICENSE`, the nuspec, and a symbol package with the pdb.
 - **Trim and AOT.** Run by hand, not automated, and repeated after any change to the EF code: in a scratch tree outside the repository (a copy of the shipping project, the props and `global.json`, with a consumer project that references the copy), `dotnet publish <consumer> -c Release -r linux-x64 -o <out>` with `PublishAot` and warnings as errors for a consumer of only the memory and JSONL writers (expect no warning, no EF assembly in the output, a run that writes a line), the same with `-p:PublishAot=false -p:PublishTrimmed=true --self-contained`, a rooted run (`<TrimmerRootAssembly Include="EccentricWare.Web3.Auditing" />`, `-p:TreatWarningsAsErrors=false`) to see what ILC says about the EF types, and a consumer that uses the EF writer. Findings and limits are in [compatibility](../compatibility-and-versioning.md#trimming-and-native-aot). The 24 December 2026 run is kept in `docs/performance-data/aot-*.txt` (consumer programs, command lines, versions and outputs, with local paths replaced by `<scratch>`): keep the next run's evidence the same way. ILC prints one summary warning per assembly unless `-p:TrimmerSingleWarn=false` is passed, which is needed to count distinct warnings. Restoring with a `NuGet.config` that has one local source (the package cache) is a quick check that nothing beyond the approved pins is needed. An AOT smoke project and a consumer-smoke project (restoring the packed package) are planned in the [roadmap](roadmap.md) (R-11). Delete the scratch tree afterwards.
