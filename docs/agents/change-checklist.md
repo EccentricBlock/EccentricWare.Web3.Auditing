@@ -107,7 +107,7 @@ For a pull request run the full [verification matrix](testing-and-measurement.md
 - [ ] `dotnet test EccentricWare.Web3.Auditing.slnx -c Release` passes, including `DocumentationTests` and `BuildInputTests`.
 - [ ] `dotnet list EccentricWare.Web3.Auditing.slnx package --include-transitive`: no new runtime dependency. The shipping project's direct packages are the three approved runtime packages, the private analyser and the implicit ILLink task; the Sqlite provider appears only under the test project.
 - [ ] Nothing under `deps/`, `docs/specs/` or `scratchpad/` is a build input or is staged.
-- [ ] If you touch `.github/workflows` or `scripts/check-package.sh`, run `WorkflowTests` and `CheckPackageScriptTests`, run each changed shell snippet locally, and parse the YAML (a workflow only runs on GitHub, so nothing here shows that a run succeeds).
+- [ ] If you touch `.github/workflows` or `scripts/check-package.sh`, run `WorkflowTests` and `CheckPackageScriptTests`, run each changed shell snippet locally, and parse the YAML (a workflow only runs on GitHub, so nothing here shows that a run succeeds). `WorkflowTests` holds the expected `run:` scripts, checkout inputs, conditions, triggers, shell, workflow `env` and publish-job keys, so a deliberate change to one of them changes its expected value there too.
 - [ ] If the cost of an append may have changed, rerun the measurements.
 
 ## Release checklist (the maintainer's gate; agents never tag, publish or release)
