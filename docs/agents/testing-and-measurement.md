@@ -926,6 +926,32 @@ Run on 28 December 2026 on the working tree with the change applied, the opt-in 
 
 Ten consecutive runs, the vulnerable-package check and the pack were not repeated: the change adds no package, and its new public API is the one option (two lines in `PublicAPI.Unshipped.txt`). The `write-profile` and `throughput` phases of `read-path` were run before and after the check, and `write-profile` again for the default path after the check became opt-in ([performance](../performance.md#the-postgresql-durability-check)). The exploratory spikes are unchanged by this work.
 
+### Results of the run on the finished reads and migrations branch
+
+Run on 28 December 2026 on commit `5a6eaf0` (Linux x64, SDK 10.0.116, runtime 10.0.16, `MSBUILDDISABLENODEREUSE=1`, a shared machine at one-minute load averages of about 4 to 15, other projects' containers running, Docker available, no benchmark running). The run was made in the working tree, whose only difference from the commit was an uncommitted edit to `AGENTS.md`; the copy, the clone and the Native AOT sources were taken from the commit. No step failed. The only raw output kept in the repository is that of the step 9 publishes and runs, in [`aot-reads-migrations-final.txt`](../performance-data/aot-reads-migrations-final.txt).
+
+| Step | Result |
+| --- | --- |
+| 1. Restore | succeeded |
+| 2. Release build, `--no-incremental` | 0 warnings, 0 errors |
+| 3. The full suite, ten consecutive runs (`--no-build`) | 1,331 passed, 0 failed, 4 skipped (the large PostgreSQL tests) in every run, 64 to 71 s each |
+| 4. One run with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | 1,280 passed, 55 skipped by design, 0 failed |
+| 5. The documentation tests from a `git archive` copy under a path containing "scratchpad" | 119 passed, 0 failed |
+| 6. `dotnet list package --include-transitive` | the shipping project resolves the three runtime packages at 10.0.15 with their transitive packages, the private analyser 5.6.0 and the implicit `Microsoft.NET.ILLink.Tasks` 10.0.16 |
+| 6. `dotnet list package --vulnerable --include-transitive` | no vulnerable package in the shipping, test or benchmark project (nuget.org) |
+| 7. A scratch `dotnet pack` and `scripts/check-package.sh` | passed: version 0.1.0, `GPL-3.0-only`, copyright EccentricBlock, a dependency group of exactly the three approved packages at 10.0.15, `LICENSE` identical to the repository file, the library, its XML documentation and `README.md`, and the pdb in the symbol package. The output was not pushed |
+| 8. `dotnet msbuild -getItem` for the three projects | no `deps/`, `docs/specs/` or `scratchpad/` input. The copy of step 5 and the clone below hold neither `deps/` nor `docs/specs/` and built and passed, and the packages hold no file from them |
+| 9. Native AOT publish, memory and JSONL consumer, warnings as errors | exit 0, no warning, no EF Core file in the output and no `Microsoft.EntityFrameworkCore` string in the binary; it ran and printed ACCEPTED / `Retained` for both writers |
+| 9. Trimmed self-contained publish of the same consumer | exit 0, no warning, no EF Core file; `Microsoft.Extensions.Logging.Abstractions.dll` is in the output; it ran and printed the same |
+| 9. Native AOT publish with the whole package rooted, warnings allowed | exit 0, 124 distinct warning lines, none naming this package; the program only starts |
+| 9. Native AOT publish of a consumer of the EF writer (SQLite, no compiled model) | warnings as errors: exit 1 with 9 distinct errors, all at the consumer's own call sites. Warnings allowed: exit 0, 568 distinct warning lines, 16 at the consumer's call sites and 552 from ILC, none of the 552 naming this package. The binary fails at run time (exit 2, `Model building is not supported when publishing with NativeAOT`), as on 24 December |
+
+The consumer programs of step 9 are those kept in [`aot-lite-native.txt`](../performance-data/aot-lite-native.txt), [`aot-ef-strict.txt`](../performance-data/aot-ef-strict.txt) and [`aot-strict-check-rooted.txt`](../performance-data/aot-strict-check-rooted.txt). The last of these covers only the rooted publish, which is why all the publishes of step 9 were repeated. The two memory and JSONL publishes were then repeated once more from the same commit, to log their output files and a string search: that is the source of what the two rows above say about files and strings, and it is the last four sections of [`aot-reads-migrations-final.txt`](../performance-data/aot-reads-migrations-final.txt). Not published again: the framework-dependent publish, the memory and JSONL consumer's own rooted variant, the consumers with a compiled model, the migration helper, the log mirror and the logger consumers of [`aot-diagnostics.txt`](../performance-data/aot-diagnostics.txt). No PostgreSQL path was run under Native AOT.
+
+Reverting `5a6eaf0` was tried in a throwaway clone: `git revert --no-commit 5a6eaf0` applied without conflict and left the tree of `c58fdb3`, the Release build had 0 warnings and 0 errors, and the full suite had 1,234 passed, 0 failed and 3 skipped (the large PostgreSQL tests).
+
+Not run: step 10 (no benchmark: the machine was not free for one; the measurements of the durability check are those of the section above) and the large PostgreSQL tests, which are not a step of the matrix.
+
 ## Continuous integration
 
 Two workflows exist in `.github/workflows`. **`release.yml` has not run on GitHub**, and its first run is the first release or a dry run (possible now that the file is on `main`). `ci.yml` has: its first run, on a pull request (run 51766212123, 25 December 2026), passed all eleven steps on an `ubuntu-24.04` runner, and the run of commit `ba18098` (run 52150563087, 27 December 2026) passed both of its jobs. What follows is what the workflows are written to do, checked locally by running each shell step with the same flags and by `actionlint`; the runs on GitHub are of `ci.yml` only.
