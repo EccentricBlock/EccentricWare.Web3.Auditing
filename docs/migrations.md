@@ -120,6 +120,6 @@ The table only grows: each event is a row and the package deletes nothing. Reten
 - **Do not partition the table by time.** PostgreSQL requires every partition key column in the primary key ([partitioning](https://www.postgresql.org/docs/18/ddl-partitioning.html)), so `observed_at_ms` would join the key, two writes of one (scope, event ID) with different times would no longer collide, and the writer would report neither the conflict nor the duplicate.
 - A large `DELETE` leaves dead rows for vacuum to reclaim, and takes the evidence with it for good.
 
-Each index costs space and write work. The measured cost of this index set on one machine is on [the performance page](performance.md#client-cpu-throughput-cold-reads-and-index-cost).
+Each index costs space and write work. The [size per million rows](performance.md#size-per-million-rows-on-postgresql) and the [write cost of this index set](performance.md#client-cpu-throughput-cold-reads-and-index-cost), as measured on one machine, are on the performance page.
 
 Next: [EF Core writer](ef-writer.md), [Requiring durable evidence](durable-evidence.md), [Troubleshooting](troubleshooting.md#ef-core-writer).

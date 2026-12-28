@@ -745,6 +745,7 @@ public sealed partial class WorkflowTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void Ci_RunsTheLargePostgresTestsInASecondJobOfTheirOwn()
     {
         Assert.IsEmpty(HeavyJobProblems(Read("ci.yml")));
@@ -752,6 +753,7 @@ public sealed partial class WorkflowTests
 
     // dotnet test succeeds when a filter matches nothing, so the category the job selects must exist in this assembly.
     [TestMethod]
+    [Timeout(60_000)]
     public void TheCategoryTheHeavyJobSelects_IsTheCategoryOfAtLeastOneTest()
     {
         string filter = Assert.ContainsSingle(Lines(Read("ci.yml")).Where(IsCode).Select(l => l.Trim()).Where(l => l.StartsWith("--filter ", StringComparison.Ordinal)));

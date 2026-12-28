@@ -50,6 +50,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheResultsZeroValue_IsCorrupt() => Assert.AreEqual(AuditRecordParseResult.Corrupt, default(AuditRecordParseResult));
 
     [TestMethod]
@@ -109,6 +110,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ANonAsciiRecord_IsParsedOnlyWhenTheRuntimeCanCheckNormalisation()
     {
         byte[] record = Utf8(Damage(ReferenceEncoder.Encode(EventSpec.Decision().Build()), "tenant-a", "caf\u00E9"));
@@ -120,6 +122,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void EveryTruncationOfARecord_IsCorrupt()
     {
         byte[] record = Utf8(Full);
@@ -130,6 +133,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AnythingBeforeOrAfterTheRecord_IsCorrupt()
     {
         AssertCorrupt(Full + " ", "a trailing space");
@@ -142,6 +146,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ANonCanonicalSpelling_IsCorrupt()
     {
         AssertCorrupt(Damage(Full, "\"kind\":", "\"kind\": "), "a space after a colon");
@@ -168,6 +173,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AMissingRequiredMember_IsCorrupt()
     {
         string record = ReferenceEncoder.Encode(EventSpec.Decision().Build());
@@ -178,6 +184,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AValueTheConstructorRejects_IsCorrupt_AndNothingIsThrown()
     {
         AssertCorrupt(Damage(Full, "tenant-a", string.Empty), "an empty identifier");
@@ -200,6 +207,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AListBeyondItsLimit_IsCorrupt_AndNothingIsThrown()
     {
         string codes = string.Join(",", Enumerable.Range(0, 17).Select(i => $"\"F{i}\""));
@@ -212,6 +220,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ANumberOutOfRange_IsCorrupt_AndNothingIsThrown()
     {
         AssertCorrupt(Damage(Full, "\"item\":0", "\"item\":2147483648"), "one past the largest item ordinal");
@@ -222,6 +231,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void InvalidUtf8_IsCorrupt()
     {
         byte[] good = Utf8(Full);
@@ -238,6 +248,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ARecordOverTheSizeLimit_IsCorrupt()
     {
         string record = Full + new string(' ', AuditCanonicalParser.MaxRecordBytes + 1 - Full.Length);
@@ -248,6 +259,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ARecordOverTheSizeLimit_IsRefusedBeforeAnyValueIsRead()
     {
         // The limit bounds what a damaged row can cost: without it this value would become a string of 200 KB.
@@ -264,6 +276,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheSizeLimit_IsAboveTheLargestValidRecord()
     {
         TestEnv.RequireNonAsciiIdentifiers();
@@ -271,6 +284,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ALaterSchemaVersion_IsUnsupported_AndNothingElseIsInterpreted()
     {
         foreach (string record in new[] { Damage(Full, "{\"v\":1", "{\"v\":2"), "{\"v\":2}", "{\"v\":10,\"anything\":[", "{\"v\":2," + new string('x', 10_000), "{\"v\":999999999999999999}" })
@@ -280,6 +294,7 @@ public sealed class AuditCanonicalParserTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AVersionThatIsNotAPlainLaterNumber_IsCorrupt()
     {
         foreach (string record in new[]

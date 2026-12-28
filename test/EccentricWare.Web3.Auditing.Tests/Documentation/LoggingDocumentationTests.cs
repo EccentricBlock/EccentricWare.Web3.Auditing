@@ -9,6 +9,7 @@ public sealed partial class DocumentationTests
     private const string LoggingPage = "docs/logging.md";
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheMirrorEventTable_ListsEveryLevelsIdNameLevelCategoryAndExactlyTheFieldsItEmits()
     {
         List<string[]> rows = TableRows(LoggingPage, "| Event ID | Name | Level | Category | Content | Fields |");
@@ -36,6 +37,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheWarningTable_ListsEveryWarningMessageWithItsIdNameLevelAndFields()
     {
         List<string[]> rows = TableRows(LoggingPage, "| Event ID | Name | Level | Logged by | When | Fields |");
@@ -58,6 +60,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheMirrorSettingsTable_ListsEveryOptionWithItsTypeAndDefault()
     {
         List<string[]> rows = TableRows(LoggingPage, "| Setting | Type | Default | Rule |");
@@ -83,6 +86,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheMirrorReceiptTable_ListsEveryOutcomeTheWriterReturns_AndWhetherItEmits()
     {
         List<string[]> rows = TableRows(LoggingPage, "| Status | Reason | Emitted by this write? | When |");

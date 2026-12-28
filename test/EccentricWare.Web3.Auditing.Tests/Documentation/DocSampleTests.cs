@@ -41,6 +41,7 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task LogMirrorSample_MirrorsTheDecisionWithItsKeys_AndTheGateLooksOnlyAtTheAuthoritativeWriter()
     {
         CapturingLogger log = new();
@@ -59,6 +60,7 @@ public sealed class DocSampleTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void LogWarningsSample_GivesTheWriterALoggerUnderThePackagesCategory_AndItWarns()
     {
         using TempDirectory dir = new();

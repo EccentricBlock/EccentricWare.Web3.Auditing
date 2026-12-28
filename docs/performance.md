@@ -284,6 +284,17 @@ In the latency table the page by time costs about 1.7 times the p50 of the page 
 
 **Index write cost** is one server-side insert of 500,000 rows with random-looking event IDs, three rounds in alternating order (`read-path-index-cost.txt`). Above the primary key alone, the by-operation index adds 260 B of WAL and 142 B of index a row, the time index 202 B and 132 B, and both together 457 B and 274 B (the proposal measured [458 B and 274 B](agents/decision-log.md#proposed-indexes-and-write-cost)). These are bytes for one bulk insert after a checkpoint, not for single committed writes, whose WAL was not measured.
 
+### Size per million rows on PostgreSQL
+
+What the table of the checked-in script, with its primary key and both indexes, took on disk in PostgreSQL 18.7, per million rows (`pg_table_size`, which counts the free space and visibility maps and any TOAST, and `pg_indexes_size`):
+
+| Rows | Table | Indexes | Total | Bytes a row: table, indexes | Source |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Short, mostly increasing event IDs; records of 555 bytes on average | 710 MiB | 146 MiB | 857 MiB | 745, 154 | 2,000,000 rows of the latency phase, copied in time order, then `VACUUM ANALYZE` (`read-path-latency-run*.txt`) |
+| Random-looking event IDs of 36 characters; records of 560 bytes | 782 MiB | 344 MiB | 1,126 MiB | 819, 361 | 500,000 rows of the index-cost phase, one server-side insert, not vacuumed, doubled (`read-path-index-cost.txt`) |
+
+The two loads differ in identifiers, insert order and method, and their indexes differ more than twofold in size; of the second row's 361 B of index a row, the primary key is 87 B. Your figures depend on your identifiers and record sizes (a record can be [larger than these](event-reference.md#limits)). WAL retention, replicas and backups are extra, and neither row was measured after a long run of single writes.
+
 ### Where an EF write allocates
 
 Bytes a call, the median of five batches of 200 calls, events built beforehand (`read-path-write-profile.txt`). The parts are measured alone on the same database, so their differences are estimates of what each costs inside a write.

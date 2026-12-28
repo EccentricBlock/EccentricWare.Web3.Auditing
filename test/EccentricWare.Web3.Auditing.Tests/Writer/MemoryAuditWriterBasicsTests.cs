@@ -256,6 +256,7 @@ public sealed class MemoryAuditWriterBasicsTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AnAppend_AllocatesItsReceiptAndNothingElse_AtASteadyState()
     {
         // 64 events through a writer that holds 16: every append is new and evicts one, so the queue and the set stop growing.

@@ -76,6 +76,7 @@ public sealed class LogMirrorAuditWriterTests
     };
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheCanaryEvent_FillsEveryTextFieldTheEventHas_SoNoneEscapesTheSentinelTests()
     {
         // A new text field of the event fails here until the sentinel tests carry it.
@@ -96,6 +97,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheOptions_AreRefusedWhenTheyAreInvalid_WithoutEchoingTheValue_AndBeforeALoggerIsCreated()
     {
         CapturingLogger log = new();
@@ -114,6 +116,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheWriter_AsksTheFactoryForOneLogger_UnderItsCategory()
     {
         CapturingLogger log = new();
@@ -125,6 +128,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheWriter_ReportsItsIdentityAndVolatile_ThroughTheInterface()
     {
         CapturingLogger log = new();
@@ -143,6 +147,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ANullEntry_ThrowsBeforeATaskIsReturned_AndNothingIsLogged()
     {
         CapturingLogger log = new();
@@ -157,6 +162,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ACancelledToken_IsFailedAsCancelled_AndTheLoggerIsNotAsked_EvenWhenItIsDisabled()
     {
         foreach (CapturingLogger log in new[] { new CapturingLogger(), new CapturingLogger { MinimumLevel = LogLevel.None }, new CapturingLogger { ThrowOnIsEnabled = new InvalidOperationException() } })
@@ -172,6 +178,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ADisabledLevel_IsFailedAsStorageUnavailable_AndNothingIsEmitted()
     {
         CapturingLogger off = new() { MinimumLevel = LogLevel.Warning };
@@ -196,6 +203,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task AFilterOnTheWiderCategory_AlsoDisablesTheMirror_AndAMoreSpecificOneEnablesItAgain()
     {
         // The diagnostics category is a prefix of the mirror's, so a host's filter for it covers both. The logging page says so.
@@ -216,6 +224,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task AReturnedLogCall_IsAcceptedAsRetained_WithOneInformationEntry_WhoseIdAndNameAreFixedByTheContentLevel()
     {
         foreach ((LogMirrorContent content, int id, string name) in new[]
@@ -246,6 +255,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheSameEventAgain_AndDifferentContentUnderItsKey_AreLoggedAndAcceptedEveryTime()
     {
         // The mirror keeps no key set: it is the one writer without idempotency by key and conflict on different content.
@@ -265,6 +275,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ATokenCancelledWhileTheLoggerRuns_DoesNotChangeTheReceipt()
     {
         using CancellationTokenSource source = new();
@@ -277,6 +288,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task ALoggerThatThrows_FromIsEnabledOrFromLog_IsUnknown_NothingEscapes_AndTheNextWriteWorks()
     {
         CapturingLogger fromLog = new() { ThrowOnLog = new InvalidOperationException("sink failed") };
@@ -306,6 +318,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task AProviderThatThrows_UnderARealLoggerFactory_IsUnknown()
     {
         foreach (bool fromIsEnabled in new[] { false, true })
@@ -321,6 +334,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheOutcomeLevel_PutsNoScopeIdentifierCodeReferenceFingerprintOrRecordAnywhereInTheEntry()
     {
         Web3AuditEvent entry = CanaryEvent();
@@ -339,6 +353,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheOutcomeLevel_IsTheDefault()
     {
         CapturingLogger log = new();
@@ -349,6 +364,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheKeysLevel_AddsExactlyTheScopeAndTheIdentifiers_AndNoContent()
     {
         Web3AuditEvent entry = CanaryEvent();
@@ -370,6 +386,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheFullLevel_AddsExactlyTheCodesReferencesFingerprintAndRecord()
     {
         Web3AuditEvent entry = CanaryEvent();
@@ -392,6 +409,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheFullLevel_HandsOverTheWholeRecordOfTheLargestEvents()
     {
         TestEnv.RequireNonAsciiIdentifiers();
@@ -406,6 +424,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task AnEventWithNothingOptional_AndAnOutcome_CarryTheirAbsentAndObservedValues()
     {
         Web3AuditEvent smallest = EventSpec.Smallest().Build();
@@ -423,6 +442,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task EveryMessageTemplate_IsAConstant_SoNoValueIsInterpolatedIntoIt()
     {
         foreach (LogMirrorContent content in Enum.GetValues<LogMirrorContent>())
@@ -436,6 +456,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public async Task TheBattery_ReachesAcceptedForEveryWriteThatIsNotCancelled()
     {
         WriterUnderTest mirror = AuditWriterRegistry.All.Single(e => e.ImplementerType == typeof(LogMirrorAuditWriter));
@@ -472,6 +493,7 @@ public sealed class LogMirrorAuditWriterTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AWrite_AllocatesItsReceiptAndNothingElse_WhenTheLevelIsDisabled_AndAtTheOutcomeAndKeysLevels()
     {
         Web3AuditEvent entry = TestEvents.Decision("evt-1");

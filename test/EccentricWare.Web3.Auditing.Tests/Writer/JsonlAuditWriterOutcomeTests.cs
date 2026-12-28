@@ -378,6 +378,7 @@ public sealed class JsonlAuditWriterOutcomeTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ADuplicateRetry_AllocatesItsReceiptAndNothingElse()
     {
         // A retry inside the recent-key window writes nothing, so what is left is what the call itself costs.

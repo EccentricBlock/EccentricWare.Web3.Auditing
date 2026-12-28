@@ -138,6 +138,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheEfPage_ListsTheThreeRuntimePackages_AndTheRoadmapItemsItLinksTo()
     {
         string page = File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md"));
@@ -160,6 +161,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheMigrationsPage_ShowsEveryMigrationSample_AndLinksBothScripts()
     {
         // That each block is the compiled region is EveryCSharpBlock's check; this one is that the page shows them all.
@@ -178,6 +180,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheEfDurabilityTable_NamesExactlyTheSettingsTheWriterTreatsAsDurableOnPostgreSql()
     {
         List<string[]> rows = TableRows("docs/ef-writer.md", "| Provider | A successful save is COMMITTED when | Otherwise |");
@@ -225,6 +228,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheReadStatusTable_ListsEveryStatusAReadCanReturn()
     {
         string[] documented = [.. TableRows("docs/reads.md", "| Status | Meaning |").Select(r => r[0].Trim('`'))];
@@ -234,6 +238,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheReadSettingsTable_ListsEveryOptionWithItsDefaultAndBounds()
     {
         List<string[]> rows = TableRows("docs/reads.md", "| Setting | Type | Default | Rule |");
@@ -260,6 +265,7 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheReadsPage_NamesEveryQueryTheReaderHas_AndNoOther()
     {
         string[] documented = [.. TableRows("docs/reads.md", "| Query | Rows | Validated events | Order |").SelectMany(r => new[] { r[1].Trim('`'), r[2].Trim('`') }).Order(StringComparer.Ordinal)];

@@ -143,6 +143,7 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ThePostgresProviderAndTestcontainers_AreTestAndBenchmarkDependenciesOnly()
     {
         List<(string Project, string Package)> references = [];
@@ -168,6 +169,7 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheEfCoreDesignPackage_IsATestDependencyOnly()
     {
         string[] references =
@@ -181,6 +183,7 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheShippingProject_HasExactlyTheThreeApprovedRuntimeDependencies_AndThePrivateAnalyser()
     {
         XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
@@ -208,6 +211,7 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ThePackageDescription_LeadsWithTheJsonlWriter_ThenEfCore_ThenMemory_AndNamesTheRuntimeDependencies()
     {
         XDocument doc = XDocument.Load(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "EccentricWare.Web3.Auditing.csproj"));
@@ -231,6 +235,7 @@ public sealed class BuildInputTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheResolvedPackageGraph_GivesTheNuspecExactlyTheThreeApprovedPackages_AsMinimumVersionsWithNoUpperBound()
     {
         // The nuspec dependency group is the project's direct package references minus those hidden from consumers (PrivateAssets=all,

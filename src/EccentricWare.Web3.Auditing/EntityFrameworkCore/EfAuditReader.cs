@@ -459,7 +459,7 @@ public sealed class EfAuditReader<
     }
 
     // The provider is checked once for each model, which belongs to one provider: EF Core builds its name anew at every reading of
-    // it, at a cost of some 2 KiB.
+    // it, at a cost of nearly 1 KiB.
     private AuditReadPlan PlanFor(TContext context)
     {
         if (!_plans.TryGetValue(context.Model, out AuditReadPlan? plan))

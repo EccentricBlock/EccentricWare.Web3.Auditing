@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
@@ -455,27 +456,51 @@ public sealed class EfAuditReaderBehaviourTests
     public async Task ConcurrentReads_OfManyScopes_EachHoldOnlyTheirOwnRows()
     {
         await using SqliteReadHost host = new();
-        const int Readers = 16;
+        const int Readers = 32;
         await host.SeedAsync(
             Enumerable.Range(0, Readers).SelectMany(s => Enumerable.Range(0, 20).Select(i => ReadEvents.Decision("scope-" + s, "s" + s + "-" + i, at: i))),
             Token);
         EfAuditReader<AuditTestContext> reader = host.Reader(new EfAuditReaderOptions { MaxConcurrentReads = Readers, ReadTimeout = TimeSpan.FromSeconds(60) });
 
-        await Task.WhenAll(Enumerable.Range(0, Readers).Select(s => Task.Run(
-            async () =>
+        // A thread for each reader, and a barrier that every reader reaches while it holds its page: in every round all the pages
+        // are live at once before any of them is looked at.
+        using Barrier allHoldAPage = new(Readers);
+        ConcurrentQueue<Exception> failures = new();
+        Thread[] threads = [.. Enumerable.Range(0, Readers).Select(s => new Thread(() =>
+        {
+            try
             {
                 for (int round = 0; round < 25; round++)
                 {
-                    using AuditRowPage rows = await reader.ReadRowsByTimeAsync("scope-" + s, From, To, cancellationToken: Token);
+                    using AuditRowPage rows = reader.ReadRowsByTimeAsync("scope-" + s, From, To, cancellationToken: Token).AsTask().GetAwaiter().GetResult();
+                    Assert.IsTrue(allHoldAPage.SignalAndWait(TimeSpan.FromSeconds(30), Token), "a reader did not reach the barrier");
                     Assert.AreEqual(20, rows.Count);
-                    await Task.Yield();
                     for (int i = 0; i < rows.Count; i++)
                     {
                         Assert.AreEqual("s" + s + "-" + i, rows[i].GetEventId());
                         Assert.AreEqual("scope-" + s, rows[i].Scope);
                     }
                 }
-            },
-            Token)));
+            }
+            catch (Exception ex)
+            {
+                failures.Enqueue(ex);
+
+                // The others go on without this reader, instead of waiting for it.
+                allHoldAPage.RemoveParticipant();
+            }
+        }) { IsBackground = true })];
+
+        foreach (Thread thread in threads)
+        {
+            thread.Start();
+        }
+
+        foreach (Thread thread in threads)
+        {
+            thread.Join();
+        }
+
+        Assert.IsEmpty(failures, failures.TryPeek(out Exception? first) ? first.ToString() : "");
     }
 }

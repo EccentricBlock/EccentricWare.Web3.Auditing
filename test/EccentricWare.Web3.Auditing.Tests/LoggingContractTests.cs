@@ -29,6 +29,7 @@ public sealed class LoggingContractTests
     ];
 
     [TestMethod]
+    [Timeout(60_000)]
     public void EveryLogMessage_HasItsOwnId_AnExplicitName_AFixedLevel_AndAnIdInTheRangeOfItsSource()
     {
         IReadOnlyList<(Type Source, MethodInfo Method, LoggerMessageAttribute Message)> messages = Messages();

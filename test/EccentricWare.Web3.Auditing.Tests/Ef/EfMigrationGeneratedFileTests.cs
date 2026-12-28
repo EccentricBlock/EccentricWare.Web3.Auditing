@@ -89,6 +89,7 @@ public sealed class EfMigrationGeneratedFileTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     [DataRow("1", null, true)]
     [DataRow("1", "true", false)]
     [DataRow(null, null, false)]

@@ -1,5 +1,7 @@
+using System.Data.Common;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
 
@@ -39,10 +41,54 @@ internal sealed class DisposeFaultFactory(string connectionString) : IDbContextF
         new(new DbContextOptionsBuilder<DisposeFaultContext>().UseSqlite(connectionString).Options, this);
 }
 
-/// <summary>Failures that are not about the save itself: a context that fails to dispose, a missing table, a context with no provider.</summary>
+/// <summary>Throws from the next explicit closing of a connection, once, as a faulty provider or interceptor might.</summary>
+internal sealed class FailsTheNextClose : DbConnectionInterceptor
+{
+    public bool Armed { get; set; }
+
+    public int Faults { get; private set; }
+
+    public override ValueTask<InterceptionResult> ConnectionClosingAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
+    {
+        if (!Armed)
+        {
+            return ValueTask.FromResult(result);
+        }
+
+        Armed = false;
+        Faults++;
+        throw new InvalidOperationException("the connection failed to close");
+    }
+}
+
+/// <summary>Failures that are not about the save itself: a connection that fails to close, a context that fails to dispose, a missing table, a context with no provider.</summary>
 [TestClass]
 public sealed class EfAuditWriterFaultTests
 {
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AConnectionThatFailsToClose_ChangesNoReceiptAndDoesNotEscape()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        FailsTheNextClose close = new() { Armed = true };
+        EfAuditWriter<AuditTestContext> writer = EfAuditWriterReceiptTests.NewWriter(file.NewFactory(b => b.AddInterceptors(close)));
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt first = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (first.Status, first.Reason));
+        Assert.AreEqual(1, close.Faults, "the writer's closing of the save's connection did throw");
+
+        // The second save violates the key: the closing fails on that path too, and the resolution read still follows.
+        close.Armed = true;
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
+        Assert.AreEqual(2, close.Faults);
+        Assert.AreEqual(1, file.RowCount());
+        Assert.AreEqual(0, writer.InFlightWrites, "the slot is returned");
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task AContextThatFailsToDispose_AfterASuccessfulSave_DoesNotChangeTheReceiptOrEscape()

@@ -14,6 +14,7 @@ public sealed class LogSignalTests
         signal.Raise(logger, suppressed, static (_, entries, count) => entries.Add(count), occurrences);
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ASignal_LogsAtOnce_ThenOnceAMinute_WithTheNumberItDidNotLog()
     {
         ManualClock clock = new(Start);
@@ -41,6 +42,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void SeveralOccurrencesInOneCall_AreOneEntry_ThatCountsTheOthers()
     {
         ManualClock clock = new(Start);
@@ -53,6 +55,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ADisabledLevel_CountsNothing_AndReadsNoClock()
     {
         ManualClock clock = new(Start);
@@ -74,6 +77,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void WhateverTheLoggerThrows_StaysInside()
     {
         LogSignal signal = new(new ManualClock(Start));
@@ -132,6 +136,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ACallerOvertakenWhileItClaimsTheMinutesEntry_LogsNothing_AndMovesNoWindow()
     {
         OvertakingClock clock = new();
@@ -162,6 +167,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ALoggerThatThrowsFromLog_LosesThatEntry_AndWhatItWouldHaveCounted()
     {
         ManualClock clock = new(Start);
@@ -180,6 +186,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void EveryWarning_AllocatesNothing_WhileItsLevelIsDisabled()
     {
         DiscardingLogger off = new(enabled: false);
@@ -223,6 +230,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AnUnknownWriteNotedWhileWarningsAreDisabled_IsNotKept()
     {
         CapturingLogger logger = new() { MinimumLevel = LogLevel.Error };
@@ -239,6 +247,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AStorageRefusalNotedWhileWarningsAreDisabled_IsNotKept()
     {
         CapturingLogger logger = new() { MinimumLevel = LogLevel.Error };
@@ -262,6 +271,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void OfAnException_OnlyTheTypeName_AndADatabaseExceptionsCodes_AreDescribed()
     {
         Assert.AreEqual((null, null, null), LoggedException.Describe(null));
@@ -271,6 +281,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ASqlStateThatIsNotFiveLettersOrDigits_IsNotPassedOn()
     {
         foreach (string? state in new[] { null, "", "2350", "235055", "23 05", "Key (scope)=(tenant-a)", "23-05" })
@@ -282,6 +293,7 @@ public sealed class LogSignalTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void AVeryDeepChain_IsNotWalkedForEver()
     {
         Exception chain = new CodedException("23505");

@@ -60,6 +60,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheAssembly_ReferencesOnlyTheBaseClassLibraryAndTheThreeApprovedPackages()
     {
         // The package has three approved runtime packages, and their assemblies are the only references allowed beyond the base class
@@ -78,6 +79,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void TheEfTypes_AreExactlyTheDocumentedPublicOnesInTheEfNamespace_AndNoOtherNamespaceHoldsEfCode()
     {
         string[] efPublic = typeof(Web3AuditEvent).Assembly.GetExportedTypes().Where(t => t.Namespace == EfNamespace).Select(t => t.Name).Order(StringComparer.Ordinal).ToArray();
@@ -105,6 +107,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void EfAuditReader_IsSealed_WithOnePublicConstructor_SixQueries_AndNoDisposal()
     {
         Type reader = typeof(EntityFrameworkCore.EfAuditReader<>);
@@ -135,6 +138,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void ReadStatus_HasTheDocumentedValues_WithFixedNumbers_AndAnUnsetOneIsNotSuccess()
     {
         CollectionAssert.AreEqual(
@@ -181,6 +185,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void LogMirrorAuditWriter_IsASealedAuditWriter_WithOnePublicConstructor_AndNoDisposal()
     {
         Type writer = typeof(LogMirrorAuditWriter);
@@ -238,6 +243,7 @@ public sealed class PublicSurfaceTests
     }
 
     [TestMethod]
+    [Timeout(60_000)]
     public void EveryWritersWriteAsync_ReturnsAValueTaskOfTheReceipt()
     {
         Type[] writers = [.. typeof(IAuditWriter).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IAuditWriter).IsAssignableFrom(t))];
