@@ -107,7 +107,11 @@ public sealed class Web3AuditEvent : IEquatable<Web3AuditEvent>
         RequireDefined(comparison, nameof(comparison));
         RequireDefined(observedOutcome, nameof(observedOutcome));
         RequireDefined(expectationLink, nameof(expectationLink));
-        ArgumentOutOfRangeException.ThrowIfNegative(itemOrdinal, nameof(itemOrdinal));
+        if (itemOrdinal < 0)
+        {
+            // Not ThrowIfNegative: it puts the rejected number in the message and in ActualValue.
+            throw new ArgumentOutOfRangeException(nameof(itemOrdinal), "The item ordinal must not be negative.");
+        }
 
         long ms = observedAt.ToUnixTimeMilliseconds();
         if (ms < 0)

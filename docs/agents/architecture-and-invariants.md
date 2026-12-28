@@ -177,7 +177,7 @@ Held by: `LogSignalTests`, `JsonlWriterDiagnosticsTests`, `EfWriterDiagnosticsTe
 ### allowlist-before-retention
 
 Everything is validated by an allowlist when the event is built, before any writer sees it: identifiers (letters, decimal digits, `_ - . :`, NFC, 64 UTF-8 bytes), codes (ASCII, 48), the long-hex backstop (a single separator does not break a run), credential markers on identifiers and references only, and the kind rules. Rejection messages never echo the value. The checks are a typo guard, not a security control. Non-ASCII identifiers fail closed when the runtime cannot normalise (invariant globalization).
-Held by: the identifier and code rejection tests, the false-positive corpus, the NFC and normalisation tests, the separator tests and `RejectedValues_NeverAppearInTheExceptionMessage_OnAnyRejectionPath`.
+Held by: the identifier and code rejection tests, the false-positive corpus, the NFC and normalisation tests, the separator tests, `RejectedValues_NeverAppearInTheExceptionMessage_OnAnyRejectionPath` and, for the item ordinal, `ARejectedItemOrdinal_IsNotEchoed_InTheMessageOrTheActualValue`.
 
 ### unknown-codes-never-dropped
 

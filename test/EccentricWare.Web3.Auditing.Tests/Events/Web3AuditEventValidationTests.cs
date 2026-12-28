@@ -699,6 +699,16 @@ public sealed class Web3AuditEventValidationTests
     }
 
     [TestMethod]
+    public void ARejectedItemOrdinal_IsNotEchoed_InTheMessageOrTheActualValue()
+    {
+        ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() => (EventSpec.Decision() with { ItemOrdinal = -1234567890 }).Build());
+
+        Assert.AreEqual("itemOrdinal", ex.ParamName);
+        Assert.DoesNotContain("1234567890", ex.Message);
+        Assert.IsNull(ex.ActualValue);
+    }
+
+    [TestMethod]
     public void Time_DefaultOrBeforeTheEpoch_IsRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => (EventSpec.Decision() with { ObservedAt = default }).Build());

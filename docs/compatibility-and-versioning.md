@@ -101,6 +101,8 @@ The maintainer adopted these rules. They apply to every change to the public API
 
 ### After 0.1.0 (not in the published package)
 
+**A negative item ordinal is not echoed.** The event constructor's `ArgumentOutOfRangeException` for a negative `itemOrdinal` no longer carries the number, in its message or in `ActualValue`. In 0.1.0 it carries it in both. The exception type and `ParamName` are unchanged.
+
 **A query filter and the resolution read (widens when COMMITTED is returned).** The EF Core writer's [resolution read](ef-writer.md#the-one-resolution-rule) now ignores the model's query filters. In 0.1.0, with a filter on `Web3AuditRecord` that hid the stored row, a retry of a stored event and a conflicting event were both UNKNOWN every time; they are now `DuplicateRetry` (COMMITTED or ACCEPTED as for any retry) and FAILED / `Conflict`. No public API changed, and a model with no query filter sees no difference.
 
 **A context that always wants a transaction (tightens when COMMITTED is returned).** The EF Core writer now sets `Database.AutoTransactionBehavior` to `WhenNeeded` on the context it saves with ([what a write does](ef-writer.md#what-a-write-does)). In 0.1.0, with `Always` set on the host's context, the one INSERT ran in a transaction whose `BEGIN` on SQLite and `COMMIT` on PostgreSQL `CommandTimeout` did not bound: a write on a locked SQLite file waited 30 seconds (the connection's default) with a `CommandTimeout` of one. Such a write that outlasts `CommandTimeout` now ends there, as for any other context, where it could go on and succeed before. No public API changed, a context without that setting sees no difference, and a pooled context gets its setting back.
