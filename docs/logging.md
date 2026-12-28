@@ -69,7 +69,7 @@ Each level is one entry per event at `Information`, with its own event ID and na
 
 - The event's ID is the field `AuditEventId`, because some sinks already use `EventId` for the log event ID.
 - `EncodedSize` is the [canonical encoded size](encoded-size-model.md) in bytes. `ContentFingerprint` is 16 lower-case hexadecimal digits, as in the audit table. `CanonicalRecord` is the [canonical record](encoded-size-model.md) as text, so it also holds what the other fields do not: the comparison, the expectation link and the observation time.
-- A list field holds the event's list, and an absent identifier or reference is `null`.
+- A list field holds the event's items as a read-only list, and an absent identifier or reference is `null`. As text (`ToString()`) a list field is its items separated by a comma and a space, so a formatter that writes a value that way, as .NET's JSON console formatter does, writes the items.
 - The mirror's event IDs are in the range 1000 to 1099. An ID or a name is not reused or renamed.
 
 ## Privacy

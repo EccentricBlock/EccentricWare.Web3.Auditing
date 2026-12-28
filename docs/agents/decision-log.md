@@ -789,6 +789,12 @@ This adds to the boundary between a receipt and an exception in [the EF Core wri
 | A rotation that follows a removed empty abandoned file runs the retention pass when a file that the last pass kept has become older than `MaxFileAge`. Otherwise it still skips the pass and lists nothing. This narrows the [JSONL writer row](#jsonl-writer) that skipped the pass after such a file and left due expiry to the next rotation after a file with data, and the same item in open decision 5. | While every write fails with nothing written, as on a full disk, that rotation never comes, so no file expired and a writer whose own files had filled the volume never freed them. The writer keeps one more value, the oldest last-write time among the files the last pass kept. | Awaiting confirmation |
 | Correction, no new decision: retention does delete empty files, by age and by quota, and counts them. The [JSONL writer row](#jsonl-writer) on stray zero-length files says it does not. What stays unbounded is the number of empty files left while deletion fails. | Neither retention loop has a condition on length. A test now holds the expiry. | Correction |
 
+## Fixes after 0.1.0: log mirror list fields
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| At `Full`, `FindingCodes`, `GapCodes` and `EvidenceReferences` are handed to the logger as a read-only list of the package's own whose `ToString()` joins the items with a comma and a space. It keeps the [log mirror writer row](#decided-during-implementation-third-increment-the-log-mirror-writer) that the lists are list values. | A formatter that writes a value with `ToString()`, as .NET's JSON console formatter does, wrote the type name of the `ImmutableArray`. A `string[]` gives that formatter `System.String[]`. Field names and message text are unchanged. A host's own log sink sees a different runtime type: one that casts to `ImmutableArray<string>`, expects an `IList` or serialises by the value's exact type with source-generated metadata no longer matches it. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

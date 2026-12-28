@@ -167,7 +167,7 @@ Held by: `EachCap_AcceptsItsLargestValue_AndRefusesTheNextWithoutAdjustingIt`, `
 ### log-mirror-emits-only-its-level
 
 `LogMirrorAuditWriter` puts into a log entry only what its content level names: at `Outcome` (the default) no scope, identifier, code, reference, fingerprint or record; `Keys` adds the scope and identifiers and nothing of the content; `Full` adds the rest. Message templates are constants, every value is a structured argument, no log scope is opened, and nothing a logger throws reaches the caller. It returns ACCEPTED only when the logger call returned with the level enabled. Why: the log pipeline has its own access control and retention, so what reaches it is a choice the host made, and a disabled or failing log must not look like a copy that exists.
-Held by: `LogMirrorAuditWriterTests` (a canary in every text field of the event for each level, the exact field names, the check that the canary event fills every such field, the disabled and throwing loggers) and `TheMirrorEventTable_ListsEveryLevelsIdNameLevelCategoryAndExactlyTheFieldsItEmits`. That a later change adds no other path to a logger is held by review.
+Held by: `LogMirrorAuditWriterTests` (a canary in every text field of the event for each level, the exact field names, the check that the canary event fills every such field, the disabled and throwing loggers, and that a list field's `ToString()` is its items) and `TheMirrorEventTable_ListsEveryLevelsIdNameLevelCategoryAndExactlyTheFieldsItEmits`. That a later change adds no other path to a logger is held by review.
 
 ### diagnostics-carry-no-content-and-change-no-result
 

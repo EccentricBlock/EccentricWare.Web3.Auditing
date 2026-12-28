@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -150,7 +152,8 @@ public sealed partial class LogMirrorAuditWriter : IAuditWriter
                 Messages.Full(
                     _logger, WriterId, entry.Kind, entry.Disposition, entry.ObservedOutcome, entry.ActionWithheld, size,
                     entry.Scope, entry.EventId, entry.OperationId, entry.ItemOrdinal, entry.AttemptId, entry.Producer, entry.ParentEventId,
-                    entry.FindingCodes, entry.GapCodes, entry.EvidenceReferences, entry.RequestReference, entry.ExpectationReference,
+                    new LoggedList(entry.FindingCodes), new LoggedList(entry.GapCodes), new LoggedList(entry.EvidenceReferences),
+                    entry.RequestReference, entry.ExpectationReference,
                     entry.PolicyReference, entry.FactsReference, entry.EngineReference, entry.PackReference,
                     entry.ContentFingerprint.ToString("x16", CultureInfo.InvariantCulture), RecordText(entry, size));
                 break;
@@ -161,6 +164,21 @@ public sealed partial class LogMirrorAuditWriter : IAuditWriter
     {
         byte[] record = new byte[size];
         return Encoding.UTF8.GetString(record, 0, AuditCanonicalEncoder.Write(entry, record));
+    }
+
+    // A list field of an entry. The generated message prints its items, and so does a formatter that writes a structured value with
+    // ToString(), as .NET's JSON console formatter does. An ImmutableArray or an array would give that formatter its type name.
+    private sealed class LoggedList(ImmutableArray<string> items) : IReadOnlyList<string>
+    {
+        public int Count => items.Length;
+
+        public string this[int index] => items[index];
+
+        public IEnumerator<string> GetEnumerator() => ((IEnumerable<string>)items).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public override string ToString() => string.Join(", ", items);
     }
 
     // The entries. Each ID and name is a contract with whoever queries the log: never reuse or rename one. The mirror's IDs are
@@ -195,8 +213,7 @@ public sealed partial class LogMirrorAuditWriter : IAuditWriter
         public static partial void Full(
             ILogger logger, string writerId, Web3AuditEventKind kind, AuditDisposition disposition, AuditObservedOutcome observedOutcome, bool actionWithheld, int encodedSize,
             string scope, string auditEventId, string operationId, int itemOrdinal, string attemptId, string producer, string? parentEventId,
-            // Typed as lists: the generated message prints the items of a list type, and only the type name of an ImmutableArray.
-            IReadOnlyList<string> findingCodes, IReadOnlyList<string> gapCodes, IReadOnlyList<string> evidenceReferences,
+            LoggedList findingCodes, LoggedList gapCodes, LoggedList evidenceReferences,
             string? requestReference, string? expectationReference, string? policyReference, string? factsReference, string? engineReference,
             string? packReference, string contentFingerprint, string canonicalRecord);
     }
