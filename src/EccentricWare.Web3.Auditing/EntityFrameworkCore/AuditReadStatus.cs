@@ -33,7 +33,7 @@ public enum AuditReadStatus
     /// <summary>The database returned a row that does not match the request exactly, for example through a case-insensitive column. Nothing of the page is returned.</summary>
     IntegrityViolation = 8,
 
-    /// <summary>The factory, the connection or the query failed.</summary>
+    /// <summary>The factory, the context's first use (the host's <c>OnConfiguring</c> and <c>OnModelCreating</c>), the connection or the query failed.</summary>
     StorageUnavailable = 9,
 }
 

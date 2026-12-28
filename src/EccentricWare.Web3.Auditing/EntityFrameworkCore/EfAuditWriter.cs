@@ -54,7 +54,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// UNKNOWN until the host has created the schema with its own migrations. A host acts only on a COMMITTED receipt.
 /// </para>
 /// <para>
-/// <b>Nothing stored.</b> A failure before the save began (the factory, the connection, the transaction, the durability check) is
+/// <b>Nothing stored.</b> A failure before the save began (the factory, the context's first use, which runs the host's
+/// <c>OnConfiguring</c> and <c>OnModelCreating</c>, the connection, the transaction, the durability check) is
 /// FAILED with <see cref="AuditReceiptReason.StorageUnavailable"/>; a cancelled token before the save began is FAILED with
 /// <see cref="AuditReceiptReason.Cancelled"/>; a write beyond the admission limit is FAILED with
 /// <see cref="AuditReceiptReason.Saturated"/>, without touching the database. So that a connection that cannot be opened is such a
@@ -73,7 +74,10 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// context that EF Core reports as enlisted in a <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>, looked at
 /// after the connection is opened and before the save), a
 /// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
-/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. In every case
+/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. So does
+/// any <see cref="InvalidOperationException"/> from the host's <c>OnConfiguring</c> or <c>OnModelCreating</c>. A
+/// <see cref="MissingMemberException"/> from the first use of the context is thrown as it is (a trimmed application with no compiled
+/// model can raise one); any other exception there is taken for a failure and not a misconfiguration, and is a receipt. In every case
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
 /// </para>
 /// <para>
@@ -200,6 +204,7 @@ public sealed class EfAuditWriter<
     /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, the context has no provider configured, or the provider does not
     /// support transactions. Nothing was stored.
     /// </exception>
+    /// <exception cref="MissingMemberException">Through the returned task: the first use of the context raised it, as it can in a trimmed application with no compiled model. Nothing was stored.</exception>
     public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -304,14 +309,24 @@ public sealed class EfAuditWriter<
         PostgresSave? postgres = null;
         try
         {
-            if (context.Database.CurrentTransaction is not null)
+            // The first use of the context: EF Core runs the host's OnConfiguring and OnModelCreating here and not in the factory, so
+            // a failure of theirs stored nothing. An InvalidOperationException is how a misconfiguration shows and a
+            // MissingMemberException is how trimming can, which no retry mends: both stay loud.
+            try
             {
-                throw new InvalidOperationException("The context from the factory already has a transaction. An independent audit write needs a clean context outside any business transaction.");
-            }
+                if (context.Database.CurrentTransaction is not null)
+                {
+                    throw new InvalidOperationException("The context from the factory already has a transaction. An independent audit write needs a clean context outside any business transaction.");
+                }
 
-            if (context.Model.FindEntityType(typeof(Web3AuditRecord)) is null)
+                if (context.Model.FindEntityType(typeof(Web3AuditRecord)) is null)
+                {
+                    throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
+                }
+            }
+            catch (Exception ex) when (ex is not (InvalidOperationException or MissingMemberException))
             {
-                throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
+                return NothingStored(entry, ex, ct);
             }
 
             // Everything up to the save is pre-dispatch: a failure here stored nothing. The row is built once; its record text is

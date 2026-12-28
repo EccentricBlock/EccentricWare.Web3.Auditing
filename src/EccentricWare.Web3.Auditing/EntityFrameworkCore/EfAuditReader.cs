@@ -38,7 +38,10 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// empty page. No exception message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
 /// Misconfiguration throws <see cref="InvalidOperationException"/>: an ambient transaction synchronously; through the returned task,
 /// a context that already has a transaction, another provider, a model without <see cref="Web3AuditRecord"/>, or one that gives it a
-/// query filter or a value converter.
+/// query filter or a value converter. An <see cref="InvalidOperationException"/> from the host's <c>OnConfiguring</c> or
+/// <c>OnModelCreating</c>, which run at the read's first use of the context, throws too, and so does a
+/// <see cref="MissingMemberException"/> from that first use (a trimmed application with no compiled model can raise one); any other
+/// exception there is taken for a failure and is a status.
 /// </para>
 /// <para>
 /// The reader keeps no database state between reads: each takes a clean context from the factory and closes it. Every read is the
@@ -413,13 +416,24 @@ public sealed class EfAuditReader<
 
                 try
                 {
-                    // Both throw: a misconfiguration is not a storage failure.
-                    if (context.Database.CurrentTransaction is not null)
+                    // The first use of the context, where EF Core runs the host's OnConfiguring and OnModelCreating. A misconfiguration
+                    // is not a storage failure and throws, as InvalidOperationException or, from trimming, MissingMemberException;
+                    // anything else is a failed read.
+                    AuditReadPlan plan;
+                    try
                     {
-                        throw new InvalidOperationException("The context from the factory already has a transaction. An audit read needs a clean context outside any business transaction.");
+                        if (context.Database.CurrentTransaction is not null)
+                        {
+                            throw new InvalidOperationException("The context from the factory already has a transaction. An audit read needs a clean context outside any business transaction.");
+                        }
+
+                        plan = PlanFor(context);
+                    }
+                    catch (Exception ex) when (ex is not (InvalidOperationException or MissingMemberException))
+                    {
+                        return refuse(Failure(cancellationToken, timeout.Token), ex);
                     }
 
-                    AuditReadPlan plan = PlanFor(context);
                     try
                     {
                         await context.Database.OpenConnectionAsync(linked.Token).ConfigureAwait(false);
