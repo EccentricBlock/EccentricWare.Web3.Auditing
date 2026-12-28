@@ -4,6 +4,7 @@ using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
@@ -194,6 +195,51 @@ public sealed class EfAuditWriterReceiptTests
 
         Assert.AreEqual((expected, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
         Assert.AreEqual(0, transactions.Started);
+    }
+
+    // A context that asks, for its own saves, for a transaction even round a single statement.
+    private sealed class AlwaysTransactionContext : DbContext
+    {
+        public AlwaysTransactionContext(DbContextOptions<AlwaysTransactionContext> options)
+            : base(options) => Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddWeb3Auditing();
+    }
+
+    // What the context's AutoTransactionBehavior was as each save began, and on which context.
+    private sealed class SaveSettings : SaveChangesInterceptor
+    {
+        public List<(DbContext Context, AutoTransactionBehavior Behaviour)> Saves { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Saves.Add((eventData.Context!, eventData.Context!.Database.AutoTransactionBehavior));
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    // The writer's one INSERT needs no transaction, and in one the BEGIN or the COMMIT would wait outside CommandTimeout.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AContextThatAlwaysWantsATransaction_GetsNoneForTheAuditSave_AndKeepsItsSettingWhenPooled()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TransactionCounter transactions = new();
+        SaveSettings settings = new();
+        PooledDbContextFactory<AlwaysTransactionContext> factory = new(
+            new DbContextOptionsBuilder<AlwaysTransactionContext>().UseSqlite(file.ConnectionString).AddInterceptors(transactions, settings).Options,
+            poolSize: 1);
+        EfAuditWriter<AlwaysTransactionContext> writer = new(factory, new EfAuditWriterOptions());
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(0, transactions.Started);
+        (DbContext saved, AutoTransactionBehavior duringTheSave) = Assert.ContainsSingle(settings.Saves);
+        Assert.AreEqual(AutoTransactionBehavior.WhenNeeded, duringTheSave);
+        using AlwaysTransactionContext next = factory.CreateDbContext();
+        Assert.AreSame(saved, next, "the pool did not hand the writer's context out again, so nothing is shown about its setting");
+        Assert.AreEqual(AutoTransactionBehavior.Always, next.Database.AutoTransactionBehavior);
     }
 
     // ---- a save that leaves no row ----

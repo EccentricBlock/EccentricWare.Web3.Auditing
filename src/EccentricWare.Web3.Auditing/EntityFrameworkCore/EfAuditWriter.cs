@@ -336,6 +336,10 @@ public sealed class EfAuditWriter<
             {
                 context.Database.SetCommandTimeout(_commandTimeoutSeconds);
 
+                // A host's Always would put the one INSERT in a transaction, whose BEGIN (SQLite) and COMMIT (PostgreSQL) the command
+                // timeout does not reach. A pooled context gets the host's setting back when it is returned, as for the timeout.
+                context.Database.AutoTransactionBehavior = AutoTransactionBehavior.WhenNeeded;
+
                 // Opened here and not by the save, so that a connection that cannot be had stored nothing. EF Core runs this call
                 // through the context's execution strategy, so a host that retries keeps its retries of the opening.
                 await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);

@@ -487,11 +487,15 @@ public sealed class EfAuditWriterResolutionTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public async Task AWriteBlockedByAnotherConnectionsLock_WaitsOnlyAsLongAsTheCommandTimeout_ThenIsUnknown_AndTheWriterRecovers()
+    [DataRow(AutoTransactionBehavior.WhenNeeded)]
+    [DataRow(AutoTransactionBehavior.Always)]
+    public async Task AWriteBlockedByAnotherConnectionsLock_WaitsOnlyAsLongAsTheCommandTimeout_ThenIsUnknown_AndTheWriterRecovers(AutoTransactionBehavior hostSetting)
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
+        TestContextFactory factory = file.NewFactory();
+        factory.OnCreated = context => context.Database.AutoTransactionBehavior = hostSetting;
         EfAuditWriter<AuditTestContext> writer = NewWriter(
-            file.NewFactory(),
+            factory,
             new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(1), ResolutionTimeout = TimeSpan.FromSeconds(1) });
         Web3AuditEvent entry = TestEvents.Numbered(1);
         AuditReceipt blocked;
