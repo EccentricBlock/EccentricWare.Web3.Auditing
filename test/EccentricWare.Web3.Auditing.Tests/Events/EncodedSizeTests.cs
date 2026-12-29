@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -7,6 +8,64 @@ namespace EccentricWare.Web3.Auditing.Tests.Events;
 public sealed class EncodedSizeTests
 {
     private static EventSpec Smallest() => EventSpec.Smallest();
+
+    [TestMethod]
+    public void MeasuringAndFingerprintingAnEvent_AllocatesNothing()
+    {
+        // The smallest event is ASCII, so it is measured under invariant globalisation too. The maximal events set every field,
+        // with multibyte text and full lists.
+        AssertFirstReadsAllocateNothing(Smallest());
+        TestEnv.RequireNonAsciiIdentifiers();
+        foreach (EventSpec spec in new[] { MaximalEvents.Spec(), MaximalEvents.VerificationSpec(), MaximalEvents.OutcomeSpec() })
+        {
+            AssertFirstReadsAllocateNothing(spec);
+        }
+
+        static void AssertFirstReadsAllocateNothing(EventSpec spec)
+        {
+            // The first read of either value runs the pass and fills the cache, so every call gets an event nothing has measured,
+            // and every other call reads the fingerprint first.
+            Web3AuditEvent[] events = [.. Enumerable.Range(0, 20_000).Select(_ => spec.Build())]; // 20 batches of 1,000
+            int next = 0;
+            long allocated = Allocations.SmallestBatch(i =>
+            {
+                Web3AuditEvent e = events[next++];
+                if (i % 2 == 0)
+                {
+                    e.GetCanonicalEncodedSize();
+                }
+
+                _ = e.ContentFingerprint;
+                e.GetCanonicalEncodedSize();
+            });
+
+            Assert.AreEqual(0L, allocated, events[0].Kind.ToString());
+        }
+    }
+
+    [TestMethod]
+    public void TheSizeAndTheFingerprint_AreReadFromTheCacheAfterTheFirstPass()
+    {
+        // A second pass gives the same values and allocates nothing, so only the cache itself can show whether it was read: the
+        // test overwrites the two private fields with values no pass would produce.
+        foreach (bool sizeFirst in new[] { true, false })
+        {
+            Web3AuditEvent e = Smallest().Build();
+            _ = sizeFirst ? (ulong)e.GetCanonicalEncodedSize() : e.ContentFingerprint;
+            Overwrite(e, "_encodedSize", 1);
+            Overwrite(e, "_contentFingerprint", 2UL);
+
+            Assert.AreEqual(1, e.GetCanonicalEncodedSize());
+            Assert.AreEqual(2UL, e.ContentFingerprint);
+        }
+
+        static void Overwrite(Web3AuditEvent e, string field, object value)
+        {
+            FieldInfo? cache = typeof(Web3AuditEvent).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(cache, field + " is the field that caches the pass: rename it here too");
+            cache.SetValue(e, value);
+        }
+    }
 
     [TestMethod]
     public void SmallestEvent_HasTheDocumentedWorkedExampleSize()

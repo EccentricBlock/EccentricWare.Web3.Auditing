@@ -225,6 +225,19 @@ Also run once by hand, on a real full disk (a 256 KiB `tmpfs` in a container, `M
 | the oldest kept time taken from the first, or the last, kept file by name | 2 | `TheDueTimeIsThatOfTheOldestKeptFileByWriteTime_NotOfTheFirstOrLastByName` |
 | retention skips empty files | 1 | `AnEmptyFileThatCouldNotBeRemoved_IsExpiredByAgeLikeAnyOtherFile_OnceDeletionWorks` |
 
+### Test gaps closed, after 0.1.0
+
+Each edit left the whole suite green before its test was added, and fails that test now.
+
+| Mutation | Edits | A test that failed |
+| --- | --- | --- |
+| retry identity compares the producer, or the codes and evidence, ignoring case | 2 | `ContentThatDiffersOnlyInLetterCase_IsAConflict_NotARetry` |
+| the audit key compares the scope, or the event ID, ignoring case | 2 | `AKeyThatDiffersOnlyInLetterCase_IsAnotherKey` |
+| the file-name pattern without its start anchor, or without its end anchor | 2 | `FilesThatAreNotThisWritersAreNeverCountedOrDeleted` |
+| the first read of the size or the fingerprint allocates: in the pass it runs, or in the branch of a fingerprint read first | 2 | `MeasuringAndFingerprintingAnEvent_AllocatesNothing` |
+| public equality compares the scope, or the event ID, ignoring case | 2 | `AKeyThatDiffersOnlyInLetterCase_IsAnotherKey` |
+| the size, or the fingerprint, computed again on every read | 2 | `TheSizeAndTheFingerprint_AreReadFromTheCacheAfterTheFirstPass` |
+
 ### Log mirror list fields, after 0.1.0
 
 | Mutation | Edits | A test that failed |
