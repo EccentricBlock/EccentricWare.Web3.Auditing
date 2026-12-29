@@ -35,6 +35,37 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
     }
 
     [TestMethod]
+    public void ANewestFileThatIsGoneWhenItsEndIsRead_IsLeftOut_AndDoesNotDegradeTheWriter()
+    {
+        // Another program removes the newest file after the listing read its length and before its last byte is read. No seam sits
+        // there, so a link to nothing stands for it: it is listed with a length, and opening it finds no file.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Creating a symbolic link needs a privilege on Windows.");
+        }
+
+        using TempDirectory dir = new();
+        File.WriteAllBytes(dir.Combine("audit-20260101T000000000Z-000000.jsonl"), JsonlHarness.ExpectedLine(TestEvents.Numbered(0)));
+        string link = dir.Combine("audit-20260102T000000000Z-000000.jsonl");
+        File.CreateSymbolicLink(link, dir.Combine("removed"));
+        CapturingLogger log = new();
+        try
+        {
+            using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = dir.Path, Logger = log });
+
+            JsonlAuditWriterStatistics s = writer.GetStatistics();
+            Assert.IsFalse(s.IsDegraded, "a file that is not there is not damage");
+            Assert.AreEqual(0, s.IncompleteTailsFound);
+            Assert.AreEqual(Line, s.TotalBytesOnDisk, "the file that is gone is not counted");
+            Assert.IsEmpty(log.Entries);
+        }
+        finally
+        {
+            File.Delete(link); // the directory's cleanup cannot set the mode of a link to nothing
+        }
+    }
+
+    [TestMethod]
     public async Task AnIncompleteTail_IsNeverModified_TheWriterStartsANewFile_AndDegradedStaysSet()
     {
         using TempDirectory dir = new();

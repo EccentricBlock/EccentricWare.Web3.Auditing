@@ -25,11 +25,13 @@ The public API, the canonical record, the schema version and the audit table are
 - The log mirror hands `FindingCodes`, `GapCodes` and `EvidenceReferences` to the logger as a read-only list whose text is its items, where it handed over an `ImmutableArray<string>`, which formatters wrote as a type name.
 - The `ArgumentOutOfRangeException` for a negative `itemOrdinal` no longer carries the number.
 - On SQLite, the EF Core writer returns COMMITTED for a database in `delete` journal mode, SQLite's default mode, only with `synchronous=EXTRA`. At `FULL` the write and its retry are ACCEPTED, where 0.1.0 returned COMMITTED. `wal`, `truncate` and `persist` are as before. This tightens when COMMITTED is returned.
+- The JSONL writer warns with `JsonlQuotaDeleted` (2003) when its quota deletes a file, which destroys evidence before its age; expiry by age is not warned about. A directory whose quota is its retention policy logs it at most once a minute while it deletes ([Logging](docs/logging.md#quota-deletion)).
 
 ### Fixed
 
 - The JSONL writer expires files that are older than `MaxFileAge` while every write fails with nothing written, as on a full disk. With 0.1.0 such a writer does not free the space its own files take.
 - The JSONL writer leaves out an audit file that another program removes while it lists its directory, instead of failing the constructor or a retention pass.
+- The JSONL writer no longer reports itself degraded when another program removes the newest file after the writer listed it, and no longer counts a file removed that way as expired or as deleted for the quota.
 
 ### Documentation and package
 

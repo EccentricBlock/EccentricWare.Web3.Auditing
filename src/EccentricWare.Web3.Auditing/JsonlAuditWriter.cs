@@ -42,9 +42,10 @@ namespace EccentricWare.Web3.Auditing;
 /// </para>
 /// <para>
 /// With <see cref="JsonlAuditWriterOptions.Logger"/> set, it logs a warning when a write or a close fails or it starts over an
-/// incomplete or unreadable tail (each degrades it, and being degraded is not warned about again), when retention fails and when
-/// a write is refused as <see cref="AuditReceiptReason.StorageUnavailable"/>: at once, then at most once a minute for each, after
-/// its lock is released, on the calling thread. A failing logger changes nothing.
+/// incomplete or unreadable tail (each degrades it, and being degraded is not warned about again), when retention fails, when the
+/// quota deletes a file (not when a file expires by age) and when a write is refused as
+/// <see cref="AuditReceiptReason.StorageUnavailable"/>: at once, then at most once a minute for each, after its lock is released,
+/// on the calling thread. A failing logger changes nothing.
 /// </para>
 /// </remarks>
 public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
@@ -532,7 +533,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         DateTime now = _time.GetUtcNow().UtcDateTime;
-        HashSet<string> deleted = new(StringComparer.Ordinal);
+        HashSet<string> gone = new(StringComparer.Ordinal); // no longer on disk, whoever removed them
         List<OwnFile> kept = new(closed.Count);
         long keptBytes = 0;
         bool complete = true;
@@ -541,11 +542,16 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             // Age is the last write, so a long-lived file that is still being filled is not expired by when it was created.
             if (now - file.LastWriteUtc > _maxFileAge)
             {
-                if (TryDelete(file.Path))
+                Deletion deletion = Delete(file.Path);
+                if (deletion != Deletion.Failed)
                 {
-                    deleted.Add(file.Name);
-                    _expiredFiles++;
-                    _expiredBytes += file.Length;
+                    gone.Add(file.Name);
+                    if (deletion == Deletion.Deleted)
+                    {
+                        _expiredFiles++;
+                        _expiredBytes += file.Length;
+                    }
+
                     continue;
                 }
 
@@ -563,22 +569,31 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         int next = 0;
         while (next < kept.Count && keptBytes > room)
         {
-            if (!TryDelete(kept[next].Path))
+            Deletion deletion = Delete(kept[next].Path);
+            if (deletion == Deletion.Failed)
             {
                 complete = false;
                 break;
             }
 
-            deleted.Add(kept[next].Name);
-            _quotaDeletedFiles++;
-            _quotaDeletedBytes += kept[next].Length;
+            gone.Add(kept[next].Name);
+            if (deletion == Deletion.Deleted)
+            {
+                _quotaDeletedFiles++;
+                _quotaDeletedBytes += kept[next].Length;
+                if (_log is not null)
+                {
+                    _faults.QuotaDeleted.Add(null);
+                }
+            }
+
             keptBytes -= kept[next].Length;
             next++;
         }
 
-        if (deleted.Count > 0)
+        if (gone.Count > 0)
         {
-            ForgetKeysIn(deleted);
+            ForgetKeysIn(gone);
         }
 
         _oldestKeptWriteUtc = DateTime.MaxValue; // nothing kept, nothing to expire
@@ -595,18 +610,25 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     }
 
     // Retention never fails an append: a file that cannot be deleted is counted, marks the writer degraded and stays.
-    private bool TryDelete(string path)
+    private Deletion Delete(string path)
     {
         try
         {
+            // File.Delete succeeds on a file that is not there, and a file another program removed is not one this writer deleted.
+            // shortcut: a removal between this check and the deletion is still counted, upgrade when .NET has a delete that tells.
+            _ = File.GetAttributes(path);
             _deleteFile(path);
-            return true;
+            return Deletion.Deleted;
+        }
+        catch (FileNotFoundException)
+        {
+            return Deletion.AlreadyGone;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _deletionFailures++;
             Degrade(ref _faults.RetentionFailed, ex);
-            return false;
+            return Deletion.Failed;
         }
     }
 
@@ -626,7 +648,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         try
         {
             // Read after the close, which flushed what the stream still held: this is what is on disk, not what the writer counted.
-            removed = new FileInfo(path).Length == 0 && TryDelete(path);
+            removed = new FileInfo(path).Length == 0 && Delete(path) != Deletion.Failed;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -690,6 +712,11 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
                 _incompleteTailsFound++;
                 Degrade(ref _faults.IncompleteTail, null);
             }
+        }
+        catch (FileNotFoundException)
+        {
+            // Removed by another program since it was listed: left out, as the listing leaves such a file out.
+            _totalBytes -= newest.Length;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -806,6 +833,13 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     [GeneratedRegex(@"^audit-(?<stamp>[0-9]{8}T[0-9]{9}Z)-(?<sequence>[0-9]{6,})\.jsonl\z", RegexOptions.CultureInvariant)]
     private static partial Regex OwnFileName();
+
+    private enum Deletion
+    {
+        Deleted,
+        AlreadyGone,
+        Failed,
+    }
 
     private readonly record struct OwnFile(string Name, string Path, long Length, DateTime LastWriteUtc, string Stamp, string Sequence);
 

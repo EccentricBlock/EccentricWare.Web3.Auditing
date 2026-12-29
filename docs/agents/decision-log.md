@@ -851,6 +851,15 @@ Wording only: no behaviour or public API changed (two messages of the `handle-re
 | --- | --- | --- |
 | The listing leaves out an audit file that another program removes while it is read, with no counter and no warning. No seam was added for it: the test races a second thread. | The writer neither lost nor failed to delete anything it could act on. Before, the constructor could throw, and a retention pass could be abandoned and mark the writer degraded. A seam would add a production delegate for this one window. | Awaiting confirmation |
 
+## Improvements for 0.2.0: the quota deletion warning and removed files
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The JSONL writer warns when its quota deletes a file: `JsonlQuotaDeleted` (2003), `Warning`, at most once a minute. Age expiry stays silent. This adds a signal to [the operational diagnostics](#decided-during-implementation-third-increment-operational-diagnostics). | A quota deletion loses evidence before its age, and an operator who relies on the log could not see it. Expiry is the policy the host set. | Asked for by the maintainer (29 December 2026) |
+| Its fields are `WriterId` and `Suppressed`, and `Suppressed` counts deleted files. No file name, path, size or event data. | The constant fields of the other warnings; the counters hold the numbers. | Awaiting confirmation |
+| A directory that uses the quota as its retention policy logs the warning for as long as it deletes; there is no option to turn it off apart from the logger's own filter by event ID. | A setting would add public API for what a log filter does. | Awaiting confirmation |
+| A file another program removed after it was listed is not counted as expired or quota-deleted, its keys are forgotten, and a removed newest file does not mark the writer degraded; no other file's tail is inspected in its place. The writer asks for the file's attributes before each deletion, because `File.Delete` succeeds on a missing file. `shortcut: a removal between that check and the deletion is still counted, upgrade when .NET has a delete that tells`. | Nothing was damaged and the writer deleted nothing. The counters are what a host reads as its own deletions. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

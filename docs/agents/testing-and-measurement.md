@@ -965,6 +965,21 @@ One edit at a time, run against the tests named, on SQLite and PostgreSQL. All s
 
 The disposal test is a race. With the same two edits and no delay it failed in 15 (buffer) and 12 (row array) of 20 runs on one machine, so it can miss a disposal that is not atomic.
 
+### Removed files, quota warning and admission burst mutations
+
+Checked on 29 December 2026 on Linux with 16 processors, against the tests named.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the tail check degrades the writer for a file that is not found (the 0.1.0 code) | `ANewestFileThatIsGoneWhenItsEndIsRead_IsLeftOut_AndDoesNotDegradeTheWriter`, which stands a link to nothing for the file removed after the listing |
+| a deletion does not ask whether the file is there (the 0.1.0 code) | `AFileAnotherProgramRemovedBeforeItsAgeDeletion_...`, `AFileAnotherProgramRemovedBeforeItsQuotaDeletion_...` |
+| a file already gone on the quota path keeps its key (it is added to the forgotten files only when the writer deleted it) | `AFileAnotherProgramRemovedBeforeItsQuotaDeletion_IsNotWarnedOf_AndItsKeyIsForgotten` |
+| a file already gone on the quota path is warned about | `AFileAnotherProgramRemovedBeforeItsQuotaDeletion_IsNotWarnedOf_AndItsKeyIsForgotten` |
+| no warning for a quota deletion (the 0.1.0 code) | `AQuotaDeletion_IsWarnedOfOnceAMinute_...` and the two tests beside it |
+| `TryAdmit` reads the counter and then increments it | `WritesThatArriveTogether_AreNeverAdmittedBeyondTheLimit` |
+
+The last is a race. It failed in 20 of 20 runs on 16, on 4 and on 2 processors, and in none of 20 on one, where two callers cannot run at once. The unchanged code cannot fail its assertion.
+
 ## Package validation against 0.1.0
 
 `dotnet pack` compares the public API of the packed library with the 0.1.0 package from nuget.org, which restore downloads. NuGet takes it from the global packages folder when that already holds version 0.1.0, and a package of that number built before the release is not the published one, so use an empty folder (`NUGET_PACKAGES`) where one may exist. A CI runner starts with none.

@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace EccentricWare.Web3.Auditing;
 
-/// <summary>What the JSONL writer found or caused during one call, gathered under its lock and logged after it.</summary>
+/// <summary>What the JSONL writer found, caused or deleted during one call, gathered under its lock and logged after it.</summary>
 internal struct JsonlFaults
 {
     public JsonlFault IncompleteTail;
@@ -10,6 +10,7 @@ internal struct JsonlFaults
     public JsonlFault CloseFailed;
     public JsonlFault RetentionFailed;
     public JsonlFault StorageUnavailable;
+    public JsonlFault QuotaDeleted; // the quota working, not damage: it comes with no exception
 }
 
 /// <summary>How often one kind of fault happened, and the last exception it came with.</summary>
@@ -42,6 +43,7 @@ internal sealed partial class JsonlWriterLog(ILogger logger, TimeProvider time, 
     private readonly LogSignal _closeFailed = new(time);
     private readonly LogSignal _retentionFailed = new(time);
     private readonly LogSignal _storageUnavailable = new(time);
+    private readonly LogSignal _quotaDeleted = new(time);
 
     /// <summary>Raises a signal for each kind of fault there is. Call it outside the writer's lock.</summary>
     public void Report(in JsonlFaults faults)
@@ -66,6 +68,15 @@ internal sealed partial class JsonlWriterLog(ILogger logger, TimeProvider time, 
                 (writerId, faults.StorageUnavailable.Error),
                 static (log, state, suppressed) => Messages.StorageUnavailable(log, state.writerId, LoggedException.Describe(state.Error).Type, suppressed),
                 faults.StorageUnavailable.Count);
+        }
+
+        if (faults.QuotaDeleted.Count > 0)
+        {
+            _quotaDeleted.Raise(
+                logger,
+                writerId,
+                static (log, id, suppressed) => Messages.QuotaDeleted(log, id, suppressed),
+                faults.QuotaDeleted.Count);
         }
     }
 
@@ -106,5 +117,13 @@ internal sealed partial class JsonlWriterLog(ILogger logger, TimeProvider time, 
             SkipEnabledCheck = true,
             Message = "Audit writer {WriterId} could not open a new audit file and wrote nothing, exception {ExceptionType}. {Suppressed} more since the last entry.")]
         public static partial void StorageUnavailable(ILogger logger, string writerId, string? exceptionType, long suppressed);
+
+        [LoggerMessage(
+            EventId = 2003,
+            EventName = "JsonlQuotaDeleted",
+            Level = LogLevel.Warning,
+            SkipEnabledCheck = true,
+            Message = "Audit writer {WriterId} deleted an audit file to stay within its quota, before its age expired it. {Suppressed} more since the last entry.")]
+        public static partial void QuotaDeleted(ILogger logger, string writerId, long suppressed);
     }
 }

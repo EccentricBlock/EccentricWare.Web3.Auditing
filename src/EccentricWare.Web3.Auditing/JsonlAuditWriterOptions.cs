@@ -82,9 +82,9 @@ public sealed class JsonlAuditWriterOptions
 
     /// <summary>
     /// Where the writer logs its warnings, or <see langword="null"/> (the default) for no logging. It warns when something
-    /// degrades it, when retention fails and when it cannot open a file, never once per write, and never with anything of an
-    /// event, a path or an exception message. Create it under the category <c>EccentricWare.Web3.Auditing</c> to filter the
-    /// package's warnings together.
+    /// degrades it, when retention fails, when the quota deletes a file and when it cannot open a file, never once per write, and
+    /// never with anything of an event, a path or an exception message. Create it under the category
+    /// <c>EccentricWare.Web3.Auditing</c> to filter the package's warnings together.
     /// </summary>
     public ILogger? Logger { get; init; }
 }

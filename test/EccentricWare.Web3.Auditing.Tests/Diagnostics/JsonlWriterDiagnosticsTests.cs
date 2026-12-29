@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 namespace EccentricWare.Web3.Auditing.Tests.Diagnostics;
 
 /// <summary>
-/// What the JSONL writer logs: degraded, failed retention and a file that cannot be opened, at once and then once a minute, outside its lock, with nothing of an
+/// What the JSONL writer logs: degraded, failed retention, a quota deletion and a file that cannot be opened, at once and then once a minute, outside its lock, with nothing of an
 /// event, a path or a message, and with no receipt changed by the logger. Faults are injected and the clock is moved by hand.
 /// </summary>
 [TestClass]
@@ -146,6 +146,104 @@ public sealed class JsonlWriterDiagnosticsTests
         long now = harness.Writer.GetStatistics().DeletionFailures;
         Assert.IsGreaterThan(failures, now);
         Assert.AreEqual(now - 2, log.Entries[1]["Suppressed"], "every failure but the two that made an entry");
+    }
+
+    // One line per file and a quota of one file: every write after the first deletes the file before it.
+    private static JsonlAuditWriterOptions OneFileQuota(JsonlAuditWriterOptions options)
+    {
+        int record = DiagnosticAssertions.Canary().GetCanonicalEncodedSize();
+        return new() { DirectoryPath = options.DirectoryPath, WriterId = options.WriterId, Logger = options.Logger, MaxEventBytes = record, MaxFileBytes = record + 1, MaxTotalBytes = record + 1 };
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AQuotaDeletion_IsWarnedOfOnceAMinute_WithTheSuppressedCountAndNothingElse()
+    {
+        CapturingLogger log = new();
+        using JsonlHarness harness = Harness(log, configure: OneFileQuota);
+
+        // The same canary event every time, with no window to answer it, so every deleted file held canaries.
+        async Task WriteCanaryAsync()
+        {
+            _ = harness.Restart(path => OneFileQuota(new JsonlAuditWriterOptions { DirectoryPath = path, WriterId = "jsonl:diag", Logger = log }));
+            Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(DiagnosticAssertions.Canary(), CancellationToken.None)).Reason);
+        }
+
+        await WriteCanaryAsync();
+        Assert.IsEmpty(log.Entries, "nothing is deleted yet");
+        await WriteCanaryAsync();
+
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries);
+        Assert.AreEqual((2003, "JsonlQuotaDeleted"), (entry.Id.Id, entry.Id.Name));
+        CollectionAssert.AreEqual(new[] { "WriterId", "Suppressed" }, entry.Fields);
+        Assert.AreEqual("jsonl:diag", entry["WriterId"]);
+        Assert.AreEqual(0L, entry["Suppressed"]);
+        DiagnosticAssertions.CarriesNothing(entry, harness.Path, "audit-", ".jsonl");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task QuotaDeletionsOfTheSameMinute_AreCountedFileByFile_AndDoNotDegradeTheWriter()
+    {
+        CapturingLogger log = new();
+        using JsonlHarness harness = Harness(log, configure: SmallFiles);
+
+        // Events long enough that each takes a file of its own under SmallFiles.
+        int written = 0;
+        while (harness.Writer.GetStatistics().QuotaDeletedFiles < 4)
+        {
+            _ = await WriteAsync(harness, written++);
+        }
+
+        Assert.ContainsSingle(log.Entries);
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        while (harness.Writer.GetStatistics().QuotaDeletedFiles < 5)
+        {
+            _ = await WriteAsync(harness, written++);
+        }
+
+        Assert.HasCount(2, log.Entries);
+        Assert.AreEqual(2003, log.Entries[1].Id.Id);
+        Assert.AreEqual(3L, log.Entries[1]["Suppressed"], "every deleted file but the two that made an entry");
+        Assert.IsFalse(harness.Writer.GetStatistics().IsDegraded, "a quota deletion is not damage");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task SeveralQuotaDeletionsInOneRotation_AreOneEntry_ThatCountsEveryOne()
+    {
+        using JsonlHarness harness = Harness(null);
+        for (int i = 1; i <= 3; i++)
+        {
+            _ = await WriteAsync(harness, i);
+            _ = harness.Restart();
+        }
+
+        CapturingLogger log = new();
+        _ = harness.Restart(path => SmallFiles(new JsonlAuditWriterOptions { DirectoryPath = path, WriterId = "jsonl:diag", Logger = log }));
+        _ = await WriteAsync(harness, 4);
+
+        long deleted = harness.Writer.GetStatistics().QuotaDeletedFiles;
+        Assert.IsGreaterThan(1L, deleted, "one rotation, several files over the quota");
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries);
+        Assert.AreEqual(2003, entry.Id.Id);
+        Assert.AreEqual(deleted - 1, entry["Suppressed"]);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AFileExpiredByAge_IsNotWarnedOf()
+    {
+        CapturingLogger log = new();
+        using JsonlHarness harness = Harness(log);
+        _ = await WriteAsync(harness, 1);
+        harness.Clock.Advance(TimeSpan.FromDays(JsonlAuditWriterOptions.DefaultMaxFileAgeDays + 1));
+        _ = harness.Restart(path => new JsonlAuditWriterOptions { DirectoryPath = path, WriterId = "jsonl:diag", Logger = log });
+
+        _ = await WriteAsync(harness, 2);
+
+        Assert.AreEqual(1L, harness.Writer.GetStatistics().ExpiredFiles);
+        Assert.IsEmpty(log.Entries);
     }
 
     [TestMethod]
@@ -448,6 +546,39 @@ public sealed class JsonlWriterDiagnosticsTests
         CollectionAssert.AreEqual(without, throwingLog);
         CollectionAssert.AreEqual(without, throwingIsEnabled);
         Assert.IsNotEmpty(enabled.Entries);
+        Assert.IsEmpty(disabled.Entries);
+    }
+
+    // Writes under a quota of one file, returning what the writer answered and counted.
+    private static async Task<List<string>> QuotaScenarioAsync(ILogger? logger)
+    {
+        using JsonlHarness harness = Harness(logger, configure: SmallFiles);
+        List<string> receipts = [];
+        foreach (int number in new[] { 1, 2, 3, 1, 4, 4 })
+        {
+            AuditReceipt receipt = await WriteAsync(harness, number);
+            receipts.Add($"{receipt.Status}/{receipt.Reason}");
+        }
+
+        JsonlAuditWriterStatistics statistics = harness.Writer.GetStatistics();
+        receipts.Add($"{statistics.IsDegraded} {statistics.QuotaDeletedFiles} {statistics.QuotaDeletedBytes} {statistics.AppendedEvents}");
+        return receipts;
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ALoggerThatIsAbsentDisabledOrThrowing_ChangesNoQuotaDeletion()
+    {
+        CapturingLogger enabled = new();
+        CapturingLogger disabled = new() { MinimumLevel = LogLevel.Error };
+
+        List<string> without = await QuotaScenarioAsync(null);
+
+        CollectionAssert.AreEqual(without, await QuotaScenarioAsync(enabled));
+        CollectionAssert.AreEqual(without, await QuotaScenarioAsync(disabled));
+        CollectionAssert.AreEqual(without, await QuotaScenarioAsync(new CapturingLogger { ThrowOnLog = new InvalidOperationException() }));
+        CollectionAssert.AreEqual(without, await QuotaScenarioAsync(new CapturingLogger { ThrowOnIsEnabled = new InvalidOperationException() }));
+        Assert.AreEqual(2003, Assert.ContainsSingle(enabled.Entries).Id.Id);
         Assert.IsEmpty(disabled.Entries);
     }
 

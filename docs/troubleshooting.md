@@ -104,7 +104,7 @@ One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose
 
 ### Where did my old files go?
 
-Retention deleted them at a rotation: files older than `MaxFileAge`, or the oldest closed files to stay within `MaxTotalBytes`. Both are counted (`ExpiredFiles`, `QuotaDeletedFiles`). Copy files out before they expire if you need to keep them. See [Rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry).
+Retention deleted them at a rotation: files older than `MaxFileAge`, or the oldest closed files to stay within `MaxTotalBytes`. Both are counted (`ExpiredFiles`, `QuotaDeletedFiles`), and with a `Logger` the quota's deletions, not those for age, are also warned about ([quota deletion](logging.md#quota-deletion); not in 0.1.0). Copy files out before they expire if you need to keep them. See [Rotation, quota and expiry](jsonl-writer.md#rotation-quota-and-expiry).
 
 ## EF Core writer
 
