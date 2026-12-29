@@ -118,7 +118,7 @@ The public constructor is for writers: `AuditReceipt(status, reason, writerId, e
 
 #### Which reasons each status allows
 
-This table is the single source for the coherence matrix, and `DocumentationTests` checks it against the constructor. The rule behind it: FAILED means **this append stored nothing**, so it allows every reason that says so. UNKNOWN means the append **may** have been stored, so it carries no reason. ACCEPTED and COMMITTED mean it was stored (or an identical event already was).
+This table is the single source for the coherence matrix, and `DocumentationTests` checks it against the constructor. The rule behind it: FAILED means **this append stored nothing**, so it allows every reason that says so. UNKNOWN means the append **may** have been stored, so it carries no reason. COMMITTED means it was stored (or an identical event already was). ACCEPTED means it was stored or handed on (or an identical event already was): the [log mirror](#receipt-outcomes-from-the-log-mirror) answers it when the logger call returned, which does not mean stored.
 
 | Status | Allowed reasons |
 | --- | --- |
@@ -146,7 +146,7 @@ The memory writer never returns the next two reasons: it has no admission limit 
 | Status | Reason | Stored by this append? | What the caller should do |
 | --- | --- | --- | --- |
 | FAILED | `Saturated` | No | The writer is at its admission limit and refused the append before building or touching anything. Retry later with backoff, or withhold if the route requires audit. Do not retry in a tight loop. |
-| FAILED | `StorageUnavailable` | No | The storage could not be used (a file or connection failed before anything was sent). Nothing was stored. Withhold if the route requires audit, raise a health signal and retry later. A failure after a write may have reached the storage is UNKNOWN, not this. |
+| FAILED | `StorageUnavailable` | No | The storage could not be used (a file or connection failed before anything that could leave the event stored was sent). Nothing was stored. Withhold if the route requires audit, raise a health signal and retry later. A failure after a write may have reached the storage is UNKNOWN, not this. |
 
 A durable writer may also return FAILED with reason `None`, and UNKNOWN after a timeout or a lost acknowledgement. Handle UNKNOWN as "may or may not be stored": do not assume either. Reconcile by scope and event ID on an authoritative store.
 
@@ -168,7 +168,7 @@ A JSONL receipt never opens a durable gate: its writer reports `BestEffortPersis
 
 ## Receipt outcomes from the EF Core writer
 
-The [EF Core writer](ef-writer.md) returns every pair the memory writer does, plus COMMITTED, `Saturated`, `StorageUnavailable` and UNKNOWN. The full table of when each occurs is in [the EF page](ef-writer.md#receipts). COMMITTED and ACCEPTED differ only in whether durability was established for the write, so a caller that must act on durable evidence checks `IsCommittedFor` and treats ACCEPTED like any non-durable receipt. What to do with the others:
+The [EF Core writer](ef-writer.md) returns every pair the memory writer does, plus COMMITTED, `Saturated`, `StorageUnavailable` and UNKNOWN. Its `DuplicateRetry` can name the row that the same call stored, when the acknowledgement of its save was lost, so do not count it as proof that an earlier call recorded the event. The full table of when each occurs is in [the EF page](ef-writer.md#receipts). COMMITTED and ACCEPTED differ only in whether durability was established for the write, so a caller that must act on durable evidence checks `IsCommittedFor` and treats ACCEPTED like any non-durable receipt. What to do with the others:
 
 | Status | Reason | When it occurs | What the caller should do |
 | --- | --- | --- | --- |
@@ -200,7 +200,7 @@ public static string Describe(AuditReceipt receipt, string authoritativeWriterId
 
     return (receipt.Status, receipt.Reason) switch
     {
-        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
+        (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored or handed on, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
         (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
         (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
         (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
@@ -208,7 +208,7 @@ public static string Describe(AuditReceipt receipt, string authoritativeWriterId
         (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
         (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
         (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
-        _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it",
+        _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it or handed it on",
     };
 }
 ```

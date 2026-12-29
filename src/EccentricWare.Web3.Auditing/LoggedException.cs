@@ -27,6 +27,7 @@ internal static class LoggedException
         return (error?.GetType().Name, null, null);
     }
 
-    // A SQLSTATE is five digits and capital letters. Anything else a provider puts there could be text.
+    // Only a value with the shape of a SQLSTATE, five ASCII letters or digits of either case, is passed on. Anything else a
+    // provider puts there is dropped.
     private static string? Code(string? state) => state is { Length: 5 } && state.All(char.IsAsciiLetterOrDigit) ? state : null;
 }

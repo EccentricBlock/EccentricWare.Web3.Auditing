@@ -9,7 +9,7 @@ public enum AuditReceiptStatus
     /// <summary>This append stored nothing. An earlier copy of the same event can still be retained: a pre-cancelled retry of an already-retained event returns this status while the original stays.</summary>
     Failed = 1,
 
-    /// <summary>The event is stored, but not verified durable: a volatile or best-effort destination holds it, or a <see cref="AuditWriterDurability.Durable"/> writer stored it and could not verify durability. This is not durable evidence.</summary>
+    /// <summary>The event is stored or handed on, but not verified durable: a volatile or best-effort destination holds it, a <see cref="AuditWriterDurability.Durable"/> writer stored it and could not verify durability, or <see cref="LogMirrorAuditWriter"/> handed it to a logging pipeline it cannot see, which is not proof that anything is stored. This is not durable evidence.</summary>
     Accepted = 2,
 
     /// <summary>

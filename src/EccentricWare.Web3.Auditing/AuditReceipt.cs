@@ -41,8 +41,8 @@ public sealed class AuditReceipt
     {
     }
 
-    // validate is false only on the memory writer's own path, which uses its own validated identity and issues only
-    // coherent combinations.
+    // validate is false only through ForValidated, for the package's own writers, which pass their own validated identity and
+    // issue only coherent combinations.
     private AuditReceipt(AuditReceiptStatus status, AuditReceiptReason reason, string writerId, Web3AuditEvent entry, bool validate)
     {
         ArgumentNullException.ThrowIfNull(entry);

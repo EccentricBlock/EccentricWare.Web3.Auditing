@@ -118,7 +118,7 @@ A complete walk returns, **exactly once and in order, every row of the range tha
 
 The order is the database's, with each column's collation. On a table made by the helper or the script the order of identifiers is by bytes (SQLite's default, and the collation `C` on PostgreSQL). Do not compare it with .NET's ordinal order: the two differ for some characters outside the Basic Multilingual Plane.
 
-A cursor holds a position only: a version, the kind of query and the last row's time or item ordinal and event ID. **It carries no scope**, so a cursor from one scope used with another selects a position inside the other. A cursor of the other kind of paged query, a changed one, or any text this package did not write gives `InvalidCursor`. It is not signed: `shortcut: the package holds no key material, so a tampered cursor can only move the position inside the caller's own scope, which the caller can already read; upgrade if a host must stop a client skipping rows.`
+A cursor holds a position only: a version, the kind of query and the last row's time or item ordinal and event ID. **It carries no scope**, so a cursor from one scope used with another selects a position inside the other. A cursor of the other kind of paged query, or text that is not a well-formed cursor, gives `InvalidCursor`. It is not signed, so a changed cursor that is still well formed is accepted and selects another position: `shortcut: the package holds no key material, so a tampered cursor can only move the position inside the caller's own scope, which the caller can already read; upgrade if a host must stop a client skipping rows.`
 
 A stored event ID that is not a valid identifier cannot be put in a cursor: the page that would need one is `CorruptRecord`. A cursor is for reading on, not for keeping: a later release may answer an older one with `InvalidCursor`.
 
@@ -155,7 +155,7 @@ A failure at run time is a value on an empty page, never an exception. Check `St
 | `Saturated` | The reader already holds its limit of reads. Retry later with backoff. |
 | `Timeout` | The reader's own timeout expired. |
 | `Cancelled` | The caller's token was cancelled. |
-| `InvalidCursor` | The cursor is not one this package wrote for this kind of query. |
+| `InvalidCursor` | The cursor is not a well-formed cursor for this kind of query. A changed one can still be well formed, and is then accepted. |
 | `CorruptRecord` | A stored row is not one this package writes. |
 | `UnsupportedSchemaVersion` | A stored row names a later schema version; it was not interpreted. |
 | `IntegrityViolation` | The database returned a row that does not match the request exactly ([isolation](#scope-isolation)). |

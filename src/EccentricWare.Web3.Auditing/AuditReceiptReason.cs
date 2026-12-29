@@ -6,10 +6,10 @@ public enum AuditReceiptReason
     /// <summary>No specific reason.</summary>
     None = 0,
 
-    /// <summary>The event was newly retained.</summary>
+    /// <summary>The event was newly retained. <see cref="LogMirrorAuditWriter"/> also answers this when the logger call returned, which is not proof that anything keeps the event.</summary>
     Retained = 1,
 
-    /// <summary>An identical event with the same scope and event ID is already retained, so nothing was added. Identical means the same object or equal in every field, including <see cref="Web3AuditEvent.ObservedAt"/> to the millisecond: rebuilding an event with a fresh timestamp is different content and returns <see cref="Conflict"/>.</summary>
+    /// <summary>An identical event with the same scope and event ID is already retained. The memory and JSONL writers add nothing. The EF Core writer answers this when its save fails and a read then finds the identical row, which can be the row this same call stored before its acknowledgement was lost, so the reason does not show that an earlier call stored the event. Identical means the same object or equal in every field, including <see cref="Web3AuditEvent.ObservedAt"/> to the millisecond: rebuilding an event with a fresh timestamp is different content and returns <see cref="Conflict"/>.</summary>
     DuplicateRetry = 2,
 
     /// <summary>The cancellation token was already cancelled before any write began, so nothing was retained by this append. A durable writer that sees cancellation after it has dispatched a write cannot know the outcome and should return <see cref="AuditReceiptStatus.Unknown"/> with <see cref="None"/> instead.</summary>
@@ -24,6 +24,6 @@ public enum AuditReceiptReason
     /// <summary>The writer is at its admission limit (too many appends already running or waiting), so this append was refused before anything was built or touched. Nothing was stored. The caller may retry later with backoff.</summary>
     Saturated = 6,
 
-    /// <summary>The storage could not be used and nothing was stored: a file or connection failed before any byte or command was dispatched. Nothing was stored by this append, so the status is <see cref="AuditReceiptStatus.Failed"/>. A failure after a write may have reached the storage is <see cref="AuditReceiptStatus.Unknown"/> instead.</summary>
+    /// <summary>The storage could not be used and nothing was stored: a file or connection failed before anything that could leave the event stored was sent. Nothing was stored by this append, so the status is <see cref="AuditReceiptStatus.Failed"/>. A failure after a write may have reached the storage is <see cref="AuditReceiptStatus.Unknown"/> instead.</summary>
     StorageUnavailable = 7,
 }

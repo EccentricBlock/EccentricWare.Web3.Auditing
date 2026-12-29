@@ -74,12 +74,18 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
 /// context that EF Core reports as enlisted in a <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>, looked at
 /// after the connection is opened and before the save), a
-/// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
-/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. So does
+/// context whose model lacks <see cref="Web3AuditRecord"/> and a context with no provider configured throw
+/// <see cref="InvalidOperationException"/> through the returned value task. So does
 /// any <see cref="InvalidOperationException"/> from the host's <c>OnConfiguring</c> or <c>OnModelCreating</c>. A
 /// <see cref="MissingMemberException"/> from the first use of the context is thrown as it is (a trimmed application with no compiled
 /// model can raise one); any other exception there is taken for a failure and not a misconfiguration, and is a receipt. In every case
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
+/// </para>
+/// <para>
+/// <b>The in-memory provider</b> does not throw. The writer cannot set its command
+/// timeout there, so a write that reaches that step is FAILED with <see cref="AuditReceiptReason.StorageUnavailable"/> (or
+/// <see cref="AuditReceiptReason.Cancelled"/> if the token was cancelled) and nothing is stored. Other providers that are not
+/// relational were not run; if one cannot build the model and reports that as an <see cref="InvalidOperationException"/>, the writer lets it through.
 /// </para>
 /// <para>
 /// <b>Diagnostics.</b> With <see cref="EfAuditWriterOptions.Logger"/> set, it logs a warning for an UNKNOWN receipt, for a write
@@ -202,8 +208,7 @@ public sealed class EfAuditWriter<
     /// <exception cref="InvalidOperationException">
     /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
     /// task: the factory returned a context that already has a transaction, or is one that EF Core reports as enlisted in a
-    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, the context has no provider configured, or the provider does not
-    /// support transactions. Nothing was stored.
+    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, or the context has no provider configured. Nothing was stored.
     /// </exception>
     /// <exception cref="MissingMemberException">Through the returned task: the first use of the context raised it, as it can in a trimmed application with no compiled model. Nothing was stored.</exception>
     public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
