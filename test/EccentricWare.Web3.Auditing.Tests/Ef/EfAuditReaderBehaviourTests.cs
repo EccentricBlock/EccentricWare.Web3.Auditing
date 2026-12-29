@@ -183,6 +183,24 @@ public sealed class EfAuditReaderBehaviourTests
         Assert.AreEqual(0, hasty.InFlightReads);
     }
 
+    // A misconfiguration throws while the read holds its running slot. With one slot, a slot kept would leave the next read waiting until
+    // its timeout.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AReadThatThrowsForAMisconfiguration_GivesItsRunningSlotBack()
+    {
+        await using SqliteReadHost host = await SeededAsync(Token);
+        TestContextFactory factory = host.NewFactory();
+        EfAuditReader<AuditTestContext> reader = ReadHost.Reader(factory, new EfAuditReaderOptions { MaxConcurrentReads = 1, MaxWaitingReads = 0, ReadTimeout = TimeSpan.FromSeconds(20) });
+        factory.OnCreated = context => context.Database.BeginTransaction();
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await reader.ReadRowAsync("tenant-a", "evt-000000", Token));
+        factory.OnCreated = null;
+
+        Assert.AreEqual(AuditReadStatus.Success, await StatusAsync(reader, Token));
+        Assert.AreEqual(0, reader.InFlightReads);
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task AFactoryOrQueryThatFails_IsStorageUnavailable_ForEveryPath_AndLeavesTheReaderUsable()

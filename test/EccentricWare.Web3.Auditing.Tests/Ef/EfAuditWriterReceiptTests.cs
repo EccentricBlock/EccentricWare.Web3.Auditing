@@ -100,6 +100,41 @@ public sealed class EfAuditWriterReceiptTests
         Assert.AreEqual(AuditReceiptReason.DuplicateRetry, retry.Reason);
     }
 
+    // An empty data source is a temporary database: SQLite drops it when the connection closes. Unlike an in-memory database it reports a
+    // journal mode and a synchronous setting that both count, so only the missing file keeps it from COMMITTED.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ATemporarySqliteDatabase_WhoseSettingsBothCount_IsNeverCommitted_BecauseItHasNoFile()
+    {
+        using SqliteConnection keeper = new("Data Source=");
+        keeper.Open();
+        TestContextFactory factory = new(b => b.UseSqlite(keeper));
+        using (AuditTestContext setup = factory.CreateDbContext())
+        {
+            setup.Database.EnsureCreated();
+        }
+
+        using (SqliteCommand command = keeper.CreateCommand())
+        {
+            command.CommandText = "PRAGMA journal_mode";
+            Assert.AreEqual("delete", command.ExecuteScalar(), "the journal mode is one that counts");
+            command.CommandText = "PRAGMA synchronous";
+            Assert.AreEqual(2L, command.ExecuteScalar(), "synchronous is FULL");
+            command.CommandText = "SELECT file FROM pragma_database_list WHERE name = 'main'";
+            Assert.AreEqual(string.Empty, command.ExecuteScalar(), "the main database has no file");
+        }
+
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.IsFalse(receipt.IsCommittedFor(writer.WriterId, entry));
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task ForSqlite_TheHostAssertionCannotOverrideTheVerifiedSettings()

@@ -66,6 +66,33 @@ public sealed class EfAuditReaderIsolationTests
             "the collation equates every pair but the prefix");
     }
 
+    // PostgreSQL's column holds 64 characters, which can be more than the 64 bytes of an identifier. A stored scope that is the requested
+    // one and one byte more must show itself as different, not be cut to the requested one.
+    [TestMethod]
+    [TestCategory(PostgresFixture.Category)]
+    [Timeout(Limit)]
+    public async Task OnPostgres_AStoredScopeOneByteLongerThanTheRequestedOne_ThatTheCollationEquates_IsNeverReturned()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        PostgresScope empty = await PostgresFixture.Durable.EmptyScopeAsync(Token);
+        await using PostgresReadHost host = new(empty, empty.ConnectionString);
+        await host.ExecuteAsync("CREATE COLLATION audit_ignores_punctuation (provider = icu, locale = 'und-u-ka-shifted-ks-level3', deterministic = false)", Token);
+        string script = AuditSqlScripts.Read(AuditSqlScripts.PostgresPath).Replace("COLLATE \"C\"", "COLLATE audit_ignores_punctuation", StringComparison.Ordinal);
+        await AuditSqlScripts.ApplyToPostgresAsync(empty.ConnectionString, script, Token);
+        string mine = new('\u00E9', 32);
+        string theirs = mine + "-";
+        Assert.IsTrue((bool)(await host.ScalarAsync("SELECT @a = @b COLLATE audit_ignores_punctuation", Token, ("@a", mine), ("@b", theirs)))!, "the collation equates them");
+        await host.SeedAsync([ReadEvents.Decision("seed", "evt-theirs", at: 1)], Token);
+        Assert.AreEqual(1, await host.ExecuteAsync("UPDATE web3_audit_events SET scope = @theirs", Token, ("@theirs", theirs)));
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+
+        using AuditRowPage rows = await reader.ReadRowsByTimeAsync(mine, ReadEvents.At(0), ReadEvents.At(100), cancellationToken: Token);
+        AuditEventPage validated = await reader.ReadEventsByTimeAsync(mine, ReadEvents.At(0), ReadEvents.At(100), cancellationToken: Token);
+
+        Assert.AreEqual((AuditReadStatus.IntegrityViolation, 0), (rows.Status, rows.Count));
+        Assert.AreEqual((AuditReadStatus.IntegrityViolation, 0), (validated.Status, validated.Events.Length));
+    }
+
     // Returns the other strings of the pairs that the database equates.
     private async Task<List<string>> IsolationAsync(ReadHost host, Func<string, string, Task<bool>> equates)
     {

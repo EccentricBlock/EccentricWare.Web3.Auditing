@@ -933,6 +933,20 @@ Checked on 29 December 2026, against `AFileRemovedWhileTheDirectoryIsListed_Does
 | The listing lets `FileNotFoundException` escape (the code before the handling) | the constructor threw it |
 | The listing stops at the first removed file (`break`, or returning nothing) | the count of the files that stayed (`TotalBytesOnDisk`) |
 
+### Gaps closed after 0.1.0: the file check, the reader's scope and length checks, its slot and page disposal
+
+One edit at a time, run against the tests named, on SQLite and PostgreSQL. All six edits made together also passed the whole suite as it was before these tests, with the delay taken only where there is an array to return (unconditionally it makes an allocation test that disposes refused pages in a loop time out). The file check is listed as killed under [EF Core writer mutations](#ef-core-writer-mutations); the journal-mode condition added later refuses an in-memory database first, so it needed a test of its own.
+
+| Mutation | Edits | A test that failed |
+| --- | --- | --- |
+| the main database not required to be a file | 1 | `ATemporarySqliteDatabase_WhoseSettingsBothCount_IsNeverCommitted_BecauseItHasNoFile` |
+| the record's scope not compared with the requested one | 1 | `AnotherScopesRecordWithItsFingerprint_IsNeverReturned_OnAnyValidatedPath` (both providers) |
+| at most 64 bytes read of an identifier, not 65 | 1 | on PostgreSQL, `ARowThatNoWriterCouldHaveStored_...` and `OnPostgres_AStoredScopeOneByteLongerThanTheRequestedOne_...` |
+| the reader's running slot kept when an exception escapes | 1 | `AReadThatThrowsForAMisconfiguration_GivesItsRunningSlotBack` |
+| the page's buffer, or its row array, read, then after a 1 ms delay forgotten, instead of exchanged | 2 | `DisposalsFromManyThreadsAtOnce_NeverGiveOneBufferToTwoRenters` |
+
+The disposal test is a race. With the same two edits and no delay it failed in 15 (buffer) and 12 (row array) of 20 runs on one machine, so it can miss a disposal that is not atomic.
+
 ## Verification matrix
 
 What a pull request needs before it is ready, as a numbered procedure. Run it from the repository root, on a machine where no benchmark is running (never build or test beside one). Record what you ran and what it printed: a step you did not run is not passed.

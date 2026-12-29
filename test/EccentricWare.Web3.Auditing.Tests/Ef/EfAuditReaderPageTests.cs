@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Text;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
@@ -172,6 +173,74 @@ public sealed class EfAuditReaderPageTests
         Assert.AreNotSame(first, second);
         ArrayPool<byte>.Shared.Return(first);
         ArrayPool<byte>.Shared.Return(second);
+    }
+
+    // The threads dispose one page at the same moment, then each rents before any returns, on its own thread, because the pool keeps a
+    // returned array for the thread that returned it. A buffer returned twice is then held by two of them.
+    // What this catches: a disposal that reads the buffer, is delayed, and only then forgets it, whose second caller returns it again.
+    // What it may miss: the same two steps with nothing between them. That window is a few instructions wide, so a pass is not proof
+    // that the disposal is atomic; the exchange in Dispose is what makes it so.
+    // The rounds are also bounded by time, so on contended processors the test ends with fewer of them.
+    [TestMethod]
+    [Timeout(60_000)]
+    public void DisposalsFromManyThreadsAtOnce_NeverGiveOneBufferToTwoRenters()
+    {
+        const int Threads = 4;
+        const int Rounds = 5_000;
+        const int Capacity = 16;
+        AuditReadFilter filter = new("tenant-a");
+        int length;
+        using (AuditRowPage probe = new(filter, Capacity, postgres: true))
+        {
+            length = probe.Buffer!.Length;
+        }
+
+        AuditRowPage page = null!;
+        byte[][] bytes = new byte[Threads][];
+        AuditRowPage.Row[][] rows = new AuditRowPage.Row[Threads][];
+        bool shared = false;
+        bool stop = false; // decided by this thread alone, before the last signal of a round, so the barrier counts stay matched
+        using Barrier barrier = new(Threads + 1);
+        Thread[] disposers = Enumerable.Range(0, Threads).Select(n => new Thread(() =>
+        {
+            while (!stop)
+            {
+                barrier.SignalAndWait(); // the page is ready
+                page.Dispose();
+                barrier.SignalAndWait(); // every disposal has ended
+                bytes[n] = ArrayPool<byte>.Shared.Rent(length);
+                rows[n] = ArrayPool<AuditRowPage.Row>.Shared.Rent(Capacity);
+                barrier.SignalAndWait(); // every thread holds its arrays
+                barrier.SignalAndWait(); // they were compared
+
+                // An array that two threads hold is not returned: it would stay in the pool twice for the tests that follow.
+                if (!shared)
+                {
+                    ArrayPool<byte>.Shared.Return(bytes[n]);
+                    ArrayPool<AuditRowPage.Row>.Shared.Return(rows[n]);
+                }
+            }
+        }) { IsBackground = true }).ToArray();
+        Array.ForEach(disposers, thread => thread.Start());
+
+        int buffers = Threads;
+        int rowArrays = Threads;
+        Stopwatch clock = Stopwatch.StartNew();
+        for (int round = 0; !stop; round++)
+        {
+            page = new(filter, Capacity, postgres: true);
+            barrier.SignalAndWait();
+            barrier.SignalAndWait();
+            barrier.SignalAndWait();
+            buffers = bytes.Distinct().Count();
+            rowArrays = rows.Distinct().Count();
+            shared = buffers != Threads || rowArrays != Threads;
+            stop = shared || round + 1 >= Rounds || clock.Elapsed > TimeSpan.FromSeconds(5);
+            barrier.SignalAndWait();
+        }
+
+        Array.ForEach(disposers, thread => thread.Join());
+        Assert.AreEqual((Threads, Threads), (buffers, rowArrays), "distinct buffers and row arrays among the threads that rented");
     }
 
     // Rent and construction are on one thread with nothing between them, so the pool hands the page the array just returned to it.
