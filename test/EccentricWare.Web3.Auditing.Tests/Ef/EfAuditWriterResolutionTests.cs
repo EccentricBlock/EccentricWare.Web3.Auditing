@@ -576,7 +576,7 @@ public sealed class EfAuditWriterResolutionTests
 
         AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
 
-        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (retry.Status, retry.Reason), "once the lock is gone the same event is stored");
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (retry.Status, retry.Reason), "once the lock is gone the same event is stored: ACCEPTED, as a delete journal with synchronous FULL is");
     }
 
     [TestMethod]

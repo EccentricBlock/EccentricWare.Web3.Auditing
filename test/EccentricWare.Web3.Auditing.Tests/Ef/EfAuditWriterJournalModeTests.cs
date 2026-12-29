@@ -5,7 +5,9 @@ namespace EccentricWare.Web3.Auditing.Tests.Ef;
 
 /// <summary>
 /// The SQLite durability check also reads <c>PRAGMA journal_mode</c> on the connection the save uses. <c>synchronous=FULL</c> with the
-/// rollback journal in memory or switched off can corrupt the database in a crash, so it cannot support COMMITTED.
+/// rollback journal in memory or switched off can corrupt the database in a crash, so it cannot support COMMITTED. In <c>delete</c>
+/// mode the commit is the removal of the journal, and only <c>synchronous=EXTRA</c> syncs the directory after it, so
+/// <c>FULL</c> cannot support COMMITTED there either.
 /// </summary>
 [TestClass]
 public sealed class EfAuditWriterJournalModeTests
@@ -33,20 +35,42 @@ public sealed class EfAuditWriterJournalModeTests
 
     [TestMethod]
     [Timeout(60_000)]
-    [DataRow("journal_mode=DELETE")]
-    [DataRow("journal_mode=TRUNCATE")]
-    [DataRow("journal_mode=PERSIST")]
-    [DataRow("journal_mode=WAL")]
-    public async Task EachSafeJournalMode_WithSynchronousFull_IsCommitted(string journal)
+    [DataRow("journal_mode=TRUNCATE", "synchronous=FULL")]
+    [DataRow("journal_mode=TRUNCATE", "synchronous=EXTRA")]
+    [DataRow("journal_mode=PERSIST", "synchronous=FULL")]
+    [DataRow("journal_mode=PERSIST", "synchronous=EXTRA")]
+    [DataRow("journal_mode=WAL", "synchronous=FULL")]
+    [DataRow("journal_mode=WAL", "synchronous=EXTRA")]
+    public async Task TruncatePersistAndWal_WithSynchronousFullOrExtra_AreCommitted(string journal, string level)
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
-        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor("synchronous=FULL", journal))));
+        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor(level, journal))));
         Web3AuditEvent entry = TestEvents.Numbered(1);
 
         AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
 
         Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason), journal);
         Assert.IsTrue(receipt.IsCommittedFor(writer.WriterId, entry));
+        Assert.AreEqual(1, file.RowCount());
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("synchronous=FULL", AuditReceiptStatus.Accepted)]
+    [DataRow("synchronous=EXTRA", AuditReceiptStatus.Committed)]
+    public async Task ADeleteJournal_IsCommittedOnlyWithSynchronousExtra_AndSoIsARetry(string level, AuditReceiptStatus expected)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor(level, "journal_mode=DELETE"))));
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((expected, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason), level);
+        Assert.AreEqual((expected, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason), level);
+        Assert.AreEqual(expected == AuditReceiptStatus.Committed, receipt.IsCommittedFor(writer.WriterId, entry), level);
+        Assert.AreEqual(expected == AuditReceiptStatus.Committed, retry.IsCommittedFor(writer.WriterId, entry), level);
         Assert.AreEqual(1, file.RowCount());
     }
 

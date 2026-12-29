@@ -1,5 +1,7 @@
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
@@ -127,6 +129,42 @@ public sealed class DocSampleTests
 
         AuditReceipt unknown = new(AuditReceiptStatus.Unknown, AuditReceiptReason.None, "durable-1", decision);
         Assert.StartsWith("ambiguous", DocSamples.Describe(unknown, "durable-1", decision));
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task EfSqliteRemedySamples_GiveCommittedOnATableAddedToAnExistingDatabase_WhichIsAcceptedAsItStands()
+    {
+        // A database that existed before the audit table keeps SQLite's default delete journal, with synchronous FULL.
+        using SqliteFile file = new();
+        file.Execute("CREATE TABLE business (id INTEGER PRIMARY KEY)");
+        AuditSqlScripts.ApplyToSqlite(file.ConnectionString, AuditSqlScripts.Read(AuditSqlScripts.SqlitePath));
+        DocSamples.HostDbContextFactory asItStands = new(file.ConnectionString);
+        PooledDbContextFactory<DocSamples.HostDbContext> extra = new(new DbContextOptionsBuilder<DocSamples.HostDbContext>()
+            .UseSqlite(file.ConnectionString)
+            .AddInterceptors(new DocSamples.SynchronousExtraInterceptor())
+            .Options);
+
+        bool before = await DocSamples.RecordDurablyThenMayDispatchAsync(asItStands, TestEvents.Numbered(1));
+        bool withExtra = await DocSamples.RecordDurablyThenMayDispatchAsync(extra, TestEvents.Numbered(2));
+        long synchronousAfterASynchronousOpening;
+        using (DocSamples.HostDbContext context = extra.CreateDbContext())
+        {
+            context.Database.OpenConnection();
+            using System.Data.Common.DbCommand command = context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "PRAGMA synchronous";
+            synchronousAfterASynchronousOpening = (long)command.ExecuteScalar()!;
+        }
+
+        string? mode = await DocSamples.SwitchToWriteAheadLoggingAsync(file.ConnectionString);
+        bool afterWal = await DocSamples.RecordDurablyThenMayDispatchAsync(asItStands, TestEvents.Numbered(3));
+
+        Assert.IsFalse(before, "delete with synchronous FULL is not verified durable");
+        Assert.IsTrue(withExtra, "synchronous EXTRA on the writer's connection");
+        Assert.AreEqual(3L, synchronousAfterASynchronousOpening, "the interceptor covers a synchronous opening too");
+        Assert.AreEqual("wal", mode);
+        Assert.IsTrue(afterWal, "the journal mode stays in the file");
+        Assert.AreEqual(3, file.RowCount());
     }
 
     [TestMethod]

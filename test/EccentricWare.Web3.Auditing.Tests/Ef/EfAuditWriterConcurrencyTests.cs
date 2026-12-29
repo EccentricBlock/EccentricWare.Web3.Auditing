@@ -268,7 +268,7 @@ public sealed class EfAuditWriterConcurrencyTests
         const int PerWriter = 25;
         using SqliteFile file = new SqliteFile().CreateSchema();
         file.Execute("PRAGMA " + journal);
-        EfAuditWriter<AuditTestContext>[] writers = [.. Enumerable.Range(0, Writers).Select(_ => EfAuditWriterReceiptTests.NewWriter(file.NewFactory(), new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(30), MaxWaitingWrites = PerWriter }))];
+        EfAuditWriter<AuditTestContext>[] writers = [.. Enumerable.Range(0, Writers).Select(_ => EfAuditWriterReceiptTests.NewWriter(file.NewFactory(b => b.AddInterceptors(new PragmaInterceptor("synchronous=EXTRA"))), new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(30), MaxWaitingWrites = PerWriter }))];
         Web3AuditEvent[][] events = [.. Enumerable.Range(0, Writers).Select(w => Enumerable.Range(0, PerWriter).Select(i => TestEvents.Numbered((w * 1000) + i)).ToArray())];
         Stopwatch clock = Stopwatch.StartNew();
 

@@ -24,7 +24,10 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <b>COMMITTED only when durability is established.</b> A successful save returns <see cref="AuditReceiptStatus.Committed"/> only when
 /// the writer has verified it or, where the writer makes no check, the host has asserted it. For SQLite it reads three PRAGMAs on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
 /// or 3 (EXTRA), <c>journal_mode</c> must be DELETE, TRUNCATE, PERSIST or WAL (MEMORY, OFF or any other value is not crash safe), and
-/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). For PostgreSQL (the provider
+/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). In DELETE mode, SQLite's
+/// default for a file that nothing has switched to another mode, <c>synchronous</c> must be 3 (EXTRA): the commit there is the
+/// removal of the rollback journal, and only EXTRA syncs the directory after it (on Windows SQLite syncs no directory at any level,
+/// so prefer WAL there). For PostgreSQL (the provider
 /// <c>Npgsql.EntityFrameworkCore.PostgreSQL</c>) with <see cref="EfAuditWriterOptions.StrictDurabilityCheck"/> set, it saves in an
 /// explicit transaction and first reads, in that transaction and at every write, three settings: <c>synchronous_commit</c> must be
 /// <c>on</c>, <c>local</c>, <c>remote_write</c> or <c>remote_apply</c>, and <c>fsync</c> and <c>full_page_writes</c> must be
@@ -495,7 +498,16 @@ public sealed class EfAuditWriter<
         // The journal mode is the second condition. synchronous=FULL protects nothing if the rollback journal is kept in memory or
         // switched off: a crash during a commit can corrupt the database. Only the modes that keep a recoverable journal count.
         command.CommandText = "PRAGMA journal_mode";
-        if (!IsCrashSafeJournalMode(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)))
+        object? mode = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        if (!IsCrashSafeJournalMode(mode))
+        {
+            return false;
+        }
+
+        // In delete mode the commit is the removal of the journal, and only EXTRA syncs the directory after it: with FULL a power
+        // loss just after the commit can bring the journal back, and the next opening rolls the transaction back. SQLite's Windows file
+        // layer syncs no directory at any level, so the rule adds nothing there.
+        if (level is not 3L && "delete".Equals(mode as string, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

@@ -896,3 +896,11 @@ The maintainer's instruction of 29 December 2026, after a review of the publishe
 | The GitHub environment `production` and the branch `main` are protected before a release. | Set and read back on 29 December 2026 ([what is set](change-checklist.md#releasing-through-releaseyml)), with private vulnerability reporting turned on. |
 
 Choices made within that instruction, awaiting confirmation: only the newest version on nuget.org is supported ([security policy](../../SECURITY.md)); the pinned links are set in the change that sets the version, so the package README's links resolve only once the tag exists; and the changelog carries no date for 0.2.0, which is not known before a release.
+
+## Decided by the maintainer: the `delete` journal mode
+
+Binding. Provenance: the maintainer's instruction of 29 December 2026, which accepted the recommendation to tighten when COMMITTED is returned on SQLite.
+
+| Decision | Reason and consequence |
+| --- | --- |
+| **With `journal_mode=delete` the EF Core writer returns COMMITTED only when `synchronous` is EXTRA.** `FULL` or EXTRA stays enough for `wal`, `truncate` and `persist`. This replaces "`synchronous` 2 or 3" for that one mode in the earlier rows. | In `delete` mode the commit is the unlink of the rollback journal, and SQLite syncs the directory after it only at EXTRA; its documentation says `FULL` is not necessarily durable across a power loss in rollback mode. `truncate` and `persist` keep the journal file, which SQLite 3.53.3 syncs at `FULL` after emptying it (`truncate`) or overwriting its header (`persist`). `FULL` for those two modes rests on that source and a `strace` trace on ext4, not on SQLite's documentation, which does not promise it: they are rollback modes too. No power cut was tried. On Windows SQLite's file layer syncs no directory at any level, so `delete` with EXTRA adds nothing there (from its source; not tested): the rule stands, the user pages list the limit and advise `wal`. A tightening: a database that stays in `delete` mode at the default `synchronous` is ACCEPTED from 0.2.0 until the host switches it to `wal` or sets EXTRA on every connection. |

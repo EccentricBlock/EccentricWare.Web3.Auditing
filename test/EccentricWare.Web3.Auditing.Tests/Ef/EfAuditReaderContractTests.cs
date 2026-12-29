@@ -246,7 +246,9 @@ public abstract class EfAuditReaderContractTests
         EfAuditReader<AuditTestContext> reader = host.Reader();
         List<Web3AuditEvent> before = [.. Enumerable.Range(0, 60).Select(i => ReadEvents.Decision(host.Scope, ReadEvents.Id(i), at: i % 7, item: i % 5))];
         await host.SeedAsync(before, Token);
-        EfAuditWriter<AuditTestContext> writer = new(host.NewFactory(), new EfAuditWriterOptions { AssertDurableCommit = true });
+        // The SQLite host's script leaves a delete journal, on which the writer commits only with synchronous EXTRA.
+        TestContextFactory factory = host.NewFactory(host.IsPostgres ? null : b => b.AddInterceptors(new PragmaInterceptor("synchronous=EXTRA")));
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { AssertDurableCommit = true });
 
         // Each page of each walk is followed by a write whose position may be on either side of the cursor.
         int written = 100;

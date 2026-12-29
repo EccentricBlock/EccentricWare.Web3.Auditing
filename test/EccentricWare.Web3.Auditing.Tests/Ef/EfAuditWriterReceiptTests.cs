@@ -118,8 +118,10 @@ public sealed class EfAuditWriterReceiptTests
         {
             command.CommandText = "PRAGMA journal_mode";
             Assert.AreEqual("delete", command.ExecuteScalar(), "the journal mode is one that counts");
+            command.CommandText = "PRAGMA synchronous=EXTRA";
+            command.ExecuteNonQuery();
             command.CommandText = "PRAGMA synchronous";
-            Assert.AreEqual(2L, command.ExecuteScalar(), "synchronous is FULL");
+            Assert.AreEqual(3L, command.ExecuteScalar(), "synchronous is EXTRA, which a delete journal needs");
             command.CommandText = "SELECT file FROM pragma_database_list WHERE name = 'main'";
             Assert.AreEqual(string.Empty, command.ExecuteScalar(), "the main database has no file");
         }

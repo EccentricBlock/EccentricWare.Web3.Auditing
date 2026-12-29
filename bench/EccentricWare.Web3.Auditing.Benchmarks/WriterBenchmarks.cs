@@ -1,9 +1,11 @@
+using System.Data.Common;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using EccentricWare.Web3.Auditing;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace EccentricWare.Web3.Auditing.Benchmarks;
 
@@ -91,31 +93,60 @@ internal sealed class BenchContext(DbContextOptions<BenchContext> options) : DbC
 
 /// <summary>
 /// A factory with its options built once, as a host's <c>AddDbContextFactory</c> would. The documented sample builds its options on
-/// every call instead, so the figures belong to this shape. It adds no interceptor: <c>synchronous</c> is the SQLite default and the
-/// writer verifies it on its own connection at every measured write.
+/// every call instead, so the figures belong to this shape. Without <c>synchronousExtra</c> it adds no interceptor:
+/// <c>synchronous</c> is the SQLite default and the writer verifies it on its own connection at every measured write.
 /// </summary>
-internal sealed class BenchContextFactory(string connectionString) : IDbContextFactory<BenchContext>
+internal sealed class BenchContextFactory(string connectionString, bool synchronousExtra = false) : IDbContextFactory<BenchContext>
 {
-    private readonly DbContextOptions<BenchContext> _options = new DbContextOptionsBuilder<BenchContext>()
-        .UseSqlite(connectionString)
-        .Options;
+    private readonly DbContextOptions<BenchContext> _options = Build(connectionString, synchronousExtra);
 
     public BenchContext CreateDbContext() => new(_options);
+
+    private static DbContextOptions<BenchContext> Build(string connectionString, bool synchronousExtra)
+    {
+        DbContextOptionsBuilder<BenchContext> builder = new();
+        builder.UseSqlite(connectionString);
+        if (synchronousExtra)
+        {
+            builder.AddInterceptors(new SynchronousExtra());
+        }
+
+        return builder.Options;
+    }
+
+    // The writer gives COMMITTED on a delete journal only with synchronous=EXTRA, a setting of each connection.
+    private sealed class SynchronousExtra : DbConnectionInterceptor
+    {
+        public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData) => Set(connection);
+
+        public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Set(connection);
+            return Task.CompletedTask;
+        }
+
+        private static void Set(DbConnection connection)
+        {
+            using DbCommand command = connection.CreateCommand();
+            command.CommandText = "PRAGMA synchronous=EXTRA";
+            command.ExecuteNonQuery();
+        }
+    }
 }
 
 /// <summary>
-/// Cost of one write through the EF Core writer to a SQLite file database with <c>PRAGMA synchronous=FULL</c>, the setting under which
-/// the writer verifies durability and returns COMMITTED. Each iteration is preceded by an unmeasured setup that builds 128 fresh
+/// Cost of one write through the EF Core writer to a SQLite file database with settings under which the writer verifies durability
+/// and returns COMMITTED: <c>PRAGMA synchronous=EXTRA</c> with a <c>delete</c> journal and <c>FULL</c> with <c>wal</c>. Each iteration is preceded by an unmeasured setup that builds 128 fresh
 /// events and computes their canonical size and fingerprint, because every stored event needs a new key. The measured call is the
 /// writer alone: admission, a context from the factory, the connection, the three PRAGMA reads that verify durability, the insert
 /// and its commit. Every measured receipt must be COMMITTED / Retained or the benchmark fails at cleanup. Journal modes: a rollback
 /// journal (<c>delete</c>) and write-ahead logging (<c>wal</c>). EF Core's <c>EnsureCreated</c> leaves a new file in WAL, so setup
 /// sets the mode explicitly in both cases, then reads <c>journal_mode</c> and <c>synchronous</c> back on a connection from the
-/// measured factory and fails the run if either is not what the parameter names. The figure belongs to this machine's file system
+/// measured factory and fails the run if either is not what the parameter needs. The figure belongs to this machine's file system
 /// and its fsync behaviour, and to a factory whose options are built once.
 /// </summary>
 [MemoryDiagnoser]
-[SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 15, invocationCount: Batch, id: "EfSqliteFull")]
+[SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 15, invocationCount: Batch, id: "EfSqliteCommitted")]
 public class EfWriterBenchmarks : IDisposable
 {
     private const int Batch = 128;
@@ -135,7 +166,8 @@ public class EfWriterBenchmarks : IDisposable
     {
         _directory = new BenchDirectory("eccentricware-bench-ef-");
         string connectionString = new SqliteConnectionStringBuilder { DataSource = _directory.Combine("audit.db") }.ToString();
-        BenchContextFactory factory = new(connectionString);
+        bool delete = JournalMode == "delete";
+        BenchContextFactory factory = new(connectionString, synchronousExtra: delete);
         using (BenchContext context = factory.CreateDbContext())
         {
             context.Database.EnsureCreated(); // benchmark setup only: the package never creates a schema
@@ -163,9 +195,10 @@ public class EfWriterBenchmarks : IDisposable
             probeContext.Database.OpenConnection();
             string effectiveJournal = Convert.ToString(ReadPragma(probeContext, "journal_mode"), System.Globalization.CultureInfo.InvariantCulture)!;
             long effectiveSynchronous = Convert.ToInt64(ReadPragma(probeContext, "synchronous"), System.Globalization.CultureInfo.InvariantCulture);
-            if (!string.Equals(effectiveJournal, JournalMode, StringComparison.OrdinalIgnoreCase) || effectiveSynchronous is not (2 or 3))
+            long neededSynchronous = delete ? 3 : 2;
+            if (!string.Equals(effectiveJournal, JournalMode, StringComparison.OrdinalIgnoreCase) || effectiveSynchronous != neededSynchronous)
             {
-                throw new InvalidOperationException($"The effective settings are journal_mode={effectiveJournal} and synchronous={effectiveSynchronous}; the run needs journal_mode={JournalMode} and synchronous 2 (FULL) or 3 (EXTRA).");
+                throw new InvalidOperationException($"The effective settings are journal_mode={effectiveJournal} and synchronous={effectiveSynchronous}; the run needs journal_mode={JournalMode} and synchronous={neededSynchronous}.");
             }
 
             Console.WriteLine($"// EF setup: effective journal_mode={effectiveJournal}, synchronous={effectiveSynchronous}");
@@ -182,7 +215,7 @@ public class EfWriterBenchmarks : IDisposable
 
     private static object? ReadPragma(BenchContext context, string pragma)
     {
-        using System.Data.Common.DbCommand command = context.Database.GetDbConnection().CreateCommand();
+        using DbCommand command = context.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA " + pragma;
         return command.ExecuteScalar();
     }
@@ -200,7 +233,7 @@ public class EfWriterBenchmarks : IDisposable
         _index = 0;
     }
 
-    [Benchmark(Description = "EF write, SQLite file, synchronous=FULL (COMMITTED, Retained)")]
+    [Benchmark(Description = "EF write, SQLite file, delete+EXTRA or wal+FULL (COMMITTED, Retained)")]
     public AuditReceipt Write()
     {
         Web3AuditEvent entry = _events[_index++];

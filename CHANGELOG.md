@@ -8,6 +8,7 @@ The public API, the canonical record, the schema version and the audit table are
 
 ### What a host must do
 
+- **On a SQLite database in `delete` journal mode, switch to `wal` or set `synchronous=EXTRA`.** Otherwise a route that requires durable evidence withholds. This reaches a database that existed before the audit table was added and one built with the SQL script; a new file that EF Core creates is already in `wal`. On Windows switch to `wal`. Both remedies work with 0.1.0, so apply one before upgrading ([how](docs/ef-writer.md#getting-committed-on-a-database-in-delete-mode)).
 - **Do not enlist the audit context in a `System.Transactions` transaction.** A write through a context that EF Core reports as enlisted now throws `InvalidOperationException`. Return a context on a connection of its own from the factory.
 - **Handle a receipt or a status where you caught an exception.** Most failures of your `OnConfiguring` or `OnModelCreating` at a context's first use no longer escape `WriteAsync` or a read.
 - **Check the model of the reader's context.** If the reader now throws `InvalidOperationException` for it, give the reader a context that maps `Web3AuditRecord` with no value conversion on the columns it reads ([Reading the audit table](docs/reads.md#outcomes-and-errors)).
@@ -23,8 +24,7 @@ The public API, the canonical record, the schema version and the audit table are
 - The EF Core reader refuses a column conversion that is declared by the provider type alone or added by EF Core for a column type, as it already refused a named converter. Some models that 0.1.0 read correctly are refused too. Under Native AOT, a conversion added for a column type is not refused with a compiled model generated without the Native AOT option.
 - The log mirror hands `FindingCodes`, `GapCodes` and `EvidenceReferences` to the logger as a read-only list whose text is its items, where it handed over an `ImmutableArray<string>`, which formatters wrote as a type name.
 - The `ArgumentOutOfRangeException` for a negative `itemOrdinal` no longer carries the number.
-
-<!-- 0.2.0: an entry for the SQLite durability check goes here. -->
+- On SQLite, the EF Core writer returns COMMITTED for a database in `delete` journal mode, SQLite's default mode, only with `synchronous=EXTRA`. At `FULL` the write and its retry are ACCEPTED, where 0.1.0 returned COMMITTED. `wal`, `truncate` and `persist` are as before. This tightens when COMMITTED is returned.
 
 ### Fixed
 

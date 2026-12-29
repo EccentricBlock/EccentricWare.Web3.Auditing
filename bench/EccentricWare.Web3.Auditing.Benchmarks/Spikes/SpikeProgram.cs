@@ -87,7 +87,8 @@ internal static class SpikeProgram
                             await db.Database.ExecuteSqlRawAsync(mode == "wal" ? "PRAGMA journal_mode=wal" : "PRAGMA journal_mode=delete", ct);
                         }
 
-                        await WriteSpike.BaselineAsync(output, "sqlite-" + mode, fresh, sqlite: true);
+                        // synchronous stays at the default, FULL, in both passes, and FULL is not COMMITTED on a delete journal.
+                        await WriteSpike.BaselineAsync(output, "sqlite-" + mode, fresh, mode == "wal" ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted);
                     }
 
                     break;
@@ -102,7 +103,7 @@ internal static class SpikeProgram
                     }
 
                     await RoundTripAsync(output, server, ct);
-                    await WriteSpike.BaselineAsync(output, "postgres", fresh, sqlite: false);
+                    await WriteSpike.BaselineAsync(output, "postgres", fresh, AuditReceiptStatus.Accepted);
                     break;
                 }
 

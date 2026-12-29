@@ -1,6 +1,6 @@
 # Migrations
 
-How a host creates the audit table `web3_audit_events`. The package ships a `MigrationBuilder` helper and SQL scripts for SQLite and PostgreSQL. It defines no `DbContext`, applies no migration and never calls `EnsureCreated`, `Migrate` or `EnsureDeleted`: the host owns its context, its migration history and the moment the table is created. The columns, key and indexes are listed once, in [the schema](ef-writer.md#the-schema). The table must exist **before the first write**: without it every write is UNKNOWN ([the resolution rule](ef-writer.md#the-one-resolution-rule)).
+How a host creates the audit table `web3_audit_events`. The package ships a `MigrationBuilder` helper and SQL scripts for SQLite and PostgreSQL. It defines no `DbContext`, applies no migration and never calls `EnsureCreated`, `Migrate` or `EnsureDeleted`: the host owns its context, its migration history and the moment the table is created. The columns, key and indexes are listed once, in [the schema](ef-writer.md#the-schema). The table must exist **before the first write**: without it every write is UNKNOWN ([the resolution rule](ef-writer.md#the-one-resolution-rule)). On SQLite, adding the table to a database that already exists leaves its journal mode as it was, and in `delete` mode, SQLite's default, a write is ACCEPTED at the default `synchronous`, not COMMITTED ([getting COMMITTED](ef-writer.md#getting-committed-on-a-database-in-delete-mode)).
 
 ## Choose one route per database
 

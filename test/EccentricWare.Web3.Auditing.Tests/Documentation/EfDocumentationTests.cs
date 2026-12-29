@@ -216,6 +216,8 @@ public sealed partial class DocumentationTests
 
         Assert.Contains("`PRAGMA journal_mode`", committed);
         Assert.Contains("`PRAGMA synchronous` is 2 (`FULL`) or 3 (`EXTRA`)", committed);
+        Assert.Contains("and in `delete` mode only 3", committed);
+        Assert.Contains("`synchronous` of `FULL` with a `delete` journal", otherwise);
         foreach (string mode in new[] { "delete", "truncate", "persist", "wal", "memory", "off" })
         {
             bool safe = EfAuditWriter<AuditTestContext>.IsCrashSafeJournalMode(mode);
