@@ -1,7 +1,9 @@
+using System.Net;
 using System.Transactions;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -236,6 +238,130 @@ public sealed class EfAuditReaderArgumentTests
 
         await AssertMisconfiguredAsync(ReadHost.Reader(host.NewFactory(b => b.ReplaceService<IModelCustomizer, FilterCustomizer>())));
         await AssertMisconfiguredAsync(ReadHost.Reader(host.NewFactory(b => b.ReplaceService<IModelCustomizer, ConverterCustomizer>())));
+        await AssertMisconfiguredAsync(MappedReader<ShadowConverter>(host));
+    }
+
+    private static EfAuditReader<MappedContext<TMapping>> MappedReader<TMapping>(SqliteReadHost host)
+        where TMapping : IAuditMapping =>
+        new(new MappedFactory<TMapping>(b => b.UseSqlite(host.ConnectionString)), new EfAuditReaderOptions());
+
+    // A conversion declared by its provider type alone sits on the column's type mapping. The writer applies it and the reader's own
+    // commands would not: on SQLite the stored event below would be reported as absent.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AConversionDeclaredByItsProviderTypeAlone_IsRejectedToo()
+    {
+        await using SqliteReadHost host = new();
+        MappedFactory<ScopeAsBytes> scopeAsBytes = new(b => b.UseSqlite(host.ConnectionString));
+        EfAuditWriter<MappedContext<ScopeAsBytes>> writer = new(scopeAsBytes, new EfAuditWriterOptions());
+        Assert.AreEqual(AuditReceiptStatus.Committed, (await writer.WriteAsync(ReadEvents.Decision("tenant-a", Canary), Token)).Status);
+
+        await AssertMisconfiguredAsync(MappedReader<ScopeAsBytes>(host));
+        await AssertMisconfiguredAsync(MappedReader<FlagAsNumber>(host));
+        await AssertMisconfiguredAsync(new EfAuditReader<TextAsBytesContext>(
+            new Factory<TextAsBytesContext>(() => new(new DbContextOptionsBuilder<TextAsBytesContext>().UseSqlite(host.ConnectionString).Options)),
+            new EfAuditReaderOptions()));
+    }
+
+    private sealed class FlagAsNumber : IAuditMapping
+    {
+        public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property(r => r.ActionWithheld).HasConversion<int>();
+    }
+
+    // The same by a convention for every string of the host's model.
+    private sealed class TextAsBytesContext(DbContextOptions<TextAsBytesContext> options) : DbContext(options)
+    {
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => configurationBuilder.Properties<string>().HaveConversion<byte[]>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddWeb3Auditing();
+    }
+
+    // EF Core converts some types by default. A host's own properties of those types are not among the columns the reader takes, so
+    // they are no reason to refuse the model.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AHostsShadowPropertiesThatEfConvertsByDefault_DoNotStopARead()
+    {
+        await using SqliteReadHost host = new();
+        await host.SeedAsync([ReadEvents.Decision("tenant-a", "evt-1")], Token);
+        EfAuditReader<MappedContext<HostProperties>> reader = MappedReader<HostProperties>(host);
+
+        Assert.AreEqual(AuditReadStatus.Success, (await reader.ReadEventAsync("tenant-a", "evt-1", Token)).Status);
+        using AuditRowPage row = await reader.ReadRowAsync("tenant-a", "evt-1", Token);
+        Assert.AreEqual((AuditReadStatus.Success, 1), (row.Status, row.Count));
+        using MappedContext<HostProperties> context = new MappedFactory<HostProperties>(b => b.UseSqlite(host.ConnectionString)).CreateDbContext();
+        Assert.IsTrue(context.Model.FindEntityType(typeof(Web3AuditRecord))!.GetProperties().Any(p => p.GetTypeMapping().Converter is not null), "EF Core converts none of them, so this test proves nothing");
+    }
+
+    private sealed class HostProperties : IAuditMapping
+    {
+        public static void Map(EntityTypeBuilder<Web3AuditRecord> record)
+        {
+            record.Property<DayOfWeek>("HostDay");
+            record.Property<DayOfWeek?>("HostOptionalDay");
+            record.Property<Uri>("HostLink");
+            record.Property<IPAddress>("HostAddress");
+        }
+    }
+
+    // EF Core adds no converter for the nullable form of a column's own type, so it is no conversion.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AProviderTypeThatIsTheNullableOfTheColumnsOwnType_DoesNotStopARead()
+    {
+        await using SqliteReadHost host = new();
+        await host.SeedAsync([ReadEvents.Decision("tenant-a", "evt-1")], Token);
+
+        Assert.AreEqual(AuditReadStatus.Success, (await MappedReader<NullableOrdinal>(host).ReadEventAsync("tenant-a", "evt-1", Token)).Status);
+    }
+
+    private sealed class NullableOrdinal : IAuditMapping
+    {
+        public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property(r => r.ItemOrdinal).HasConversion<int?>();
+    }
+
+    // A converter the host names is refused on any property of the entity, one of the host's own too.
+    private sealed class ShadowConverter : IAuditMapping
+    {
+        public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property<string>("HostNote").HasConversion(new ValueConverter<string, string>(v => v, v => v));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void AColumnsMapping_SaysWhetherItIsConverted_WhetherOrNotCodeCanBeGenerated(bool dynamicCodeSupported)
+    {
+        CoreTypeMapping plain = new StringTypeMapping("TEXT", dbType: null);
+        CoreTypeMapping converted = plain.WithComposedConverter(new ValueConverter<string, string>(v => v, v => v));
+
+        Assert.IsFalse(AuditReadPlan.ColumnConverts(() => plain, typeof(string), typeof(string), dynamicCodeSupported));
+        Assert.IsTrue(AuditReadPlan.ColumnConverts(() => converted, typeof(string), providerType: null, dynamicCodeSupported));
+    }
+
+    // The model holds a declared provider type, also where the mapping cannot be had: without dynamic code and a compiled model
+    // generated without the Native AOT option, and in a trimmed application, where building it can fail in other ways.
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ADeclaredProviderTypeOfAnotherType_IsAConversion_WithoutTheMapping(bool dynamicCodeSupported) =>
+        Assert.IsTrue(AuditReadPlan.ColumnConverts(() => throw new NotSupportedException(), typeof(string), typeof(byte[]), dynamicCodeSupported));
+
+    // Native AOT with a compiled model generated without the Native AOT option stores no mapping and none can be built. Here the
+    // lookup stands in for EF Core's; EfCompiledModelTests reads with such a model in a process without dynamic code.
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(typeof(string))]
+    public void AMappingThatCannotBeBuiltWithoutDynamicCode_IsTakenAsUnconverted(Type? providerType) =>
+        Assert.IsFalse(AuditReadPlan.ColumnConverts(() => throw new InvalidOperationException(), typeof(string), providerType, dynamicCodeSupported: false));
+
+    [TestMethod]
+    public void AnyOtherFailureOfAMappingLookup_IsThrownAsItIs()
+    {
+        InvalidOperationException withDynamicCode = new();
+        NotSupportedException ofAnotherType = new();
+
+        Assert.AreSame(withDynamicCode, Assert.ThrowsExactly<InvalidOperationException>(() => AuditReadPlan.ColumnConverts(() => throw withDynamicCode, typeof(string), providerType: null, dynamicCodeSupported: true)));
+        Assert.AreSame(ofAnotherType, Assert.ThrowsExactly<NotSupportedException>(() => AuditReadPlan.ColumnConverts(() => throw ofAnotherType, typeof(string), providerType: null, dynamicCodeSupported: false)));
     }
 
     private sealed class Factory<TContext>(Func<TContext> create) : IDbContextFactory<TContext>

@@ -180,7 +180,7 @@ internal static class DocSamples
 
         return (receipt.Status, receipt.Reason) switch
         {
-            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
+            (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained) => "stored or handed on, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
             (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry) => "an identical event is already stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)",
             (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict) => "a different event owns this scope and event ID: fix the caller",
             (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge) => "larger than the writer's per-event limit: this append stored nothing",
@@ -188,7 +188,7 @@ internal static class DocSamples
             (AuditReceiptStatus.Failed, AuditReceiptReason.Saturated) => "the writer is at its admission limit: this append stored nothing, so retry later with backoff",
             (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable) => "the storage could not be used: this append stored nothing",
             (AuditReceiptStatus.Unknown, _) => "ambiguous: it may or may not be stored, so reconcile by scope and event ID",
-            _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it",
+            _ => "no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it or handed it on",
         };
     }
     #endregion

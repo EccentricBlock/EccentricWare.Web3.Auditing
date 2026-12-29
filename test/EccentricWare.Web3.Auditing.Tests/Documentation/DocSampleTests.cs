@@ -111,7 +111,7 @@ public sealed class DocSampleTests
         Web3AuditEvent conflicting = (EventSpec.Decision() with { EventId = decision.EventId, Scope = decision.Scope, OperationId = decision.OperationId, Disposition = AuditDisposition.Deny }).Build();
         AuditReceipt conflict = await writer.WriteAsync(conflicting, CancellationToken.None);
 
-        Assert.StartsWith("stored, but not verified durable (volatile, best-effort, or a durable writer that could not verify)", DocSamples.Describe(retained, writer.WriterId, decision));
+        Assert.StartsWith("stored or handed on, but not verified durable (volatile, best-effort, or a durable writer that could not verify)", DocSamples.Describe(retained, writer.WriterId, decision));
         Assert.StartsWith("an identical event is already stored, but not verified durable", DocSamples.Describe(duplicate, writer.WriterId, decision));
         Assert.StartsWith("cancelled", DocSamples.Describe(cancelled, writer.WriterId, decision));
         Assert.StartsWith("the writer is at its admission limit", DocSamples.Describe(new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, writer.WriterId, decision), writer.WriterId, decision));
@@ -153,13 +153,13 @@ public sealed class DocSampleTests
     [TestMethod]
     public void ReceiptSample_ADescriptionOfAReasonlessPair_SaysToCheckTheStatus_NotThatNothingWasStored()
     {
-        // ACCEPTED / None and COMMITTED are coherent pairs that mean stored. FAILED / None means nothing was stored.
+        // COMMITTED / None means stored and ACCEPTED / None stored or handed on. FAILED / None means nothing was stored.
         Web3AuditEvent entry = TestEvents.Numbered(1);
         AuditReceipt accepted = new(AuditReceiptStatus.Accepted, AuditReceiptReason.None, "w", entry);
         AuditReceipt failed = new(AuditReceiptStatus.Failed, AuditReceiptReason.None, "w", entry);
 
-        Assert.AreEqual("no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it", DocSamples.Describe(accepted, "w", entry));
-        Assert.AreEqual("no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it", DocSamples.Describe(failed, "w", entry));
+        Assert.AreEqual("no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it or handed it on", DocSamples.Describe(accepted, "w", entry));
+        Assert.AreEqual("no specific reason: check Status; FAILED stored nothing, ACCEPTED stored it or handed it on", DocSamples.Describe(failed, "w", entry));
     }
 
     [TestMethod]
@@ -174,7 +174,7 @@ public sealed class DocSampleTests
         Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
         Assert.IsFalse(receipt.IsCommittedFor(receipt.WriterId, decision));
         Assert.HasCount(1, Directory.GetFiles(dir.Path, "audit-*.jsonl"));
-        Assert.StartsWith("stored, but not verified durable (volatile, best-effort", DocSamples.Describe(receipt, receipt.WriterId, decision));
+        Assert.StartsWith("stored or handed on, but not verified durable (volatile, best-effort", DocSamples.Describe(receipt, receipt.WriterId, decision));
     }
 
     [TestMethod]

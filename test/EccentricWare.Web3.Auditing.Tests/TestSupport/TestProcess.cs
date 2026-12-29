@@ -3,7 +3,8 @@ using System.Diagnostics;
 namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
 
 /// <summary>
-/// Runs a helper program (bash, git) to completion for the tests of the repository's scripts. A run that takes longer than 60 seconds is
+/// Runs a helper program (bash and git for the tests of the repository's scripts, dotnet for a test that needs a process of its own)
+/// to completion. A run that takes longer than 60 seconds is
 /// cancelled and its whole process tree is killed, so a hung script never outlives the test.
 /// </summary>
 internal static class TestProcess

@@ -4,6 +4,7 @@ using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
@@ -97,6 +98,41 @@ public sealed class EfAuditWriterReceiptTests
         Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
         Assert.AreEqual(AuditReceiptStatus.Accepted, retry.Status);
         Assert.AreEqual(AuditReceiptReason.DuplicateRetry, retry.Reason);
+    }
+
+    // An empty data source is a temporary database: SQLite drops it when the connection closes. Unlike an in-memory database it reports a
+    // journal mode and a synchronous setting that both count, so only the missing file keeps it from COMMITTED.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ATemporarySqliteDatabase_WhoseSettingsBothCount_IsNeverCommitted_BecauseItHasNoFile()
+    {
+        using SqliteConnection keeper = new("Data Source=");
+        keeper.Open();
+        TestContextFactory factory = new(b => b.UseSqlite(keeper));
+        using (AuditTestContext setup = factory.CreateDbContext())
+        {
+            setup.Database.EnsureCreated();
+        }
+
+        using (SqliteCommand command = keeper.CreateCommand())
+        {
+            command.CommandText = "PRAGMA journal_mode";
+            Assert.AreEqual("delete", command.ExecuteScalar(), "the journal mode is one that counts");
+            command.CommandText = "PRAGMA synchronous";
+            Assert.AreEqual(2L, command.ExecuteScalar(), "synchronous is FULL");
+            command.CommandText = "SELECT file FROM pragma_database_list WHERE name = 'main'";
+            Assert.AreEqual(string.Empty, command.ExecuteScalar(), "the main database has no file");
+        }
+
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.IsFalse(receipt.IsCommittedFor(writer.WriterId, entry));
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
     }
 
     [TestMethod]
@@ -194,6 +230,51 @@ public sealed class EfAuditWriterReceiptTests
 
         Assert.AreEqual((expected, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
         Assert.AreEqual(0, transactions.Started);
+    }
+
+    // A context that asks, for its own saves, for a transaction even round a single statement.
+    private sealed class AlwaysTransactionContext : DbContext
+    {
+        public AlwaysTransactionContext(DbContextOptions<AlwaysTransactionContext> options)
+            : base(options) => Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddWeb3Auditing();
+    }
+
+    // What the context's AutoTransactionBehavior was as each save began, and on which context.
+    private sealed class SaveSettings : SaveChangesInterceptor
+    {
+        public List<(DbContext Context, AutoTransactionBehavior Behaviour)> Saves { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Saves.Add((eventData.Context!, eventData.Context!.Database.AutoTransactionBehavior));
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    // The writer's one INSERT needs no transaction, and in one the BEGIN or the COMMIT would wait outside CommandTimeout.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AContextThatAlwaysWantsATransaction_GetsNoneForTheAuditSave_AndKeepsItsSettingWhenPooled()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TransactionCounter transactions = new();
+        SaveSettings settings = new();
+        PooledDbContextFactory<AlwaysTransactionContext> factory = new(
+            new DbContextOptionsBuilder<AlwaysTransactionContext>().UseSqlite(file.ConnectionString).AddInterceptors(transactions, settings).Options,
+            poolSize: 1);
+        EfAuditWriter<AlwaysTransactionContext> writer = new(factory, new EfAuditWriterOptions());
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(0, transactions.Started);
+        (DbContext saved, AutoTransactionBehavior duringTheSave) = Assert.ContainsSingle(settings.Saves);
+        Assert.AreEqual(AutoTransactionBehavior.WhenNeeded, duringTheSave);
+        using AlwaysTransactionContext next = factory.CreateDbContext();
+        Assert.AreSame(saved, next, "the pool did not hand the writer's context out again, so nothing is shown about its setting");
+        Assert.AreEqual(AutoTransactionBehavior.Always, next.Database.AutoTransactionBehavior);
     }
 
     // ---- a save that leaves no row ----

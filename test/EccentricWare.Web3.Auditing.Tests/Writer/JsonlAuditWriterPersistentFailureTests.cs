@@ -134,6 +134,26 @@ public sealed class JsonlAuditWriterPersistentFailureTests
     }
 
     [TestMethod]
+    public async Task AnEmptyFileThatCouldNotBeRemoved_IsExpiredByAgeLikeAnyOtherFile_OnceDeletionWorks()
+    {
+        using FaultInjector faults = new();
+        faults.FailDelete = _ => true;
+        faults.FaultWrite(1, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string empty = Assert.ContainsSingle(AuditFiles(harness));
+        Assert.AreEqual(0, new FileInfo(empty).Length, "precondition: the file holds no byte");
+
+        faults.FailDelete = null;
+        harness.Clock.Advance(TimeSpan.FromDays(JsonlAuditWriterOptions.DefaultMaxFileAgeDays + 1));
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+
+        Assert.IsFalse(File.Exists(empty));
+        Assert.AreEqual(1, harness.Writer.GetStatistics().ExpiredFiles);
+        Assert.AreEqual(0, harness.Writer.GetStatistics().ExpiredBytes);
+    }
+
+    [TestMethod]
     [Timeout(60_000)]
     public async Task AnAbandonedFileWhoseLengthCannotBeRead_IsNotDeleted_BecauseItCannotBeSaidToBeEmpty()
     {
@@ -238,6 +258,117 @@ public sealed class JsonlAuditWriterPersistentFailureTests
         await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None); // abandons the file that holds event 3
         await harness.Writer.WriteAsync(TestEvents.Numbered(5), CancellationToken.None); // rotates after a file with data: lists
         Assert.AreEqual((2 * Line) + 5, harness.Writer.GetStatistics().TotalBytesOnDisk, "now the planted file is counted too");
+    }
+
+    [TestMethod]
+    public async Task AFileThatExpiresWhileEveryWriteFailsWithNothingWritten_IsDeletedAtTheNextRotation()
+    {
+        using FaultInjector faults = new();
+        for (int i = 2; i <= 4; i++)
+        {
+            faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
+        }
+
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string first = harness.Files().Single().Path;
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None); // abandons the file that holds event 1
+        await harness.Writer.WriteAsync(TestEvents.Numbered(3), CancellationToken.None); // lists the directory, then leaves no file
+        Assert.IsTrue(File.Exists(first), "precondition: the file has not expired yet");
+
+        harness.Clock.Advance(TimeSpan.FromDays(JsonlAuditWriterOptions.DefaultMaxFileAgeDays + 1));
+        AuditReceipt receipt = await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None); // fails like the others
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, receipt.Status);
+        Assert.IsFalse(File.Exists(first), "expiry depends on the time, so it is applied although no write since added anything");
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual(1, s.ExpiredFiles);
+        Assert.AreEqual(Line, s.ExpiredBytes);
+        Assert.AreEqual(0, s.TotalBytesOnDisk);
+    }
+
+    [TestMethod]
+    public async Task ARotationAfterAnAbandonedEmptyFile_ListsTheDirectoryOnlyOnceAKeptFileIsOlderThanMaxFileAge()
+    {
+        using FaultInjector faults = new();
+        for (int i = 2; i <= 5; i++)
+        {
+            faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
+        }
+
+        using JsonlHarness harness = Create(faults);
+        TimeSpan maxAge = TimeSpan.FromDays(JsonlAuditWriterOptions.DefaultMaxFileAgeDays);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string first = harness.Files().Single().Path;
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None); // abandons the file that holds event 1
+        File.SetLastWriteTimeUtc(first, harness.Clock.GetUtcNow().UtcDateTime);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(3), CancellationToken.None); // the last listing: event 1's file is new
+
+        // A file another program adds is counted only if the directory is listed again.
+        File.WriteAllBytes(harness.Directory.Combine("audit-99990101T000000000Z-000000.jsonl"), new byte[5]);
+        harness.Clock.Advance(maxAge);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None);
+
+        Assert.IsTrue(File.Exists(first), "a file exactly MaxFileAge old is kept");
+        Assert.AreEqual(Line, harness.Writer.GetStatistics().TotalBytesOnDisk, "nothing was due, so the directory was not listed again");
+
+        harness.Clock.Advance(TimeSpan.FromTicks(1));
+        await harness.Writer.WriteAsync(TestEvents.Numbered(5), CancellationToken.None);
+
+        Assert.IsFalse(File.Exists(first), "one tick past MaxFileAge the file is due");
+        Assert.AreEqual(5, harness.Writer.GetStatistics().TotalBytesOnDisk, "the pass listed the directory and found the added file");
+    }
+
+    [TestMethod]
+    public async Task TheDueTimeIsThatOfTheOldestKeptFileByWriteTime_NotOfTheFirstOrLastByName()
+    {
+        using FaultInjector faults = new();
+        faults.FaultWrite(4, StreamFault.ThrowBeforeWrite);
+        faults.FaultWrite(5, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = JsonlHarness.Create(
+            dir => new JsonlAuditWriterOptions { DirectoryPath = dir, MaxEventBytes = Line - 1, MaxFileBytes = Line, MaxTotalBytes = 100 * Line, MaxFileAge = TimeSpan.FromHours(1) },
+            faults);
+        for (int i = 1; i <= 3; i++)
+        {
+            await harness.Writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None);
+        }
+
+        string[] files = [.. harness.Files().Select(f => f.Path)];
+        Assert.HasCount(3, files, "precondition: one file for each event");
+        DateTime now = harness.Clock.GetUtcNow().UtcDateTime;
+        File.SetLastWriteTimeUtc(files[0], now - TimeSpan.FromMinutes(10));
+        File.SetLastWriteTimeUtc(files[1], now - TimeSpan.FromMinutes(50));
+        File.SetLastWriteTimeUtc(files[2], now - TimeSpan.FromMinutes(20));
+        await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None); // the last listing: all three are kept
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(11)); // only the middle one by name is past its hour
+        await harness.Writer.WriteAsync(TestEvents.Numbered(5), CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { files[0], files[2] }, harness.Files().Select(f => f.Path).ToArray());
+        Assert.AreEqual(1, harness.Writer.GetStatistics().ExpiredFiles);
+    }
+
+    [TestMethod]
+    public async Task AFileTheQuotaDeleted_DoesNotMakeALaterRotationListTheDirectoryForItsAge()
+    {
+        using FaultInjector faults = new();
+        faults.FaultWrite(3, StreamFault.ThrowBeforeWrite);
+        faults.FaultWrite(4, StreamFault.ThrowBeforeWrite);
+        using JsonlHarness harness = JsonlHarness.Create(
+            dir => new JsonlAuditWriterOptions { DirectoryPath = dir, MaxEventBytes = Line - 1, MaxFileBytes = Line, MaxTotalBytes = 2 * Line, MaxFileAge = TimeSpan.FromHours(1) },
+            faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string first = harness.Files().Single().Path;
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+        File.SetLastWriteTimeUtc(first, harness.Clock.GetUtcNow().UtcDateTime - TimeSpan.FromMinutes(50));
+        await harness.Writer.WriteAsync(TestEvents.Numbered(3), CancellationToken.None); // the quota deletes the first file
+        Assert.IsFalse(File.Exists(first), "precondition: the quota deleted it, at 50 of its 60 minutes");
+
+        File.WriteAllBytes(harness.Directory.Combine("audit-99990101T000000000Z-000000.jsonl"), new byte[5]);
+        harness.Clock.Advance(TimeSpan.FromMinutes(20)); // past the deleted file's age limit, not past the kept one's
+        await harness.Writer.WriteAsync(TestEvents.Numbered(4), CancellationToken.None);
+
+        Assert.AreEqual(Line, harness.Writer.GetStatistics().TotalBytesOnDisk, "no file that is still there is due, so the directory was not listed again");
     }
 
     [TestMethod]

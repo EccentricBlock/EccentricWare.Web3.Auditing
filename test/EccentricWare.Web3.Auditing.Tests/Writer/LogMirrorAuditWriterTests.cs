@@ -410,6 +410,31 @@ public sealed class LogMirrorAuditWriterTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public async Task AListFieldOfTheFullLevel_IsAListWhoseTextIsItsItems_NotATypeName()
+    {
+        // .NET's JSON console formatter, among others, writes a value that is not a primitive with ToString().
+        Web3AuditEvent entry = (EventSpec.Decision() with
+        {
+            FindingCodes = ["FIRST_FINDING", "SECOND_FINDING"],
+            GapCodes = [],
+            EvidenceReferences = ["evidence:1", "evidence:2"],
+        }).Build();
+
+        CapturedEntry captured = await OneEntryAsync(LogMirrorContent.Full, entry);
+
+        Assert.AreEqual("FIRST_FINDING, SECOND_FINDING", captured["FindingCodes"]!.ToString());
+        Assert.AreEqual(string.Empty, captured["GapCodes"]!.ToString());
+        Assert.AreEqual("evidence:1, evidence:2", captured["EvidenceReferences"]!.ToString());
+
+        // A sink that reads the value as a list still gets the items.
+        IReadOnlyList<string> findings = Assert.IsInstanceOfType<IReadOnlyList<string>>(captured["FindingCodes"]);
+        Assert.HasCount(2, findings);
+        Assert.AreEqual("SECOND_FINDING", findings[1]);
+        CollectionAssert.AreEqual(new[] { "FIRST_FINDING", "SECOND_FINDING" }, findings.ToArray());
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task TheFullLevel_HandsOverTheWholeRecordOfTheLargestEvents()
     {
         TestEnv.RequireNonAsciiIdentifiers();

@@ -512,6 +512,9 @@ public abstract class EfAuditReaderContractTests
 
     // ---- damaged and hostile rows ----
 
+    // At most 64 characters, so PostgreSQL's columns hold it, and 65 bytes, one over what an identifier may have.
+    private static readonly string OneByteTooLong = new string('\u00E9', 32) + "a";
+
     // A value no row of this package can hold, per column: the row is refused, not shown.
     private static readonly (string Column, object? Value)[] Damage =
     [
@@ -519,7 +522,8 @@ public abstract class EfAuditReaderContractTests
         ("operation_id_in_time", new string('o', 65)), ("parent_event_id", string.Empty), ("parent_event_id", new string('q', 65)),
         ("kind", "Decision"), ("kind", "nothing"), ("disposition", "permit"), ("outcome", "done"), ("content_fingerprint", "00000000000000AB"),
         ("content_fingerprint", "000000000000000g"), ("observed_at_ms_in_operation", -1L), ("observed_at_ms_in_operation", 999_999_999_999_999L),
-        ("item_ordinal_in_time", -1L), ("schema_version", 0),
+        ("item_ordinal_in_time", -1L), ("schema_version", 0), ("producer", OneByteTooLong), ("attempt_id", OneByteTooLong),
+        ("event_id_in_list", OneByteTooLong), ("operation_id_in_time", OneByteTooLong), ("parent_event_id", OneByteTooLong),
     ];
 
     // Values that only SQLite, which types no column strictly, stores at all.
@@ -545,8 +549,9 @@ public abstract class EfAuditReaderContractTests
             string scope = host.Scope + "-" + i;
             await host.SeedAsync([ReadEvents.Decision(scope, "evt-0", at: 1), ReadEvents.Decision(scope, "evt-1", at: 2, item: 1, parent: "evt-0")], Token);
 
-            // PostgreSQL's column types refuse a longer value outright, so those cases run on SQLite only.
-            if (host.IsPostgres && value is string { Length: > 16 })
+            // PostgreSQL's columns refuse more than 64 characters, so those values run on SQLite only. A value of fewer characters and
+            // more than 64 bytes is stored by both.
+            if (host.IsPostgres && value is string { Length: > 64 })
             {
                 continue;
             }
@@ -661,6 +666,34 @@ public abstract class EfAuditReaderContractTests
                 Assert.IsEmpty(page.Events, column);
                 Assert.IsFalse(page.HasMore, column);
             }
+        }
+    }
+
+    // The record and its fingerprint are another scope's and every other column is the caller's own. The record is sound and agrees with
+    // every column but the scope, so only the comparison of its scope with the requested one keeps the other scope's event back.
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task AnotherScopesRecordWithItsFingerprint_IsNeverReturned_OnAnyValidatedPath()
+    {
+        await using ReadHost host = await NewHostAsync();
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        string mine = host.Scope + "-mine";
+        string theirs = host.Scope + "-theirs";
+        await host.SeedAsync([ReadEvents.Decision(mine, "evt-1", at: 1), ReadEvents.Decision(theirs, "evt-1", at: 1)], Token);
+        Assert.AreEqual(1, await host.ExecuteAsync(
+            "UPDATE web3_audit_events SET (record, content_fingerprint) = (SELECT record, content_fingerprint FROM web3_audit_events WHERE scope = @theirs) WHERE scope = @mine",
+            Token, ("@mine", mine), ("@theirs", theirs)));
+        using AuditRowPage rows = await reader.ReadRowAsync(mine, "evt-1", Token);
+        Assert.AreEqual(AuditReadStatus.Success, rows.Status, "the columns alone are sound");
+
+        AuditEventPage point = await reader.ReadEventAsync(mine, "evt-1", Token);
+        AuditEventPage byTime = await reader.ReadEventsByTimeAsync(mine, From, To, cancellationToken: Token);
+        AuditEventPage byOperation = await reader.ReadEventsByOperationAsync(mine, "op-1", cancellationToken: Token);
+
+        foreach (AuditEventPage page in new[] { point, byTime, byOperation })
+        {
+            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, string.Join(",", page.Events.Select(e => e.Scope)));
+            Assert.IsEmpty(page.Events);
         }
     }
 

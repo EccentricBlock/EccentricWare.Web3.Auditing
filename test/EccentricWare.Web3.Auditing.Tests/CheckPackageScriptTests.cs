@@ -26,6 +26,11 @@ public sealed class CheckPackageScriptTests
         // A further dependency tag written as given, for a shape that NuGet does not write.
         public string? ExtraDependencyTag { get; set; }
 
+        // Tags written on the line of the first one of their kind, before it.
+        public string BeforeTheFirstDependency { get; set; } = string.Empty;
+
+        public string BeforeTheGroup { get; set; } = string.Empty;
+
         public List<string> NupkgEntries { get; } = [$"lib/net10.0/{Id}.dll", $"lib/net10.0/{Id}.xml", "README.md"];
 
         public byte[] License { get; set; } = File.ReadAllBytes(Path.Combine(BuildInputPaths.Root, "LICENSE"));
@@ -44,7 +49,13 @@ public sealed class CheckPackageScriptTests
 
         public bool Snupkg { get; set; } = true;
 
+        public string? SnupkgFileVersion { get; set; }
+
+        public List<string> SnupkgEntries { get; } = [$"lib/net10.0/{Id}.pdb"];
+
         public bool AddSecondGroup { get; set; }
+
+        public bool NoGroup { get; set; }
     }
 
     [TestMethod]
@@ -60,6 +71,26 @@ public sealed class CheckPackageScriptTests
         Assert.Contains("Package OK", output);
     }
 
+    // BSD and macOS wc pad a count with spaces; the script must compare numbers, not text.
+    [TestMethod]
+    public async Task ARealisticPackage_Passes_WhereWcPadsItsCount()
+    {
+        RequireBash();
+        using TempDirectory directory = new();
+        using TempDirectory tools = new();
+        Write(directory.Path, new Spec());
+        string wc = tools.Combine("wc");
+        File.WriteAllText(wc, "#!/bin/sh\nprintf '       %s\\n' \"$(PATH=/usr/bin:/bin wc \"$@\")\"\n");
+        UnixModes.Set(wc, UnixModes.OwnerAll);
+
+        (int exit, _, string error) = await TestProcess.RunAsync("bash", [Script, directory.Path, "0.1.0"], tools.Path, new Dictionary<string, string>
+        {
+            ["PATH"] = tools.Path + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+        });
+
+        Assert.AreEqual(0, exit, error);
+    }
+
     [TestMethod]
     [DataRow("FileNamedForAnotherVersion", "is not EccentricWare.Web3.Auditing.0.1.0.nupkg")]
     [DataRow("NuspecVersionDiffers", "the nuspec version is not 0.1.0")]
@@ -70,7 +101,11 @@ public sealed class CheckPackageScriptTests
     [DataRow("LoggingAbstractionsAboveThePin", "not exactly Microsoft.EntityFrameworkCore")]
     [DataRow("AnotherPackageInPlaceOfLoggingAbstractions", "not exactly Microsoft.EntityFrameworkCore")]
     [DataRow("DependencyTagInAnotherShape", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("DependencyTagOnTheSameLine", "not exactly Microsoft.EntityFrameworkCore")]
+    [DataRow("DependencyTagBrokenAfterItsName", "not exactly Microsoft.EntityFrameworkCore")]
     [DataRow("TwoDependencyGroups", "exactly one dependency group")]
+    [DataRow("SecondGroupOnTheSameLine", "exactly one dependency group")]
+    [DataRow("NoDependencyGroup", "exactly one dependency group")]
     [DataRow("ExtraLibrary", "does not hold exactly the expected files")]
     [DataRow("SymbolsInsideThePackage", "does not hold exactly the expected files")]
     [DataRow("LicenceMissing", "does not hold exactly the expected files")]
@@ -83,6 +118,8 @@ public sealed class CheckPackageScriptTests
     [DataRow("SnupkgNuspecVersionDiffers", "EccentricWare.Web3.Auditing.0.1.0.snupkg: the nuspec version is not 0.1.0")]
     [DataRow("TwoPackages", "exactly one .nupkg")]
     [DataRow("SymbolPackageMissing", "exactly one .snupkg")]
+    [DataRow("SymbolPackageNamedForAnotherVersion", "is not EccentricWare.Web3.Auditing.0.1.0.snupkg")]
+    [DataRow("ExtraFileInTheSymbolPackage", "EccentricWare.Web3.Auditing.0.1.0.snupkg does not hold exactly the expected files")]
     public async Task APackageThatBreaksARule_IsRefused(string defect, string expectedMessage)
     {
         RequireBash();
@@ -99,7 +136,11 @@ public sealed class CheckPackageScriptTests
             case "LoggingAbstractionsAboveThePin": spec.Dependencies[2] = "Microsoft.Extensions.Logging.Abstractions 10.0.16"; break;
             case "AnotherPackageInPlaceOfLoggingAbstractions": spec.Dependencies[2] = "Newtonsoft.Json 10.0.15"; break;
             case "DependencyTagInAnotherShape": spec.ExtraDependencyTag = "<dependency version=\"13.0.3\" id=\"Newtonsoft.Json\" />"; break;
+            case "DependencyTagOnTheSameLine": spec.BeforeTheFirstDependency = "<dependency id=\"Newtonsoft.Json\" version=\"13.0.3\" />"; break;
+            case "DependencyTagBrokenAfterItsName": spec.ExtraDependencyTag = "<dependency\n          id=\"Newtonsoft.Json\" version=\"13.0.3\" />"; break;
             case "TwoDependencyGroups": spec.AddSecondGroup = true; break;
+            case "SecondGroupOnTheSameLine": spec.BeforeTheGroup = "<group targetFramework=\"net8.0\"></group>"; break;
+            case "NoDependencyGroup": spec.NoGroup = true; break;
             case "ExtraLibrary": spec.NupkgEntries.Add("lib/net10.0/Extra.dll"); break;
             case "SymbolsInsideThePackage": spec.NupkgEntries.Add($"lib/net10.0/{Id}.pdb"); break;
             case "LicenceMissing": spec.License = []; break;
@@ -112,6 +153,8 @@ public sealed class CheckPackageScriptTests
             case "SnupkgNuspecVersionDiffers": spec.SnupkgNuspecVersion = "0.1.1"; break;
             case "TwoPackages": spec.Nupkgs = 2; break;
             case "SymbolPackageMissing": spec.Snupkg = false; break;
+            case "SymbolPackageNamedForAnotherVersion": spec.SnupkgFileVersion = "0.1.1"; break;
+            case "ExtraFileInTheSymbolPackage": spec.SnupkgEntries.Add("lib/net10.0/Extra.pdb"); break;
             default: Assert.Fail("no such defect " + defect); break;
         }
 
@@ -173,7 +216,7 @@ public sealed class CheckPackageScriptTests
 
         if (spec.Snupkg)
         {
-            Zip(Path.Combine(directory, $"{Id}.{spec.FileVersion}.snupkg"), spec, [$"lib/net10.0/{Id}.pdb"], symbols: true);
+            Zip(Path.Combine(directory, $"{Id}.{spec.SnupkgFileVersion ?? spec.FileVersion}.snupkg"), spec, spec.SnupkgEntries, symbols: true);
         }
     }
 
@@ -228,13 +271,15 @@ public sealed class CheckPackageScriptTests
         }
 
         builder.AppendLine("    <dependencies>");
-        for (int group = 0; group < (spec.AddSecondGroup ? 2 : 1); group++)
+        for (int group = 0; group < (spec.NoGroup ? 0 : spec.AddSecondGroup ? 2 : 1); group++)
         {
-            builder.AppendLine(CultureInfo.InvariantCulture, $"      <group targetFramework=\"{(group == 0 ? "net10.0" : "net8.0")}\">");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"      {spec.BeforeTheGroup}<group targetFramework=\"{(group == 0 ? "net10.0" : "net8.0")}\">");
+            string before = spec.BeforeTheFirstDependency;
             foreach (string dependency in spec.Dependencies)
             {
                 string[] parts = dependency.Split(' ');
-                builder.AppendLine(CultureInfo.InvariantCulture, $"        <dependency id=\"{parts[0]}\" version=\"{parts[1]}\" exclude=\"Build,Analyzers\" />");
+                builder.AppendLine(CultureInfo.InvariantCulture, $"        {before}<dependency id=\"{parts[0]}\" version=\"{parts[1]}\" exclude=\"Build,Analyzers\" />");
+                before = string.Empty;
             }
 
             if (spec.ExtraDependencyTag is not null)

@@ -25,24 +25,23 @@ public sealed partial class WorkflowTests
         [.. Lines(text).Where(IsCode).Where(l => UsesKey().IsMatch(l) && !PinnedUses().IsMatch(l)).Select(l => "not pinned: " + l.Trim())];
 
     // The workflow-level permissions are exactly contents: read, no permission is write except id-token, and id-token: write exists
-    // exactly once, inside the publish job (idTokenAllowed), or nowhere (not allowed).
+    // exactly once, inside the publish job (idTokenAllowed), or nowhere (not allowed). Trailing comments and quotes are dropped first,
+    // so that neither hides a grant.
     private static List<string> PermissionProblems(string text, bool idTokenAllowed)
     {
         List<string> problems = [];
         string[] lines = Lines(text);
-        string[] head = lines[..Array.IndexOf(lines, "jobs:")];
-        string[] top = [.. head.SkipWhile(l => l != "permissions:").Skip(1).TakeWhile(l => !IsCode(l) || Indent(l) > 0).Where(IsCode)];
-        if (!top.SequenceEqual(["  contents: read"]))
+        if (!TopBlock(lines, "permissions:").SequenceEqual(["  contents: read"]))
         {
             problems.Add("the workflow-level permissions are not exactly contents: read");
         }
 
-        foreach (string line in lines.Where(IsCode).Where(l => WriteGrant().IsMatch(l) && l.Trim() != "id-token: write"))
+        foreach (string line in lines.Where(IsCode).Where(l => WriteGrant().IsMatch(Plain(l)) && Plain(l).Trim() != "id-token: write"))
         {
             problems.Add("a write permission other than id-token: " + line.Trim());
         }
 
-        int[] writes = [.. Enumerable.Range(0, lines.Length).Where(i => IsCode(lines[i]) && lines[i].Trim() == "id-token: write")];
+        int[] writes = [.. Enumerable.Range(0, lines.Length).Where(i => IsCode(lines[i]) && Plain(lines[i]).Trim() == "id-token: write")];
         if (!idTokenAllowed)
         {
             problems.AddRange(writes.Select(_ => "id-token: write in a workflow that must not have it"));
@@ -124,6 +123,10 @@ public sealed partial class WorkflowTests
             """,
     ];
 
+    // The keys of the publish job itself, in order. Any other (env, defaults, container, services, strategy) would change what runs beside
+    // the OIDC permission without changing a step.
+    private static readonly string[] PublishKeys = ["name", "needs", "if", "runs-on", "timeout-minutes", "environment", "permissions", "concurrency", "steps"];
+
     // The publish job needs the gates, runs only for a release event whose gates produced a version (the exact condition), uses the
     // production environment, serialises publishes in the group nuget-publish, runs exactly the listed steps (every line of each: see
     // PublishSteps) and the two allowed actions, and never checks out, restores, builds, packs, downloads code or runs package code.
@@ -133,6 +136,12 @@ public sealed partial class WorkflowTests
         string[] lines = Lines(text);
         (int start, int end) = JobRange(lines, "publish");
         string[] job = [.. lines[start..end].Where(IsCode)];
+        string[] keys = [.. job.Where(l => Indent(l) == 4).Select(l => l.Trim().Split(':')[0])];
+        if (!keys.SequenceEqual(PublishKeys))
+        {
+            problems.Add($"the publish job's keys are [{string.Join(", ", keys)}], expected [{string.Join(", ", PublishKeys)}]");
+        }
+
         if (!job.Contains("    environment: production"))
         {
             problems.Add("the publish job has no environment: production");
@@ -289,46 +298,72 @@ public sealed partial class WorkflowTests
         return runsOn.Length == 0 ? ["no runs-on"] : [.. runsOn.Where(r => r != "runs-on: ubuntu-24.04").Select(r => "not ubuntu-24.04: " + r)];
     }
 
-    // Every checkout drops the token from the local git configuration.
-    private static List<string> CheckoutProblems(string text)
+    // The inputs of every checkout step, per workflow. persist-credentials: false drops the token from the local git configuration.
+    private static readonly string[] CiCheckoutInputs = ["persist-credentials: false"];
+
+    private static readonly string[] ReleaseCheckoutInputs = ["fetch-depth: 0", "persist-credentials: false"];
+
+    // Every checkout step is exactly the pinned action with these inputs: another input (ref, repository, path) could build and publish
+    // something other than the commit that started the run.
+    private static List<string> CheckoutProblems(string text, string[] inputs)
     {
         string[] lines = Lines(text);
-        List<string> problems = [];
-        foreach (string job in JobNames(lines))
-        {
-            foreach (Step step in Steps(lines, JobRange(lines, job)).Where(s => s.Text.Contains("actions/checkout@", StringComparison.Ordinal)))
-            {
-                if (!step.Text.Contains("persist-credentials: false", StringComparison.Ordinal))
-                {
-                    problems.Add($"a checkout in {job} keeps credentials");
-                }
-            }
-        }
-
-        return problems;
+        string expected = string.Join('\n', ["      - uses: actions/checkout@<pin>", "        with:", .. inputs.Select(i => "          " + i)]);
+        return
+        [
+            .. JobNames(lines)
+                .SelectMany(job => Steps(lines, JobRange(lines, job))
+                    .Where(s => s.Text.Contains("actions/checkout@", StringComparison.Ordinal))
+                    .Where(s => string.Join('\n', s.Text.Split('\n').Select(l => PinComment().Replace(l, "@<pin>"))) != expected)
+                    .Select(s => $"a checkout in {job} is not exactly the expected step; found:\n{s.Text}")),
+        ];
     }
 
-    // ci.yml: push to main, pull request, manual. release.yml: a published release, manual. Never a tag trigger.
+    // ci.yml: every push to main, every pull request and a manual run. release.yml: a published release and a manual run. The whole on:
+    // block is compared, so that no filter can switch a run off and no other trigger, a tag among them, can appear.
+    private static readonly string[] CiTriggers = ["  push:", "    branches: [main]", "  pull_request:", "  workflow_dispatch:"];
+
+    private static readonly string[] ReleaseTriggers = ["  release:", "    types: [published]", "  workflow_dispatch:"];
+
     private static List<string> TriggerProblems(string text, string[] expected)
     {
+        string[] block = TopBlock(Lines(text), "on:");
+        return block.SequenceEqual(expected) ? [] : [$"the on: block is [{string.Join(" | ", block)}], expected [{string.Join(" | ", expected)}]"];
+    }
+
+    // The only conditions in each workflow, in order. A condition anywhere else would switch a job or a step off while the rules that
+    // look for its lines still found them.
+    private static readonly string[] CiConditions = ["        if: always()", "        if: always()"];
+
+    private static readonly string[] ReleaseConditions = ["        if: github.event_name == 'release'", PublishCondition];
+
+    private static List<string> ConditionProblems(string text, string[] expected)
+    {
+        string[] actual = [.. Lines(text).Where(IsCode).Where(l => ConditionKey().IsMatch(l))];
+        return actual.SequenceEqual(expected) ? [] : [$"the conditions are [{string.Join(" | ", actual.Select(l => l.Trim()))}], expected [{string.Join(" | ", expected.Select(l => l.Trim()))}]"];
+    }
+
+    // Each workflow sets bash once for every step, which GitHub then runs with -eo pipefail: without it a failing command on the left
+    // of a pipe passes. No job or step chooses another shell or other defaults. The workflow env, which every job inherits (the publish
+    // job among them), is exactly the two dotnet switches. A job's or a step's own env is not checked here, but neither workflow may
+    // name BASH_ENV (a file bash runs before each script) or SHELLOPTS (options bash starts with, noexec among them).
+    private static List<string> ShellAndEnvironmentProblems(string text)
+    {
         string[] lines = Lines(text);
-        string[] block = [.. lines.SkipWhile(l => l != "on:").Skip(1).TakeWhile(l => !IsCode(l) || Indent(l) > 0).Where(IsCode)];
-        string[] keys = [.. block.Where(l => Indent(l) == 2).Select(l => l.Trim().TrimEnd(':'))];
         List<string> problems = [];
-        if (!keys.SequenceEqual(expected))
+        if (!TopBlock(lines, "defaults:").SequenceEqual(["  run:", "    shell: bash"]) || lines.Where(IsCode).Count(l => DefaultsOrShellKey().IsMatch(l)) != 2)
         {
-            problems.Add($"the triggers are [{string.Join(", ", keys)}], expected [{string.Join(", ", expected)}]");
+            problems.Add("the shell is not set exactly once, as the workflow default shell: bash");
         }
 
-        if (block.Any(l => l.Contains("tags", StringComparison.Ordinal)))
+        if (!TopBlock(lines, "env:").SequenceEqual(["  DOTNET_NOLOGO: \"true\"", "  DOTNET_CLI_TELEMETRY_OPTOUT: \"true\""]))
         {
-            problems.Add("a tag trigger");
+            problems.Add("the workflow env is not exactly DOTNET_NOLOGO and DOTNET_CLI_TELEMETRY_OPTOUT");
         }
 
-        if (expected.Contains("release") && !block.Contains("    types: [published]"))
-        {
-            problems.Add("the release trigger is not types: [published]");
-        }
+        problems.AddRange(lines.Where(IsCode)
+            .Where(l => l.Contains("BASH_ENV", StringComparison.Ordinal) || l.Contains("SHELLOPTS", StringComparison.Ordinal))
+            .Select(l => "a variable that changes how bash runs a script: " + l.Trim()));
 
         return problems;
     }
@@ -409,21 +444,26 @@ public sealed partial class WorkflowTests
         "uses: actions/upload-artifact@<pin>",
     ];
 
-    // The job holds every line of `expected` in order, its vulnerable-package step ends in exit 1 and never in exit 0, and no line of the
-    // whole workflow lets a failure pass (continue-on-error, `|| true`, `set +e`): a step that is removed, reordered, loosened or made
-    // non-fatal must fail here, not run silently on GitHub.
-    private static List<string> PipelineProblems(string text, string job, string[] expected)
+    // The job holds every line of `expected` in order, and no line of the workflow says continue-on-error: a step that is removed,
+    // reordered or made non-fatal must fail here, not run silently on GitHub. What each script does is held by ScriptProblems, and a
+    // step switched off by a condition fails ConditionProblems.
+    private static List<string> PipelineProblems(string text, string job, string[] expected) =>
+        [.. OrderedProblems(Lines(text), job, expected), .. SwallowedFailures(text)];
+
+    // Every run: script of a workflow, in order and in full. Looking for expected lines is not enough: an added exit 0, `|| :` or
+    // set +o errexit, a log emptied before it is read, or a comment in a folded block leaves every one of them in place.
+    private static List<string> ScriptProblems(string text, string[] expected)
     {
-        string[] lines = Lines(text);
-        List<string> problems = OrderedProblems(lines, job, expected);
-        Step[] vulnerable = [.. Steps(lines, JobRange(lines, job)).Where(s => s.Text.Contains("--vulnerable", StringComparison.Ordinal))];
-        if (vulnerable.Length != 1 || !vulnerable[0].Text.Split('\n').Select(l => l.Trim()).Contains("exit 1") || vulnerable[0].Text.Contains("exit 0", StringComparison.Ordinal))
+        List<string> actual = Scripts(text);
+        for (int i = 0; i < Math.Max(actual.Count, expected.Length); i++)
         {
-            problems.Add($"{job}: the vulnerable-package step is not exactly one step that ends in exit 1 and never exit 0");
+            if (i >= actual.Count || i >= expected.Length || actual[i] != expected[i])
+            {
+                return [$"run script {i + 1} of {actual.Count} is not the expected one of {expected.Length}; found:\n{(i < actual.Count ? actual[i] : "none")}"];
+            }
         }
 
-        problems.AddRange(SwallowedFailures(text));
-        return problems;
+        return [];
     }
 
     // The job holds every line of `expected` in order.
@@ -448,10 +488,10 @@ public sealed partial class WorkflowTests
         return problems;
     }
 
-    // No line of the workflow lets a failure pass.
+    // No step or job of the workflow may fail without failing the run.
     private static IEnumerable<string> SwallowedFailures(string text) =>
         Lines(text).Where(IsCode)
-            .Where(l => new[] { "continue-on-error", "|| true", "||true", "set +e" }.Any(token => l.Contains(token, StringComparison.Ordinal)))
+            .Where(l => l.Contains("continue-on-error", StringComparison.Ordinal))
             .Select(l => "a line that lets a failure pass: " + l.Trim());
 
     // The second job of ci.yml, the large PostgreSQL tests: the same SDK band, restore and build, then one test run of its own that
@@ -706,17 +746,38 @@ public sealed partial class WorkflowTests
     }
 
     [TestMethod]
-    public void EveryCheckout_DoesNotPersistCredentials()
+    public void EveryCheckout_HasExactlyTheExpectedInputs_AndKeepsNoCredentials()
     {
-        Assert.IsEmpty(CheckoutProblems(Read("ci.yml")));
-        Assert.IsEmpty(CheckoutProblems(Read("release.yml")));
+        Assert.IsEmpty(CheckoutProblems(Read("ci.yml"), CiCheckoutInputs));
+        Assert.IsEmpty(CheckoutProblems(Read("release.yml"), ReleaseCheckoutInputs));
+    }
+
+    [TestMethod]
+    public void EveryRunScript_IsExactlyTheExpectedOne_InOrder()
+    {
+        Assert.IsEmpty(ScriptProblems(Read("ci.yml"), CiScripts));
+        Assert.IsEmpty(ScriptProblems(Read("release.yml"), ReleaseScripts));
     }
 
     [TestMethod]
     public void TheTriggers_AreThePushToMainPullRequestAndManualRunForCi_AndAPublishedReleaseAndManualRunForRelease()
     {
-        Assert.IsEmpty(TriggerProblems(Read("ci.yml"), ["push", "pull_request", "workflow_dispatch"]));
-        Assert.IsEmpty(TriggerProblems(Read("release.yml"), ["release", "workflow_dispatch"]));
+        Assert.IsEmpty(TriggerProblems(Read("ci.yml"), CiTriggers));
+        Assert.IsEmpty(TriggerProblems(Read("release.yml"), ReleaseTriggers));
+    }
+
+    [TestMethod]
+    public void NoJobOrStep_HasACondition_ExceptTheReleaseGuard_ThePublishJob_AndTheResultUploads()
+    {
+        Assert.IsEmpty(ConditionProblems(Read("ci.yml"), CiConditions));
+        Assert.IsEmpty(ConditionProblems(Read("release.yml"), ReleaseConditions));
+    }
+
+    [TestMethod]
+    public void EveryStep_RunsInTheDefaultBashShell_AndTheWorkflowEnvIsOnlyTheTwoDotnetSwitches()
+    {
+        Assert.IsEmpty(ShellAndEnvironmentProblems(Read("ci.yml")));
+        Assert.IsEmpty(ShellAndEnvironmentProblems(Read("release.yml")));
     }
 
     [TestMethod]
@@ -873,6 +934,35 @@ public sealed partial class WorkflowTests
     [DataRow("HeavyJobSkippedByACondition")]
     [DataRow("HeavyJobGainsPermissions")]
     [DataRow("HeavyJobBuildRemoved")]
+    [DataRow("ContentsWriteWithAComment")]
+    [DataRow("QuotedFlowStyleWriteInCi")]
+    [DataRow("PublishJobGainsEnv")]
+    [DataRow("PublishJobGainsDefaults")]
+    [DataRow("GatesTestSwitchedOff")]
+    [DataRow("GatesCheckThePackageSwitchedOff")]
+    [DataRow("GatesVulnerableCheckSwitchedOff")]
+    [DataRow("CiJobSwitchedOff")]
+    [DataRow("CiTestSwitchedOff")]
+    [DataRow("ReleaseDefaultShellRemoved")]
+    [DataRow("CiDefaultShellRemoved")]
+    [DataRow("CiStepShellWithoutPipefail")]
+    [DataRow("ReleaseEnvGainsBashEnv")]
+    [DataRow("CiPullRequestPathsIgnored")]
+    [DataRow("CiPushBranchChanged")]
+    [DataRow("CiTestListsOnly")]
+    [DataRow("CiTestEndsInOrColon")]
+    [DataRow("CiPackageCheckExitsZeroFirst")]
+    [DataRow("CiPackageCheckDropsErrexit")]
+    [DataRow("ReleaseSdkBandExitsZeroFirst")]
+    [DataRow("ReleaseVulnerableLogEmptied")]
+    [DataRow("CiCommentFoldsTheTestAway")]
+    [DataRow("ReleaseRunContinuedOnTheNextLine")]
+    [DataRow("PublishCommentFoldsThePushAway")]
+    [DataRow("CiCheckoutAnotherRef")]
+    [DataRow("ReleaseCheckoutAnotherRef")]
+    [DataRow("CiStepEnvGainsBashEnv")]
+    [DataRow("ReleaseJobEnvGainsBashEnv")]
+    [DataRow("ReleaseStepEnvGainsShellOpts")]
     public void TheRule_FailsWhenItsMutationIsApplied(string mutation)
     {
         (string original, string mutated, Func<string, List<string>> rule) = Mutation(mutation);
@@ -909,8 +999,8 @@ public sealed partial class WorkflowTests
             "AnotherSecret" => (release, release.Replace("user: ${{ secrets.NUGET_USER }}", "user: ${{ secrets.NUGET_USER }}\n          token: ${{ secrets.OTHER_TOKEN }}", StringComparison.Ordinal), t => SecretProblems(t, true)),
             "SecretInCi" => (ci, ci.Replace("DOTNET_NOLOGO: \"true\"", "DOTNET_NOLOGO: \"true\"\n  EXTRA: ${{ secrets.NUGET_USER }}", StringComparison.Ordinal), t => SecretProblems(t, false)),
             "WindowsRunner" => (ci, ReplaceFirst(ci, "runs-on: ubuntu-24.04", "runs-on: windows-latest"), RunnerProblems),
-            "CredentialsKept" => (release, ReplaceFirst(release, "persist-credentials: false", "persist-credentials: true"), CheckoutProblems),
-            "TagTrigger" => (release, release.Replace("  release:\n    types: [published]\n", "  push:\n    tags: [\"v*\"]\n", StringComparison.Ordinal), t => TriggerProblems(t, ["release", "workflow_dispatch"])),
+            "CredentialsKept" => (release, ReplaceFirst(release, "persist-credentials: false", "persist-credentials: true"), t => CheckoutProblems(t, ReleaseCheckoutInputs)),
+            "TagTrigger" => (release, release.Replace("  release:\n    types: [published]\n", "  push:\n    tags: [\"v*\"]\n", StringComparison.Ordinal), t => TriggerProblems(t, ReleaseTriggers)),
             "VersionOverride" => (release, release.Replace("-o artifacts/packages /p:RepositoryCommit", "-o artifacts/packages /p:Version=9.9.9 /p:RepositoryCommit", StringComparison.Ordinal), VersionProblems),
             "MainGuardRemoved" => (release, release.Replace(ancestor, "git log --oneline -1", StringComparison.Ordinal), MainGuardProblems),
             "PublishConditionAlwaysTrue" => (release, release.Replace(PublishCondition, PublishCondition + " || always()", StringComparison.Ordinal), PublishJobProblems),
@@ -973,6 +1063,35 @@ public sealed partial class WorkflowTests
             "HeavyJobGainsPermissions" => (ci, ci.Replace("    name: Large PostgreSQL tests\n", "    name: Large PostgreSQL tests\n    permissions:\n      packages: read\n", StringComparison.Ordinal), HeavyJobProblems),
             "HeavyJobBuildRemoved" => (ci, RemoveStep(ci, "postgres-heavy", "- name: Build"), HeavyJobProblems),
             "MainGuardHeadCheckRemoved" => (release, release.Replace("if [[ \"$(git rev-parse HEAD)\" != \"$GITHUB_SHA\" ]]; then", "if false; then", StringComparison.Ordinal), MainGuardProblems),
+            "ContentsWriteWithAComment" => (release, release.Replace("      contents: read\n      id-token: write", "      contents: write # needed\n      id-token: write", StringComparison.Ordinal), t => PermissionProblems(t, true)),
+            "QuotedFlowStyleWriteInCi" => (ci, ci.Replace("    name: Build, test and pack\n", "    name: Build, test and pack\n    permissions: { contents: \"write\" }\n", StringComparison.Ordinal), t => PermissionProblems(t, false)),
+            "PublishJobGainsEnv" => (release, release.Replace("    environment: production\n", "    environment: production\n    env:\n      BASH_ENV: packages/env.sh\n", StringComparison.Ordinal), PublishJobProblems),
+            "PublishJobGainsDefaults" => (release, release.Replace("    environment: production\n", "    environment: production\n    defaults:\n      run:\n        shell: bash {0}\n", StringComparison.Ordinal), PublishJobProblems),
+            "GatesTestSwitchedOff" => (release, release.Replace("      - name: Test\n", "      - name: Test\n        if: false\n", StringComparison.Ordinal), t => ConditionProblems(t, ReleaseConditions)),
+            "GatesCheckThePackageSwitchedOff" => (release, release.Replace("      - name: Check the package\n", "      - name: Check the package\n        if: false\n", StringComparison.Ordinal), t => ConditionProblems(t, ReleaseConditions)),
+            "GatesVulnerableCheckSwitchedOff" => (release, release.Replace("      - name: Check for vulnerable packages\n", "      - name: Check for vulnerable packages\n        if: false\n", StringComparison.Ordinal), t => ConditionProblems(t, ReleaseConditions)),
+            "CiJobSwitchedOff" => (ci, ci.Replace("    name: Build, test and pack\n", "    name: Build, test and pack\n    if: github.event_name == 'never'\n", StringComparison.Ordinal), t => ConditionProblems(t, CiConditions)),
+            "CiTestSwitchedOff" => (ci, ci.Replace("      - name: Test\n", "      - name: Test\n        if: false\n", StringComparison.Ordinal), t => ConditionProblems(t, CiConditions)),
+            "ReleaseDefaultShellRemoved" => (release, release.Replace("defaults:\n  run:\n    shell: bash\n", string.Empty, StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "CiDefaultShellRemoved" => (ci, ci.Replace("defaults:\n  run:\n    shell: bash\n", string.Empty, StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "CiStepShellWithoutPipefail" => (ci, ci.Replace("      - name: Check for vulnerable packages\n", "      - name: Check for vulnerable packages\n        shell: bash {0}\n", StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "ReleaseEnvGainsBashEnv" => (release, release.Replace("  DOTNET_NOLOGO: \"true\"\n", "  BASH_ENV: packages/env.sh\n  DOTNET_NOLOGO: \"true\"\n", StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "CiPullRequestPathsIgnored" => (ci, ci.Replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['**']\n", StringComparison.Ordinal), t => TriggerProblems(t, CiTriggers)),
+            "CiPushBranchChanged" => (ci, ci.Replace("    branches: [main]\n", "    branches: [never]\n", StringComparison.Ordinal), t => TriggerProblems(t, CiTriggers)),
+            "CiTestListsOnly" => (ci, ci.Replace("--results-directory TestResults\n", "--results-directory TestResults\n          --list-tests\n", StringComparison.Ordinal), t => ScriptProblems(t, CiScripts)),
+            "CiTestEndsInOrColon" => (ci, ci.Replace("--results-directory TestResults\n", "--results-directory TestResults\n          || :\n", StringComparison.Ordinal), t => ScriptProblems(t, CiScripts)),
+            "CiPackageCheckExitsZeroFirst" => (ci, ci.Replace("      - name: Pack and check the package\n        run: |\n", "      - name: Pack and check the package\n        run: |\n          exit 0\n", StringComparison.Ordinal), t => ScriptProblems(t, CiScripts)),
+            "CiPackageCheckDropsErrexit" => (ci, ci.Replace("      - name: Pack and check the package\n        run: |\n", "      - name: Pack and check the package\n        run: |\n          set +o errexit\n", StringComparison.Ordinal), t => ScriptProblems(t, CiScripts)),
+            "ReleaseSdkBandExitsZeroFirst" => (release, release.Replace("      - name: Check SDK band\n        run: |\n", "      - name: Check SDK band\n        run: |\n          exit 0\n", StringComparison.Ordinal), t => ScriptProblems(t, ReleaseScripts)),
+            "ReleaseVulnerableLogEmptied" => (release, release.Replace("          if grep -q", "          : > \"$RUNNER_TEMP/vulnerable.log\"\n          if grep -q", StringComparison.Ordinal), t => ScriptProblems(t, ReleaseScripts)),
+            "CiCommentFoldsTheTestAway" => (ci, ci.Replace("      - name: Test\n        run: >\n", "      - name: Test\n        run: >\n          # the whole suite\n", StringComparison.Ordinal), t => ScriptProblems(t, CiScripts)),
+            "ReleaseRunContinuedOnTheNextLine" => (release, release.Replace("-c Release --no-restore\n", "-c Release --no-restore\n          || :\n", StringComparison.Ordinal), t => ScriptProblems(t, ReleaseScripts)),
+            "PublishCommentFoldsThePushAway" => (release, release.Replace("        run: >\n          dotnet nuget push", "        run: >\n          # push\n          dotnet nuget push", StringComparison.Ordinal), t => ScriptProblems(t, ReleaseScripts)),
+            "CiCheckoutAnotherRef" => (ci, ci.Replace("          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n", StringComparison.Ordinal), t => CheckoutProblems(t, CiCheckoutInputs)),
+            "ReleaseCheckoutAnotherRef" => (release, release.Replace("          fetch-depth: 0\n", "          fetch-depth: 0\n          ref: main\n", StringComparison.Ordinal), t => CheckoutProblems(t, ReleaseCheckoutInputs)),
+            "CiStepEnvGainsBashEnv" => (ci, ci.Replace("      - name: Test\n", "      - name: Test\n        env:\n          BASH_ENV: ./x.sh\n", StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "ReleaseJobEnvGainsBashEnv" => (release, release.Replace("    name: Release gates\n", "    name: Release gates\n    env:\n      BASH_ENV: ./x.sh\n", StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "ReleaseStepEnvGainsShellOpts" => (release, release.Replace("          PACKAGE_VERSION:", "          SHELLOPTS: noexec\n          PACKAGE_VERSION:", StringComparison.Ordinal), ShellAndEnvironmentProblems),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, "no such mutation"),
         };
     }
@@ -989,6 +1108,14 @@ public sealed partial class WorkflowTests
 
     // A line that is neither blank nor a comment. A shell comment inside a run block is a comment here too.
     private static bool IsCode(string line) => line.Trim().Length > 0 && !IsComment(line);
+
+    // The code lines indented under a top-level key; none when the key is missing or has a value on its own line.
+    private static string[] TopBlock(string[] lines, string key) =>
+        [.. lines.SkipWhile(l => l != key).Skip(1).TakeWhile(l => !IsCode(l) || Indent(l) > 0).Where(IsCode)];
+
+    // A line without its trailing comment and its quotes.
+    private static string Plain(string line) =>
+        TrailingComment().Replace(line, string.Empty).Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal);
 
     private static string ReplaceFirst(string text, string find, string replacement)
     {
@@ -1068,38 +1195,43 @@ public sealed partial class WorkflowTests
         return string.Join('\n', moved);
     }
 
-    // The scripts of the run: keys, block scalars included. Raw lines, so a shell comment in a script counts.
-    private static List<string> RunBlocks(string[] lines)
+    // Each run: key of a step: what its own line holds (a block indicator or a command) and the raw lines under it, which YAML reads as
+    // the block, or joins to the command. The run: under defaults: is a setting, not a script.
+    private static List<(string Head, string[] Body)> RunValues(string[] lines)
     {
-        List<string> blocks = [];
+        List<(string, string[])> values = [];
         for (int i = 0; i < lines.Length; i++)
         {
             Match key = RunKey().Match(lines[i]);
-            if (!key.Success)
+            if (!key.Success || (i > 0 && lines[i - 1].Trim() == "defaults:"))
             {
                 continue;
             }
 
             int keyColumn = key.Groups["column"].Length;
-            string rest = key.Groups["rest"].Value.Trim();
-            if (rest.Length > 0 && (rest[0] == '|' || rest[0] == '>'))
+            int end = i + 1;
+            while (end < lines.Length && (lines[end].Trim().Length == 0 || Indent(lines[end]) > keyColumn))
             {
-                int end = i + 1;
-                while (end < lines.Length && (lines[end].Trim().Length == 0 || Indent(lines[end]) > keyColumn))
-                {
-                    end++;
-                }
+                end++;
+            }
 
-                blocks.Add(string.Join('\n', lines[(i + 1)..end]));
-            }
-            else
-            {
-                blocks.Add(rest);
-            }
+            values.Add((key.Groups["rest"].Value.Trim(), lines[(i + 1)..end]));
         }
 
-        return blocks;
+        return values;
     }
+
+    // The text of the run: scripts. Raw lines, so a shell comment in a script counts.
+    private static List<string> RunBlocks(string[] lines) =>
+        [.. RunValues(lines).Select(v => string.Join('\n', v.Head is ['|' or '>', ..] ? v.Body : [v.Head, .. v.Body]))];
+
+    // The run: values in a form that can be compared: the key's line, then the lines under it without their common indentation.
+    private static List<string> Scripts(string text) =>
+        [.. RunValues(Lines(text)).Select(v =>
+        {
+            int indent = v.Body.Where(l => l.Trim().Length > 0).Select(Indent).DefaultIfEmpty(0).Min();
+            return string.Join('\n', [v.Head, .. v.Body.Select(l => l.Length >= indent ? l[indent..] : string.Empty)]).TrimEnd();
+        })];
 
     [GeneratedRegex(@"^\s*(-\s+)?uses:")]
     private static partial Regex UsesKey();
@@ -1108,7 +1240,7 @@ public sealed partial class WorkflowTests
     [GeneratedRegex(@"^\s*(-\s+)?uses:\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")]
     private static partial Regex PinnedUses();
 
-    [GeneratedRegex(@"^(?<column>\s*(-\s+)?)run:(?<rest>.*)$")]
+    [GeneratedRegex(@"^(?<column>\s*(-\s+)?)[""']?run[""']?\s*:(?<rest>.*)$")]
     private static partial Regex RunKey();
 
     // The commit and version comment of a pinned action, which the pipeline and publish-step texts replace with <pin>.
@@ -1118,8 +1250,18 @@ public sealed partial class WorkflowTests
     [GeneratedRegex(@"\|\s*(ba)?sh(\s|$)|\beval\b")]
     private static partial Regex PipeToShell();
 
-    [GeneratedRegex(@":\s*write(-all)?\s*$")]
+    [GeneratedRegex(@":\s*write(-all)?\s*([,}]|$)")]
     private static partial Regex WriteGrant();
+
+    [GeneratedRegex(@"\s#.*$")]
+    private static partial Regex TrailingComment();
+
+    // An if: key in block or flow style, quoted or not. A shell "if" has no colon after it.
+    [GeneratedRegex(@"(^\s*(-\s+)?|[{,]\s*)[""']?if[""']?\s*:")]
+    private static partial Regex ConditionKey();
+
+    [GeneratedRegex(@"(^\s*(-\s+)?|[{,]\s*)[""']?(defaults|shell)[""']?\s*:")]
+    private static partial Regex DefaultsOrShellKey();
 
     [GeneratedRegex(@"\bsecrets\b(?!\.NUGET_USER\b)")]
     private static partial Regex OtherSecret();

@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing documentation
 
-Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. The version is 0.1.0 and it **has not been published**, so these pages describe the source in this repository.
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. Version 0.1.0 is published on nuget.org. These pages describe the source in this repository, which has [changes that are not in 0.1.0](compatibility-and-versioning.md#after-010-not-in-the-published-package).
 
 Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
 

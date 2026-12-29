@@ -26,7 +26,7 @@
     <RepositoryUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</PackageProjectUrl>
-    <!-- No EnablePackageValidation and no PackageValidationBaselineVersion: nothing is published yet, and the baseline is a release-checklist step. -->
+    <!-- No EnablePackageValidation and no PackageValidationBaselineVersion: 0.1.0 is published, but setting it as the baseline is a release-checklist step that has not been done. -->
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>

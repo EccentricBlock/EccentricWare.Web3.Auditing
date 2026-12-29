@@ -14,7 +14,7 @@
 #     LICENSE and README.md are the repository's LICENSE and src/EccentricWare.Web3.Auditing/README.md, byte for byte; the
 #     .snupkg holds nothing but the pdb and package metadata;
 #   - the .nupkg nuspec declares the licence expression GPL-3.0-only and has no packageTypes element.
-# Any other result prints what differs to stderr and exits 1. Needs bash, unzip, sed, grep, diff and cmp.
+# Any other result prints what differs to stderr and exits 1. Needs bash, unzip, sed, grep, wc, diff and cmp.
 set -euo pipefail
 
 die() {
@@ -95,16 +95,19 @@ fi
 
 # The dependency group of the .nupkg: one group for net10.0 and exactly the three approved packages. Every <dependency> tag
 # must be one the sed expression reads (id first, then version), so a tag in another shape cannot slip past it.
-groups="$(grep -c '<group ' <<<"$nuspec" || true)"
-tags="$(grep -c '<dependency ' <<<"$nuspec" || true)"
-if [[ "$groups" != 1 ]] || ! grep -q '<group targetFramework="net10.0">' <<<"$nuspec"; then
+# The counts are compared as numbers, because some wc pad them with spaces. Occurrences are counted, not lines: two
+# tags on one line, or a tag broken after its name, are still counted. "|| true" lets a
+# count of none reach the message below (grep then fails, and pipefail would end the script without one).
+groups="$(grep -oE '<group([[:space:]/>]|$)' <<<"$nuspec" | wc -l || true)"
+tags="$(grep -oE '<dependency([[:space:]/>]|$)' <<<"$nuspec" | wc -l || true)"
+if ((groups != 1)) || ! grep -q '<group targetFramework="net10.0">' <<<"$nuspec"; then
   die "the nuspec must have exactly one dependency group, for net10.0"
 fi
 found="$(sed -n 's:.*<dependency id="\([^"]*\)" version="\([^"]*\)".*:\1 \2:p' <<<"$nuspec" | LC_ALL=C sort)"
 expected="Microsoft.EntityFrameworkCore $ef_version
 Microsoft.EntityFrameworkCore.Relational $ef_version
 Microsoft.Extensions.Logging.Abstractions $logging_version"
-[[ "$tags" == 3 && "$found" == "$expected" ]] || die "the nuspec dependencies are not exactly Microsoft.EntityFrameworkCore and Microsoft.EntityFrameworkCore.Relational at $ef_version and Microsoft.Extensions.Logging.Abstractions at $logging_version; found:
+((tags == 3)) && [[ "$found" == "$expected" ]] || die "the nuspec dependencies are not exactly Microsoft.EntityFrameworkCore and Microsoft.EntityFrameworkCore.Relational at $ef_version and Microsoft.Extensions.Logging.Abstractions at $logging_version; found:
 $found"
 
 echo "Package OK: $(basename "$nupkg") and $(basename "$snupkg") (version $version, dependencies exactly the two EF Core packages at $ef_version and Microsoft.Extensions.Logging.Abstractions at $logging_version)"

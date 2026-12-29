@@ -45,7 +45,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <para>
 /// <b>Uncertain saves are resolved once.</b> Any exception from the save or, with the strict PostgreSQL check, from its COMMIT (a
 /// primary key violation, a timeout, a lost connection, cancellation after the save began) is followed by one read of the row on a
-/// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. A stored record equal to this event's canonical
+/// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. That read ignores the model's query
+/// filters, so a filter cannot hide the stored row from it. A stored record equal to this event's canonical
 /// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
 /// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the failed save may have committed. Records are
@@ -54,7 +55,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// UNKNOWN until the host has created the schema with its own migrations. A host acts only on a COMMITTED receipt.
 /// </para>
 /// <para>
-/// <b>Nothing stored.</b> A failure before the save began (the factory, the connection, the transaction, the durability check) is
+/// <b>Nothing stored.</b> A failure before the save began (the factory, the context's first use, which runs the host's
+/// <c>OnConfiguring</c> and <c>OnModelCreating</c>, the connection, the transaction, the durability check) is
 /// FAILED with <see cref="AuditReceiptReason.StorageUnavailable"/>; a cancelled token before the save began is FAILED with
 /// <see cref="AuditReceiptReason.Cancelled"/>; a write beyond the admission limit is FAILED with
 /// <see cref="AuditReceiptReason.Saturated"/>, without touching the database. So that a connection that cannot be opened is such a
@@ -70,9 +72,20 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
 /// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
-/// context whose model lacks <see cref="Web3AuditRecord"/>, a context with no provider configured and a provider that does not support
-/// transactions (for example the in-memory provider) throw <see cref="InvalidOperationException"/> through the returned value task. In every case
+/// context that EF Core reports as enlisted in a <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>, looked at
+/// after the connection is opened and before the save), a
+/// context whose model lacks <see cref="Web3AuditRecord"/> and a context with no provider configured throw
+/// <see cref="InvalidOperationException"/> through the returned value task. So does
+/// any <see cref="InvalidOperationException"/> from the host's <c>OnConfiguring</c> or <c>OnModelCreating</c>. A
+/// <see cref="MissingMemberException"/> from the first use of the context is thrown as it is (a trimmed application with no compiled
+/// model can raise one); any other exception there is taken for a failure and not a misconfiguration, and is a receipt. In every case
 /// nothing is stored. The writer never creates the schema, migrates or defines a context, and never calls <c>Task.Run</c>.
+/// </para>
+/// <para>
+/// <b>The in-memory provider</b> does not throw. The writer cannot set its command
+/// timeout there, so a write that reaches that step is FAILED with <see cref="AuditReceiptReason.StorageUnavailable"/> (or
+/// <see cref="AuditReceiptReason.Cancelled"/> if the token was cancelled) and nothing is stored. Other providers that are not
+/// relational were not run; if one cannot build the model and reports that as an <see cref="InvalidOperationException"/>, the writer lets it through.
 /// </para>
 /// <para>
 /// <b>Diagnostics.</b> With <see cref="EfAuditWriterOptions.Logger"/> set, it logs a warning for an UNKNOWN receipt, for a write
@@ -194,9 +207,10 @@ public sealed class EfAuditWriter<
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
-    /// task: the factory returned a context that already has a transaction, the context's model lacks <see cref="Web3AuditRecord"/>,
-    /// the context has no provider configured, or the provider does not support transactions. Nothing was stored.
+    /// task: the factory returned a context that already has a transaction, or is one that EF Core reports as enlisted in a
+    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, or the context has no provider configured. Nothing was stored.
     /// </exception>
+    /// <exception cref="MissingMemberException">Through the returned task: the first use of the context raised it, as it can in a trimmed application with no compiled model. Nothing was stored.</exception>
     public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -301,14 +315,24 @@ public sealed class EfAuditWriter<
         PostgresSave? postgres = null;
         try
         {
-            if (context.Database.CurrentTransaction is not null)
+            // The first use of the context: EF Core runs the host's OnConfiguring and OnModelCreating here and not in the factory, so
+            // a failure of theirs stored nothing. An InvalidOperationException is how a misconfiguration shows and a
+            // MissingMemberException is how trimming can, which no retry mends: both stay loud.
+            try
             {
-                throw new InvalidOperationException("The context from the factory already has a transaction. An independent audit write needs a clean context outside any business transaction.");
-            }
+                if (context.Database.CurrentTransaction is not null)
+                {
+                    throw new InvalidOperationException("The context from the factory already has a transaction. An independent audit write needs a clean context outside any business transaction.");
+                }
 
-            if (context.Model.FindEntityType(typeof(Web3AuditRecord)) is null)
+                if (context.Model.FindEntityType(typeof(Web3AuditRecord)) is null)
+                {
+                    throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
+                }
+            }
+            catch (Exception ex) when (ex is not (InvalidOperationException or MissingMemberException))
             {
-                throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
+                return NothingStored(entry, ex, ct);
             }
 
             // Everything up to the save is pre-dispatch: a failure here stored nothing. The row is built once; its record text is
@@ -316,6 +340,10 @@ public sealed class EfAuditWriter<
             try
             {
                 context.Database.SetCommandTimeout(_commandTimeoutSeconds);
+
+                // A host's Always would put the one INSERT in a transaction, whose BEGIN (SQLite) and COMMIT (PostgreSQL) the command
+                // timeout does not reach. A pooled context gets the host's setting back when it is returned, as for the timeout.
+                context.Database.AutoTransactionBehavior = AutoTransactionBehavior.WhenNeeded;
 
                 // Opened here and not by the save, so that a connection that cannot be had stored nothing. EF Core runs this call
                 // through the context's execution strategy, so a host that retries keeps its retries of the opening.
@@ -345,6 +373,14 @@ public sealed class EfAuditWriter<
             catch (Exception ex)
             {
                 return NothingStored(entry, ex, ct);
+            }
+
+            // A transaction the context is enlisted in would take the row with its rollback, whatever the save reported. Looked at
+            // after the opening, so that an enlistment made as the connection opened is seen too, and outside the catch above, which
+            // would report this misconfiguration as a storage failure.
+            if (context.Database.GetEnlistedTransaction() is not null)
+            {
+                throw new InvalidOperationException("The context from the factory is enlisted in a System.Transactions transaction. An independent audit write must not join it. Return a context on a connection of its own that is not enlisted.");
             }
 
             try

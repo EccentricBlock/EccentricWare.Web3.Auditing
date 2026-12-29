@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
@@ -39,6 +40,43 @@ internal sealed class SchemaContext(DbContextOptions<SchemaContext> options, str
     private sealed class PerSchema : IModelCacheKeyFactory
     {
         public object Create(DbContext context, bool designTime) => (context.GetType(), ((SchemaContext)context)._schema, designTime);
+    }
+}
+
+/// <summary>One more way a host maps the audit entity, applied after <c>AddWeb3Auditing</c>.</summary>
+internal interface IAuditMapping
+{
+    static abstract void Map(EntityTypeBuilder<Web3AuditRecord> record);
+}
+
+/// <summary>A scope column declared as bytes by its provider type alone, so that no converter shows on the property itself.</summary>
+internal sealed class ScopeAsBytes : IAuditMapping
+{
+    public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property(r => r.Scope).HasConversion<byte[]>();
+}
+
+/// <summary>
+/// A context type for each <see cref="IAuditMapping"/>, so that a test needs no <c>ReplaceService</c>: each replaced service costs EF
+/// Core an internal service provider, and it refuses to build more than twenty in a process.
+/// </summary>
+internal sealed class MappedContext<TMapping>(DbContextOptions<MappedContext<TMapping>> options) : DbContext(options)
+    where TMapping : IAuditMapping
+{
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.AddWeb3Auditing();
+        TMapping.Map(modelBuilder.Entity<Web3AuditRecord>());
+    }
+}
+
+internal sealed class MappedFactory<TMapping>(Action<DbContextOptionsBuilder<MappedContext<TMapping>>> provider) : IDbContextFactory<MappedContext<TMapping>>
+    where TMapping : IAuditMapping
+{
+    public MappedContext<TMapping> CreateDbContext()
+    {
+        DbContextOptionsBuilder<MappedContext<TMapping>> builder = new();
+        provider(builder);
+        return new(builder.Options);
     }
 }
 

@@ -21,7 +21,10 @@ public enum AuditReadStatus
     /// <summary>The caller's token was cancelled.</summary>
     Cancelled = 4,
 
-    /// <summary>The cursor is not one this package produced for this kind of query.</summary>
+    /// <summary>
+    /// The cursor is not a well-formed cursor for this kind of query. A cursor is not signed, so one that was changed and is still
+    /// well formed is accepted, and selects another position in the call's scope.
+    /// </summary>
     InvalidCursor = 5,
 
     /// <summary>A stored row is not one this package writes. Nothing of the page is returned.</summary>
@@ -33,7 +36,7 @@ public enum AuditReadStatus
     /// <summary>The database returned a row that does not match the request exactly, for example through a case-insensitive column. Nothing of the page is returned.</summary>
     IntegrityViolation = 8,
 
-    /// <summary>The factory, the connection or the query failed.</summary>
+    /// <summary>The factory, the context's first use (the host's <c>OnConfiguring</c> and <c>OnModelCreating</c>), the connection or the query failed.</summary>
     StorageUnavailable = 9,
 }
 

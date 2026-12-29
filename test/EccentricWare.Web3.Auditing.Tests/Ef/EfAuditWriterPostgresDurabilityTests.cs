@@ -679,6 +679,24 @@ public sealed class EfAuditWriterPostgresDurabilityTests
         Assert.IsEmpty(await pg.RecordsAsync(Token));
     }
 
+    // Without the strict check the writer sends one INSERT, which commits itself, so CommandTimeout covers the COMMIT. It does so also
+    // for a host context that asks for a transaction always.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    public async Task ACommitThatDoesNotEnd_WithoutTheStrictCheck_IsEndedByTheCommandTimeout_AlsoWhenTheContextAlwaysWantsATransaction()
+    {
+        await using PostgresScope pg = await OwnDatabaseAsync();
+        await AtCommitAsync(pg, "PERFORM pg_catalog.pg_sleep(600)");
+        TestContextFactory factory = WithoutAProviderTimeout(pg);
+        factory.OnCreated = context => context.Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(1) });
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token).AsTask().WaitAsync(Long, Token);
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), Of(receipt));
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
+    }
+
     // The timeout also feeds the settings read and the timer around the COMMIT, so the largest one the options accept is tried.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -79,8 +80,13 @@ internal sealed class AuditReadPlan
             ?? throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
 
         // The pages are read with the reader's own commands, which apply neither of these. Refusing is safer than silently reading
-        // rows a host's filter would hide.
-        if (entity.GetDeclaredQueryFilters().Count > 0 || entity.GetProperties().Any(p => p.GetValueConverter() is not null))
+        // rows a host's filter would hide. A converter the host named shows on the property. A conversion declared by the provider type
+        // alone, or added for a column type, is looked for on the reader's own columns alone: EF Core converts some types by default
+        // (an enum, a Uri), and a host's own property of one is nothing the reader reads.
+        if (entity.GetDeclaredQueryFilters().Count > 0
+            || entity.GetProperties().Any(p => p.GetValueConverter() is not null)
+            || Properties.Any(name => entity.FindProperty(name) is { } property
+                && ColumnConverts(property.GetTypeMapping, property.ClrType, property.GetProviderClrType(), RuntimeFeature.IsDynamicCodeSupported)))
         {
             throw new InvalidOperationException("The reader does not apply query filters or value converters: Web3AuditRecord must be mapped without them.");
         }
@@ -95,6 +101,27 @@ internal sealed class AuditReadPlan
                 entity.FindProperty(property)?.GetColumnName(store) ?? throw new InvalidOperationException("A property of Web3AuditRecord is not mapped to a column."))),
         ];
         return new AuditReadPlan(postgres, new AuditTableNames(sql.DelimitIdentifier(table, schema), columns));
+    }
+
+    // Whether the column is converted. The model itself holds a declared provider type, so one other than the property's own, or than
+    // its nullable form, needs no type mapping. What EF Core adds for a column type shows on the mapping alone. A compiled model
+    // generated without the Native AOT option stores none, and where code cannot be generated none can be built, which EF Core reports
+    // as an InvalidOperationException: the column is then taken as unconverted, so that such a host can read.
+    internal static bool ColumnConverts(Func<CoreTypeMapping> mapping, Type clrType, Type? providerType, bool dynamicCodeSupported)
+    {
+        if (providerType is not null && (Nullable.GetUnderlyingType(providerType) ?? providerType) != clrType)
+        {
+            return true;
+        }
+
+        try
+        {
+            return mapping().Converter is not null;
+        }
+        catch (InvalidOperationException) when (!dynamicCodeSupported)
+        {
+            return false;
+        }
     }
 
     // Both providers compare row values, which follow each column's own collation as ORDER BY does. PostgreSQL takes positional

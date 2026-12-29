@@ -5,6 +5,7 @@ using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
@@ -317,6 +318,44 @@ public sealed class EfAuditReaderPostgresOnlyTests
         CollectionAssert.AreEqual(new[] { "evt-4", "evt-3", "evt-2", "evt-1", "evt-0" }, byTime);
         CollectionAssert.AreEqual(new[] { "evt-2", "evt-0", "evt-4", "evt-1", "evt-3" }, byOperation);
         CollectionAssert.AreEqual(byTime, validated.Select(e => e.EventId).ToList());
+    }
+
+    // The table made from such a model holds bytes, the writer writes to it, and the reader's own commands, which bind text, could not
+    // read it: the host is told that the mapping is at fault, not that the database is unavailable.
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task AColumnConvertedByItsProviderTypeAlone_IsRefused_NotReportedAsUnavailableStorage()
+    {
+        PostgresScope empty = await PostgresFixture.Durable.EmptyScopeAsync(Token);
+        await using PostgresReadHost host = new(empty, empty.ConnectionString);
+        MappedFactory<ScopeAsBytes> factory = new(b => b.UseNpgsql(empty.ConnectionString));
+        await using (MappedContext<ScopeAsBytes> context = factory.CreateDbContext())
+        {
+            await context.Database.EnsureCreatedAsync(Token);
+        }
+
+        EfAuditWriter<MappedContext<ScopeAsBytes>> writer = new(factory, new EfAuditWriterOptions());
+        Assert.AreEqual(AuditReceiptStatus.Accepted, (await writer.WriteAsync(ReadEvents.Decision("tenant-a", "evt-1"), Token)).Status);
+        EfAuditReader<MappedContext<ScopeAsBytes>> reader = new(factory, new EfAuditReaderOptions());
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await reader.ReadEventAsync("tenant-a", "evt-1", Token));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await reader.ReadRowsByTimeAsync("tenant-a", From, To, cancellationToken: Token));
+    }
+
+    // A column type for which EF Core adds a converter is refused like a converter the model names.
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task AColumnTypeThatMakesEfConvertAColumn_IsRefused()
+    {
+        await using PostgresReadHost host = await SeededAsync();
+        EfAuditReader<MappedContext<OrdinalAsBigint>> reader = new(new MappedFactory<OrdinalAsBigint>(b => b.UseNpgsql(host.Pg.ConnectionString)), new EfAuditReaderOptions());
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await reader.ReadEventAsync(host.Scope, "evt-1", Token));
+    }
+
+    private sealed class OrdinalAsBigint : IAuditMapping
+    {
+        public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property(r => r.ItemOrdinal).HasColumnType("bigint");
     }
 
     private sealed class LetterColumns(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)

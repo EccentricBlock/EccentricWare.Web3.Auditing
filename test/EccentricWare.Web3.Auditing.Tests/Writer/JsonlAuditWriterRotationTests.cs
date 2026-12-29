@@ -279,7 +279,7 @@ public sealed class JsonlAuditWriterRotationTests
     {
         using JsonlHarness harness = JsonlHarness.Create(Limits(Line, Line));
         string arabicIndic = "audit-\u0662\u0660\u0662\u0666\u0660\u0661\u0660\u0661T\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660Z-\u0660\u0660\u0660\u0660\u0660\u0661.jsonl";
-        string[] others = [arabicIndic, "audit-notes.jsonl", "audit-20260101T000000000Z-1.jsonl", "audit-20260101T000000000Z-000001.jsonl.bak", "other.jsonl", "audit-20260101T000000000Z-000001.txt", "AUDIT-20260101T000000000Z-000001.jsonl"];
+        string[] others = [arabicIndic, "audit-notes.jsonl", "audit-20260101T000000000Z-1.jsonl", "audit-20260101T000000000Z-000001.jsonl.bak", "other.jsonl", "audit-20260101T000000000Z-000001.txt", "AUDIT-20260101T000000000Z-000001.jsonl", "audit-copy-of-audit-20260101T000000000Z-000001.jsonl", "audit-20260101T000000000Z-000001.jsonl.old.jsonl"];
         foreach (string name in others)
         {
             File.WriteAllText(harness.Directory.Combine(name), "keep me");
