@@ -9,6 +9,7 @@ The public API, the canonical record, the schema version and the audit table are
 ### What a host must do
 
 - **On a SQLite database in `delete` journal mode, switch to `wal` or set `synchronous=EXTRA`.** Otherwise a route that requires durable evidence withholds. This reaches a database that existed before the audit table was added and one built with the SQL script; a new file that EF Core creates is already in `wal`. On Windows switch to `wal`. Both remedies work with 0.1.0, so apply one before upgrading ([how](docs/ef-writer.md#getting-committed-on-a-database-in-delete-mode)).
+- **On SQLite, keep the audit table in the main database of the audit context's connection.** A write to a table that is only in an attached database is ACCEPTED, whatever that database's settings: open that file as the main database instead.
 - **Do not enlist the audit context in a `System.Transactions` transaction.** A write through a context that EF Core reports as enlisted now throws `InvalidOperationException`. Return a context on a connection of its own from the factory.
 - **Handle a receipt or a status where you caught an exception.** Most failures of your `OnConfiguring` or `OnModelCreating` at a context's first use no longer escape `WriteAsync` or a read.
 - **Check the model of the reader's context.** If the reader now throws `InvalidOperationException` for it, give the reader a context that maps `Web3AuditRecord` with no value conversion on the columns it reads ([Reading the audit table](docs/reads.md#outcomes-and-errors)).
@@ -25,6 +26,7 @@ The public API, the canonical record, the schema version and the audit table are
 - The log mirror hands `FindingCodes`, `GapCodes` and `EvidenceReferences` to the logger as a read-only list whose text is its items, where it handed over an `ImmutableArray<string>`, which formatters wrote as a type name.
 - The `ArgumentOutOfRangeException` for a negative `itemOrdinal` no longer carries the number.
 - On SQLite, the EF Core writer returns COMMITTED for a database in `delete` journal mode, SQLite's default mode, only with `synchronous=EXTRA`. At `FULL` the write and its retry are ACCEPTED, where 0.1.0 returned COMMITTED. `wal`, `truncate` and `persist` are as before. This tightens when COMMITTED is returned.
+- On SQLite, the EF Core writer returns COMMITTED only when the audit table is in the main database. A table that is only in an attached database, or that a `TEMP` table or view of the same name shadows, gives ACCEPTED, where 0.1.0 returned COMMITTED on the main database's settings, also for an attached in-memory database. This tightens when COMMITTED is returned.
 - The JSONL writer warns with `JsonlQuotaDeleted` (2003) when its quota deletes a file, which destroys evidence before its age; expiry by age is not warned about. A directory whose quota is its retention policy logs it at most once a minute while it deletes ([Logging](docs/logging.md#quota-deletion)).
 
 ### Fixed

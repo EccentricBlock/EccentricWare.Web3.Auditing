@@ -218,6 +218,9 @@ public sealed partial class DocumentationTests
         Assert.Contains("`PRAGMA synchronous` is 2 (`FULL`) or 3 (`EXTRA`)", committed);
         Assert.Contains("and in `delete` mode only 3", committed);
         Assert.Contains("`synchronous` of `FULL` with a `delete` journal", otherwise);
+        Assert.Contains("the audit table is in that main database", committed);
+        Assert.Contains("only in an attached database", otherwise);
+        Assert.Contains("`TEMP` table or view of the same name", otherwise);
         foreach (string mode in new[] { "delete", "truncate", "persist", "wal", "memory", "off" })
         {
             bool safe = EfAuditWriter<AuditTestContext>.IsCrashSafeJournalMode(mode);

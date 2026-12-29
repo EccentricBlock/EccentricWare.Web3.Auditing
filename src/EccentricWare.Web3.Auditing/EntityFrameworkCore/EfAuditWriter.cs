@@ -22,9 +22,10 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <remarks>
 /// <para>
 /// <b>COMMITTED only when durability is established.</b> A successful save returns <see cref="AuditReceiptStatus.Committed"/> only when
-/// the writer has verified it or, where the writer makes no check, the host has asserted it. For SQLite it reads three PRAGMAs on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
+/// the writer has verified it or, where the writer makes no check, the host has asserted it. For SQLite it makes three reads on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
 /// or 3 (EXTRA), <c>journal_mode</c> must be DELETE, TRUNCATE, PERSIST or WAL (MEMORY, OFF or any other value is not crash safe), and
-/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). In DELETE mode, SQLite's
+/// the audit table that the model names must be in the main database, which must be a file (an in-memory database is never durable).
+/// A table only in an attached database, or shadowed by a TEMP table or view of the same name, is not in main. In DELETE mode, SQLite's
 /// default for a file that nothing has switched to another mode, <c>synchronous</c> must be 3 (EXTRA): the commit there is the
 /// removal of the rollback journal, and only EXTRA syncs the directory after it (on Windows SQLite syncs no directory at any level,
 /// so prefer WAL there). For PostgreSQL (the provider
@@ -35,7 +36,7 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// that option (the default), it verifies nothing and returns COMMITTED only when
 /// <see cref="EfAuditWriterOptions.AssertDurableCommit"/> is set, on the host's word alone. Otherwise it returns
 /// <see cref="AuditReceiptStatus.Accepted"/>. The writer does not check the file system, the disk's write cache or a network file
-/// system, and does not see a setting changed after it was read.
+/// system, and does not see a setting, or the table's place, changed after it was read.
 /// </para>
 /// <para>
 /// <b>Code of the host's on the context can make a receipt claim a row that is not there.</b> A save interceptor that suppresses
@@ -486,7 +487,7 @@ public sealed class EfAuditWriter<
         using DbCommand command = connection.CreateCommand();
 
         // This command is raw ADO.NET, so Database.SetCommandTimeout does not reach it: without this line SQLite's own 30 second
-        // default would apply. The one command object carries all three PRAGMAs. A timeout here stored nothing, so it is FAILED.
+        // default would apply. The one command object carries all three reads. A timeout here stored nothing, so it is FAILED.
         command.CommandTimeout = _commandTimeoutSeconds;
         command.CommandText = "PRAGMA synchronous";
         object? level = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
@@ -512,18 +513,21 @@ public sealed class EfAuditWriter<
             return false;
         }
 
-        command.CommandText = "PRAGMA database_list";
-        using DbDataReader reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            if (string.Equals(reader.GetString(1), "main", StringComparison.Ordinal))
-            {
-                return !reader.IsDBNull(2) && reader.GetString(2).Length > 0; // an in-memory database has no file
-            }
-        }
-
-        return false;
+        // The third condition: the row goes to the main database, whose settings those are, and main is a file. EF Core's INSERT names
+        // the table without a schema, and SQLite looks such a name up in temp, then main, then each attached database.
+        DbParameter table = command.CreateParameter();
+        table.ParameterName = "$table";
+        table.Value = context.Model.FindEntityType(typeof(Web3AuditRecord))?.GetTableName() ?? string.Empty;
+        command.Parameters.Add(table);
+        command.CommandText = SqliteMainFileSql;
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is string { Length: > 0 }; // an in-memory database has no file
     }
+
+    // The main database's file, and no row unless the INSERT of $table goes there: main has a table or view of that name and temp,
+    // which is searched first, has none. SQLite's own lookup in one schema, so names compare as they do in the INSERT.
+    internal const string SqliteMainFileSql =
+        "SELECT file FROM pragma_database_list WHERE name = 'main' "
+        + "AND EXISTS (SELECT 1 FROM pragma_table_info($table, 'main')) AND NOT EXISTS (SELECT 1 FROM pragma_table_info($table, 'temp'))";
 
     // SQLite reports the mode in lower case. MEMORY, OFF and anything unrecognised (including no value) are not crash safe.
     internal static bool IsCrashSafeJournalMode(object? mode) =>

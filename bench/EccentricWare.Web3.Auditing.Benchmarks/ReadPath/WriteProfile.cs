@@ -22,7 +22,13 @@ internal static class WriteProfile
     private const int PerBatch = 200;
     private const int Calls = Warmup + (Batches * PerBatch);
 
-    private static readonly string[] Pragmas = ["PRAGMA synchronous", "PRAGMA journal_mode", "PRAGMA database_list"];
+    // The writer's three reads before a save on SQLite. The third is its EfAuditWriter.SqliteMainFileSql, which is internal.
+    private static readonly string[] Pragmas =
+    [
+        "PRAGMA synchronous",
+        "PRAGMA journal_mode",
+        "SELECT file FROM pragma_database_list WHERE name = 'main' AND EXISTS (SELECT 1 FROM pragma_table_info($table, 'main')) AND NOT EXISTS (SELECT 1 FROM pragma_table_info($table, 'temp'))",
+    ];
 
     private static int _next;
 
@@ -118,6 +124,14 @@ internal static class WriteProfile
                     using DbCommand command = context.Database.GetDbConnection().CreateCommand();
                     foreach (string pragma in Pragmas)
                     {
+                        if (pragma.Contains("$table", StringComparison.Ordinal))
+                        {
+                            DbParameter table = command.CreateParameter();
+                            table.ParameterName = "$table";
+                            table.Value = "web3_audit_events";
+                            command.Parameters.Add(table);
+                        }
+
                         command.CommandText = pragma;
                         using DbDataReader reader = await command.ExecuteReaderAsync(ct);
                         while (await reader.ReadAsync(ct))

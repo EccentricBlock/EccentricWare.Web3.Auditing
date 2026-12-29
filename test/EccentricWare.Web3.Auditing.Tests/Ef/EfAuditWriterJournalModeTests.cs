@@ -124,7 +124,7 @@ public sealed class EfAuditWriterJournalModeTests
     [Timeout(60_000)]
     [DataRow("PRAGMA synchronous")]
     [DataRow("PRAGMA journal_mode")]
-    [DataRow("PRAGMA database_list")]
+    [DataRow(EfAuditWriter<AuditTestContext>.SqliteMainFileSql)]
     public async Task ADurabilityPragmaThatThrows_IsFailedAsStorageUnavailable_NeverTreatedAsDurable_AndNothingIsStored(string failing)
     {
         // Only the one named PRAGMA throws, the others read the real values (synchronous FULL, a delete or wal journal, a file). A

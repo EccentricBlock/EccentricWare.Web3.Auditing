@@ -138,7 +138,7 @@ internal sealed class BenchContextFactory(string connectionString, bool synchron
 /// Cost of one write through the EF Core writer to a SQLite file database with settings under which the writer verifies durability
 /// and returns COMMITTED: <c>PRAGMA synchronous=EXTRA</c> with a <c>delete</c> journal and <c>FULL</c> with <c>wal</c>. Each iteration is preceded by an unmeasured setup that builds 128 fresh
 /// events and computes their canonical size and fingerprint, because every stored event needs a new key. The measured call is the
-/// writer alone: admission, a context from the factory, the connection, the three PRAGMA reads that verify durability, the insert
+/// writer alone: admission, a context from the factory, the connection, the three reads that verify durability, the insert
 /// and its commit. Every measured receipt must be COMMITTED / Retained or the benchmark fails at cleanup. Journal modes: a rollback
 /// journal (<c>delete</c>) and write-ahead logging (<c>wal</c>). EF Core's <c>EnsureCreated</c> leaves a new file in WAL, so setup
 /// sets the mode explicitly in both cases, then reads <c>journal_mode</c> and <c>synchronous</c> back on a connection from the

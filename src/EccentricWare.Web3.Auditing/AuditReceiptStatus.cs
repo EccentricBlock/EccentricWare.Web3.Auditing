@@ -18,8 +18,8 @@ public enum AuditReceiptStatus
     /// </summary>
     /// <remarks>
     /// This is a claim bounded by what the writer can check, not proof that the bytes are on the disk: the EF Core writer, for example,
-    /// reads SQLite's <c>synchronous</c> and journal mode and whether the database is a file, and cannot check the file system or the
-    /// disk's write cache. Where the EF Core writer makes no check (PostgreSQL without
+    /// reads SQLite's <c>synchronous</c> and journal mode, whether the database is a file and whether it holds the audit table, and cannot
+    /// check the file system or the disk's write cache. Where the EF Core writer makes no check (PostgreSQL without
     /// <see cref="EntityFrameworkCore.EfAuditWriterOptions.StrictDurabilityCheck"/>, which is the default, and any provider other than
     /// SQLite and PostgreSQL), the status rests on the host's assertion alone. Only a writer whose
     /// <see cref="IAuditWriter.Durability"/> is <see cref="AuditWriterDurability.Durable"/> returns this status, and only for an append
