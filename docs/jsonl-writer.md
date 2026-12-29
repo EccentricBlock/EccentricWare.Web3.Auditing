@@ -141,7 +141,7 @@ Consequences, stated plainly:
 
 - **Retention deletes evidence.** Both rules delete audit files that have not been read, copied or archived. Both are counted and never silent, but a host that needs to keep the evidence must copy files out before they expire, and must size the quota for its volume. A quota deletion removes evidence before its age is reached: watch `QuotaDeletedFiles`.
 - Because expiry runs only at a rotation, an idle writer keeps old files until its next rotation, and a very large `MaxFileBytes` means rare rotations.
-- The writer's figure for the bytes on disk (`TotalBytesOnDisk`) is read from the directory at each retention pass and kept up to date by appends in between. Files that other programs add to or remove from the directory between passes are not seen until the next one. A file that another program removes while the constructor or a pass is listing the directory is left out of that listing.
+- The writer's figure for the bytes on disk (`TotalBytesOnDisk`) is read from the directory at each retention pass and kept up to date by appends in between. Files that other programs add to or remove from the directory between passes are not seen until the next one. A file that another program removes while the constructor or a pass is listing the directory is left out of that listing (not in 0.1.0, where it can fail the constructor or the pass).
 - The writer relies on the system clock and on file modification times. A clock that moves backwards, or files whose times were set by another program, change what expires.
 
 ## Incomplete tail
