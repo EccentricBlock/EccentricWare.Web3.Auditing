@@ -304,10 +304,64 @@ public sealed class EfAuditReaderArgumentTests
         }
     }
 
+    // EF Core adds no converter for the nullable form of a column's own type, so it is no conversion.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AProviderTypeThatIsTheNullableOfTheColumnsOwnType_DoesNotStopARead()
+    {
+        await using SqliteReadHost host = new();
+        await host.SeedAsync([ReadEvents.Decision("tenant-a", "evt-1")], Token);
+
+        Assert.AreEqual(AuditReadStatus.Success, (await MappedReader<NullableOrdinal>(host).ReadEventAsync("tenant-a", "evt-1", Token)).Status);
+    }
+
+    private sealed class NullableOrdinal : IAuditMapping
+    {
+        public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property(r => r.ItemOrdinal).HasConversion<int?>();
+    }
+
     // A converter the host names is refused on any property of the entity, one of the host's own too.
     private sealed class ShadowConverter : IAuditMapping
     {
         public static void Map(EntityTypeBuilder<Web3AuditRecord> record) => record.Property<string>("HostNote").HasConversion(new ValueConverter<string, string>(v => v, v => v));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void AColumnsMapping_SaysWhetherItIsConverted_WhetherOrNotCodeCanBeGenerated(bool dynamicCodeSupported)
+    {
+        CoreTypeMapping plain = new StringTypeMapping("TEXT", dbType: null);
+        CoreTypeMapping converted = plain.WithComposedConverter(new ValueConverter<string, string>(v => v, v => v));
+
+        Assert.IsFalse(AuditReadPlan.ColumnConverts(() => plain, typeof(string), typeof(string), dynamicCodeSupported));
+        Assert.IsTrue(AuditReadPlan.ColumnConverts(() => converted, typeof(string), providerType: null, dynamicCodeSupported));
+    }
+
+    // The model holds a declared provider type, also where the mapping cannot be had: without dynamic code and a compiled model
+    // generated without the Native AOT option, and in a trimmed application, where building it can fail in other ways.
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ADeclaredProviderTypeOfAnotherType_IsAConversion_WithoutTheMapping(bool dynamicCodeSupported) =>
+        Assert.IsTrue(AuditReadPlan.ColumnConverts(() => throw new NotSupportedException(), typeof(string), typeof(byte[]), dynamicCodeSupported));
+
+    // Native AOT with a compiled model generated without the Native AOT option stores no mapping and none can be built. Here the
+    // lookup stands in for EF Core's; EfCompiledModelTests reads with such a model in a process without dynamic code.
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(typeof(string))]
+    public void AMappingThatCannotBeBuiltWithoutDynamicCode_IsTakenAsUnconverted(Type? providerType) =>
+        Assert.IsFalse(AuditReadPlan.ColumnConverts(() => throw new InvalidOperationException(), typeof(string), providerType, dynamicCodeSupported: false));
+
+    [TestMethod]
+    public void AnyOtherFailureOfAMappingLookup_IsThrownAsItIs()
+    {
+        InvalidOperationException withDynamicCode = new();
+        NotSupportedException ofAnotherType = new();
+
+        Assert.AreSame(withDynamicCode, Assert.ThrowsExactly<InvalidOperationException>(() => AuditReadPlan.ColumnConverts(() => throw withDynamicCode, typeof(string), providerType: null, dynamicCodeSupported: true)));
+        Assert.AreSame(ofAnotherType, Assert.ThrowsExactly<NotSupportedException>(() => AuditReadPlan.ColumnConverts(() => throw ofAnotherType, typeof(string), providerType: null, dynamicCodeSupported: false)));
     }
 
     private sealed class Factory<TContext>(Func<TContext> create) : IDbContextFactory<TContext>

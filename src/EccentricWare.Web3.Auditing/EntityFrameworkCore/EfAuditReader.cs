@@ -39,7 +39,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// Misconfiguration throws <see cref="InvalidOperationException"/>: an ambient transaction synchronously; through the returned task,
 /// a context that already has a transaction, another provider, a model without <see cref="Web3AuditRecord"/>, or one that gives it a
 /// query filter or a value converter, also one declared by the provider type alone, or added for a column type, on a column the reader
-/// takes. An <see cref="InvalidOperationException"/> from the host's <c>OnConfiguring</c> or <c>OnModelCreating</c>, which run at the
+/// takes. A compiled model generated without the Native AOT option stores no type mapping, so a conversion added for a column type is
+/// not refused with one under Native AOT, where the model is accepted, and can make every read of a trimmed application
+/// <see cref="AuditReadStatus.StorageUnavailable"/>. An <see cref="InvalidOperationException"/> from the host's <c>OnConfiguring</c> or <c>OnModelCreating</c>, which run at the
 /// read's first use of the context, throws too, and so does a <see cref="MissingMemberException"/> from that first use (a trimmed
 /// application with no compiled model can raise one); any other
 /// exception there is taken for a failure and is a status.

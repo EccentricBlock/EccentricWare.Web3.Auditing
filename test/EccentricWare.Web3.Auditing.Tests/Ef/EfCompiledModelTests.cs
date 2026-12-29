@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using EccentricWare.Web3.Auditing.Tests.Ef.CompiledModel;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +36,8 @@ internal sealed class CompiledHostContext(DbContextOptions<CompiledHostContext> 
 [TestClass]
 public sealed class EfCompiledModelTests
 {
+    internal const string ReadInChild = "read-compiled-model";
+
     private const string Folder = "test/EccentricWare.Web3.Auditing.Tests/Ef/CompiledModel/";
 
     public TestContext TestContext { get; set; } = null!;
@@ -132,6 +137,61 @@ public sealed class EfCompiledModelTests
         Assert.AreEqual("evt-1", rows[0].GetEventId());
         Assert.AreEqual(entry, Assert.ContainsSingle(point.Events));
         Assert.AreEqual(entry, Assert.ContainsSingle(page.Events));
+    }
+
+    // This model is what a host gets without the Native AOT option: it stores no type mapping, and where dynamic code is unsupported,
+    // as under Native AOT, none can be built. The runtime reads that switch once per process, so the reads run in a child process whose
+    // runtimeconfig turns it off. Its first two lines show that the state was reached.
+    [TestMethod]
+    [Timeout(120_000)]
+    public async Task WithoutDynamicCode_TheReaderStillReadsWithTheCompiledModel()
+    {
+        await using SqliteReadHost host = new();
+        await host.SeedAsync([ReadEvents.Decision("tenant-a", "evt-1")], TestContext.CancellationToken);
+        using TempDirectory directory = new();
+        string tests = typeof(EfCompiledModelTests).Assembly.Location;
+        JsonNode config = JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(tests, ".runtimeconfig.json")))!;
+        config["runtimeOptions"]!["configProperties"]!["System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported"] = false;
+        string configPath = Path.Combine(directory.Path, "without-dynamic-code.runtimeconfig.json");
+        File.WriteAllText(configPath, config.ToJsonString());
+
+        // The dotnet of the runtime the tests run on, three folders above shared/Microsoft.NETCore.App/<version>.
+        string dotnet = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
+        (int exit, string output, string error) = await TestProcess.RunAsync(dotnet, ["exec", "--runtimeconfig", configPath, tests, ReadInChild, host.ConnectionString]);
+
+        Assert.AreEqual(0, exit, error);
+        CollectionAssert.AreEqual(
+            new[] { "dynamic code: False", "type mapping: InvalidOperationException", "rows: Success evt-1", "events: Success evt-1" },
+            output.ReplaceLineEndings("\n").TrimEnd().Split('\n'));
+    }
+
+    // What the child process of the test above does.
+    internal static async Task ReadAndReportAsync(string connectionString)
+    {
+        Factory factory = new(new DbContextOptionsBuilder<CompiledHostContext>()
+            .UseSqlite(connectionString)
+            .UseModel(CompiledHostContextModel.Instance)
+            .Options);
+        Console.WriteLine($"dynamic code: {RuntimeFeature.IsDynamicCodeSupported}");
+        using (CompiledHostContext context = factory.CreateDbContext())
+        {
+            IProperty scope = context.Model.FindEntityType(typeof(Web3AuditRecord))!.FindProperty(nameof(Web3AuditRecord.Scope))!;
+            try
+            {
+                scope.GetTypeMapping();
+                Console.WriteLine("type mapping: built");
+            }
+            catch (InvalidOperationException)
+            {
+                Console.WriteLine("type mapping: InvalidOperationException");
+            }
+        }
+
+        EfAuditReader<CompiledHostContext> reader = new(factory, new EfAuditReaderOptions());
+        using AuditRowPage rows = await reader.ReadRowAsync("tenant-a", "evt-1");
+        Console.WriteLine($"rows: {rows.Status} {(rows.Count == 1 ? rows[0].GetEventId() : "none")}");
+        AuditEventPage events = await reader.ReadEventAsync("tenant-a", "evt-1");
+        Console.WriteLine($"events: {events.Status} {(events.Events is [Web3AuditEvent single] ? single.EventId : "none")}");
     }
 
     private sealed class Factory(DbContextOptions<CompiledHostContext> options) : IDbContextFactory<CompiledHostContext>

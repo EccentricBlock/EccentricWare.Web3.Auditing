@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <!-- The assembly has an entry point of its own (TestSupport/ChildProgram.cs), for tests that need a process of their own. -->
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="MSTest" />
     <!-- Test only: the real SQLite files the EF writer tests use. The shipping project never references the provider. -->

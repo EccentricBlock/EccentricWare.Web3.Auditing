@@ -876,3 +876,9 @@ No item blocks work. Each item is a decision the maintainer has not yet confirme
 ## Open follow-ups (what is left to build)
 
 The list lives once, in the [roadmap](roadmap.md).
+
+## Fixes after 0.1.0: the conversion check without a type mapping
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| A declared provider type other than the property's own, or than its nullable form, is refused from the model itself, before the type mapping is asked. The mapping is then asked as before; where dynamic code is unsupported and the lookup throws `InvalidOperationException`, the column is taken as unconverted. No other exception is caught. So under Native AOT with a compiled model generated without the Native AOT option the reader reads again, as 0.1.0 does, and a conversion that EF Core adds for a column type is not refused there; in a trimmed application such a conversion can leave every read `StorageUnavailable` ([conversions declared by provider type](#fixes-after-010-conversions-declared-by-provider-type)). | Such a model stores no mapping and none can be built, so asking for one threw from every read. It does keep the declared provider type, which also covers a trimmed application, where building the mapping of an `int` flag failed with `NullReferenceException` and the read was `StorageUnavailable`. Skipping the check wherever dynamic code is unsupported was rejected: with a model for Native AOT the mappings are there. | Awaiting confirmation |
