@@ -1,0 +1,50 @@
+# Changelog
+
+What each version of `EccentricWare.Web3.Auditing` changes, newest first. nuget.org lists the versions that are published. [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy.
+
+## 0.2.0
+
+The public API, the canonical record, the schema version and the audit table are those of 0.1.0, so upgrading is a new package reference, with no migration. Behaviour changes, which the maintainer accepted for this version, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
+
+### What a host must do
+
+- **Do not enlist the audit context in a `System.Transactions` transaction.** A write through a context that EF Core reports as enlisted now throws `InvalidOperationException`. Return a context on a connection of its own from the factory.
+- **Handle a receipt or a status where you caught an exception.** Most failures of your `OnConfiguring` or `OnModelCreating` at a context's first use no longer escape `WriteAsync` or a read.
+- **Check the model of the reader's context.** If the reader now throws `InvalidOperationException` for it, give the reader a context that maps `Web3AuditRecord` with no value conversion on the columns it reads ([Reading the audit table](docs/reads.md#outcomes-and-errors)).
+- **Check `CommandTimeout` if your context sets `AutoTransactionBehavior.Always`.** A write that outlasts it is now ended there, where it could succeed later.
+- **Check log sinks that read a list field of the log mirror.** At the `Full` level the three list fields are no longer `ImmutableArray<string>`.
+
+### Changed
+
+- The EF Core writer refuses a context that EF Core reports as enlisted in a `System.Transactions` transaction, and sends no INSERT. With 0.1.0 such a write on PostgreSQL could be COMMITTED (with `AssertDurableCommit`) and its row removed by a rollback. This tightens when COMMITTED is returned.
+- The EF Core writer sets `Database.AutoTransactionBehavior` to `WhenNeeded` on the context it saves with, so that `CommandTimeout` bounds the write. This tightens when COMMITTED is returned.
+- The read with which the EF Core writer resolves a failed save ignores the model's query filters. A retry that was UNKNOWN can now be COMMITTED, and a conflicting event is now reported as a conflict. This widens when COMMITTED is returned.
+- A failure at a context's first use is now FAILED (`StorageUnavailable` or `Cancelled`) from the EF Core writer and a status from the reader. `InvalidOperationException` and `MissingMemberException` still throw.
+- The EF Core reader refuses a column conversion that is declared by the provider type alone or added by EF Core for a column type, as it already refused a named converter. Some models that 0.1.0 read correctly are refused too. Under Native AOT, a conversion added for a column type is not refused with a compiled model generated without the Native AOT option.
+- The log mirror hands `FindingCodes`, `GapCodes` and `EvidenceReferences` to the logger as a read-only list whose text is its items, where it handed over an `ImmutableArray<string>`, which formatters wrote as a type name.
+- The `ArgumentOutOfRangeException` for a negative `itemOrdinal` no longer carries the number.
+
+<!-- 0.2.0: an entry for the SQLite durability check goes here. -->
+
+### Fixed
+
+- The JSONL writer expires files that are older than `MaxFileAge` while every write fails with nothing written, as on a full disk. With 0.1.0 such a writer does not free the space its own files take.
+- The JSONL writer leaves out an audit file that another program removes while it lists its directory, instead of failing the constructor or a retention pass.
+
+### Documentation and package
+
+- Statements that did not match the code are corrected, among them the meanings of `DuplicateRetry`, ACCEPTED and `StorageUnavailable`, what a changed paging cursor does and what the in-memory EF Core provider does.
+- The package README links to the files of this version's tag.
+- `CHANGELOG.md` and `SECURITY.md` are new.
+- Each pack is checked for public API compatibility with the published 0.1.0 package.
+- More of the writers', the reader's and the release checks' safeguards are held by tests.
+
+## 0.1.0
+
+The first release, on 28 December 2026.
+
+- `Web3AuditEvent`, an immutable, validated audit event with a canonical encoding and fingerprint, and `AuditReceipt`, bound to the exact event.
+- `IAuditWriter`, with four writers: JSONL files (the default), EF Core (the only one that can return COMMITTED; tested on SQLite and PostgreSQL 18), a bounded in-memory writer and a log mirror.
+- A reader for the EF Core table, a migration helper and SQL scripts, and optional warnings through `ILogger`.
+- Targets `net10.0`, with three runtime dependencies: `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`.
+- Licensed GPL-3.0-only.

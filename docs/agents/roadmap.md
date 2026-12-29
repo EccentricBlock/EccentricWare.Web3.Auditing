@@ -3,7 +3,7 @@
 The single place for planned work on this package. An item that is not here, or in the [decision log](decision-log.md) as a decision, is not planned. Entry point: [agent-start-here.md](../../agent-start-here.md).
 
 - Version numbers are the maintainer's. "Next release after 0.1.0" means the first release that follows 0.1.0, whatever its number. "When the first durable writer is built" is a trigger, not a date.
-- 0.1.0 was published on 28 December 2026. Of the release checklist's steps, the README links, the public API move and the validation baseline were not done for it, and it has no `CHANGELOG`, `SECURITY.md` or smoke projects. CI (R-10) and the release workflow are on `main`, and both have run on GitHub.
+- 0.1.0 was published on 28 December 2026. Of the release checklist's steps, the README links, the public API move and the validation baseline were not done for it, and it was published with no `CHANGELOG`, `SECURITY.md` or smoke projects. The work for 0.2.0 added the two files, pinned the README links to the version's tag, recorded the 0.1.0 API as shipped and set it as the validation baseline; the smoke projects are still planned. CI (R-10) and the release workflow are on `main`, and both have run on GitHub.
 - Nothing here authorises an agent to tag, publish or release. The [release checklist](change-checklist.md#release-checklist-the-maintainers-gate-agents-never-tag-publish-or-release) is the maintainer's gate.
 - When you start, finish or change an item, update this page in the same change. The [documentation tests](../README.md#what-the-tests-check-in-these-pages) fail if this page is deleted, unlinked from the entry document or the decision log, or loses the R-1 item.
 
@@ -18,8 +18,8 @@ The single place for planned work on this package. An item that is not here, or 
 | R-5 | Integrity checkpoints and signing | Tamper evidence is required | Maintainer | When needed | Not started |
 | R-6 | Security projection and RPC sink adapter | The Security package and the host adopt this contract | Other packages and the host | Outside this repository | Not started |
 | R-7 | Repository `nuget.config` with nuget.org only and source mapping | Packages beyond the approved pins are expected | Maintainer | When triggered | Decided as conditional |
-| R-8 | `CHANGELOG` | Before a release (recommended) | Maintainer | With the release | Not started; 0.1.0 was published without it |
-| R-9 | `SECURITY.md` | Before a release (recommended) | Maintainer | With the release | Not started; 0.1.0 was published without it |
+| R-8 | `CHANGELOG` | Before a release (recommended) | Maintainer | With the release | Done: [CHANGELOG.md](../../CHANGELOG.md), added for 0.2.0 |
+| R-9 | `SECURITY.md` | Before a release (recommended) | Maintainer | With the release | Done: [SECURITY.md](../../SECURITY.md), added for 0.2.0, with private vulnerability reporting on GitHub |
 | R-10 | CI workflow without release or tag triggers | The maintainer wants automated builds | Maintainer | Next release after 0.1.0 | Done and merged into `main` (`ci.yml` passed its first run on GitHub on the pull request, 25 December 2026, and `release.yml` published 0.1.0 on 28 December 2026): `ci.yml`, Linux x64 only; the release workflow `release.yml` was added at the maintainer's request, with the decisions awaiting confirmation (see the [decision log](decision-log.md#decided-during-implementation-second-increment-ci-and-release-workflows)) |
 | R-11 | AOT smoke project and consumer-smoke project | CI exists, or before relying on the packed package | Maintainer | After R-10 | Not started |
 | R-12 | Per-file licence notices (optional) | The maintainer wants them | Maintainer | Optional | Not started |

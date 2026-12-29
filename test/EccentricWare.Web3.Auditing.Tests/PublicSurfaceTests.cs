@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace EccentricWare.Web3.Auditing.Tests;
 
-/// <summary>Guards the size and independence of the public surface. The exact member list is held by PublicAPI.Unshipped.txt.</summary>
+/// <summary>Guards the size and independence of the public surface. The exact member list is held by PublicAPI.Shipped.txt and PublicAPI.Unshipped.txt.</summary>
 [TestClass]
 public sealed class PublicSurfaceTests
 {

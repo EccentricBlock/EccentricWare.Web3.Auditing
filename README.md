@@ -34,13 +34,13 @@ The EF Core table has [a reader](docs/reads.md); there is no read API for the JS
 
 ## Install
 
-Version 0.1.0 is published on nuget.org:
+Install the newest version on nuget.org:
 
 ```bash
-dotnet add package EccentricWare.Web3.Auditing --version 0.1.0
+dotnet add package EccentricWare.Web3.Auditing
 ```
 
-The source in this repository has [changes that are not in 0.1.0](docs/compatibility-and-versioning.md#after-010-not-in-the-published-package). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
+These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](docs/compatibility-and-versioning.md#in-020). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
 
 ```bash
 dotnet add reference path/to/EccentricWare.Web3.Auditing/src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj
@@ -126,6 +126,8 @@ The [documentation index](docs/README.md) lists every page. The ones you will wa
 | [Troubleshooting](docs/troubleshooting.md) | Why an event was rejected or a write conflicted |
 | [Implementing a writer](docs/implementing-a-writer.md) | Writing your own writer against the contract |
 | [Package README](src/EccentricWare.Web3.Auditing/README.md) | The short consumer contract |
+| [Changelog](CHANGELOG.md) | What each version changes, and what a host must do |
+| [Security policy](SECURITY.md) | How to report a vulnerability, and which versions are supported |
 
 ## Build and test
 
@@ -150,7 +152,7 @@ Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use r
 
 ## Status and compatibility
 
-Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. 0.1.0 was released on 28 December 2026 and is on nuget.org; the source has changed since, under the same version number. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0. Tagging, publishing, releasing and the number of the next version are the maintainer's decision. [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes, those after 0.1.0 among them.
+Version 0.2.0, set once in `Directory.Build.props`, targeting `net10.0`. The first release, 0.1.0, was published on 28 December 2026, and nuget.org lists the versions that are published. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0. Tagging, publishing, releasing and version numbers are the maintainer's decision. The [changelog](CHANGELOG.md) records what each version changes, and [compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes in full.
 
 ## Contributing
 

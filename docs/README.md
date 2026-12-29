@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing documentation
 
-Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. Version 0.1.0 is published on nuget.org. These pages describe the source in this repository, which has [changes that are not in 0.1.0](compatibility-and-versioning.md#after-010-not-in-the-published-package).
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. These pages describe version 0.2.0; [what it changes](compatibility-and-versioning.md#in-020) from 0.1.0, the first release, is in one section, and the [changelog](../CHANGELOG.md) says what a host must do. nuget.org lists the versions that are published. To report a vulnerability, see the [security policy](../SECURITY.md).
 
 Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
 
@@ -55,7 +55,8 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 
 **Links and structure**
 
-- Every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main` resolves to a local file and, where it names one, to a heading in it. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path.
+- Every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main`, or into its files at the tag of the project version (`blob/v<version>`), resolves to a local file and, where it names one, to a heading in it. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path.
+- Every link from the package README into this repository names the tag of the project version (`ThePackageReadmesRepositoryLinks_AllNameTheTagOfTheProjectVersion`), and the changelog has a section for that version (`TheChangelog_HasASectionForTheProjectVersion`).
 - Every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`).
 - A fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`), and the roadmap exists, is linked from the entry document and the decision log and keeps its R-1 item.
 - No page contains a local path (a Unix home, user, temporary or mounted path, a tilde path, a Windows drive or user path, a file URL), an attribution or generated-by statement (a co-author trailer, a statement that a tool produced the text, a model or vendor name) or an emoji (`Documents_ContainNoLocalPathsOrAttributionOrEmoji`, with its patterns listed in the test).

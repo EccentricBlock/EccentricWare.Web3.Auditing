@@ -111,7 +111,7 @@ The database must be UTF-8 ([the schema](ef-writer.md#the-schema)). A table that
 ## Changing and removing the table
 
 - **`Down` destroys evidence.** `DropWeb3AuditTable` drops the table with every row in it. Copy what you must keep before reverting that migration, and do not let the writer's role own the table or its schema.
-- **One definition.** This version (0.1.0) has one table definition, the `v1` of the script names. The package never reads or alters your table. A later version that changed the model would say so in its release notes, and you would add a migration of your own. The `schema_version` column is the version of the canonical record ([the encoded-size model](encoded-size-model.md)), 1, not of the table.
+- **One definition.** Versions 0.1.0 and 0.2.0 have the same one table definition, the `v1` of the script names. The package never reads or alters your table. A later version that changed the model would say so in its release notes, and you would add a migration of your own. The `schema_version` column is the version of the canonical record ([the encoded-size model](encoded-size-model.md)), 1, not of the table.
 
 ## Growth and retention
 

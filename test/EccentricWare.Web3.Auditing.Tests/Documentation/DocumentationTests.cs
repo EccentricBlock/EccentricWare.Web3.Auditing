@@ -9,7 +9,7 @@ namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 /// <list type="bullet">
 /// <item>every C# fence (<c>csharp</c>, <c>cs</c> or <c>c#</c>, in any case, with or without trailing words) is preceded by <c>&lt;!-- sample: name --&gt;</c> and matches the compiled region in DocSamples.cs, allowing only a using, namespace and class wrapper; a fence in any language other than <c>text</c>, <c>json</c>, <c>bash</c> and <c>mermaid</c> fails;</item>
 /// <item>every region in DocSamples.cs is used by some document;</item>
-/// <item>every relative link resolves to a file and, where it names one, a heading; an absolute link to this repository's <c>blob/main</c> path resolves to a local file and, where it names one, a heading in it;</item>
+/// <item>every relative link resolves to a file and, where it names one, a heading; an absolute link to this repository's <c>blob/main</c> path, or to its path at the tag of the project version, resolves to a local file and, where it names one, a heading in it;</item>
 /// <item>the limits tables match the constants in code, and the largest valid event matches the documented size;</item>
 /// <item>the constructor signature block matches the reflected constructor;</item>
 /// <item>every <c>json</c> fence parses and, where it declares <c>&lt;!-- json-size: N --&gt;</c>, has that many UTF-8 bytes (without the final newline);</item>
@@ -21,7 +21,13 @@ namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 [TestClass]
 public sealed partial class DocumentationTests
 {
-    private const string RepoBlobPrefix = "https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/main/";
+    private const string RepositoryUrl = "https://github.com/EccentricBlock/EccentricWare.Web3.Auditing";
+    private const string RepoBlobPrefix = RepositoryUrl + "/blob/main/";
+
+    // The tag a release of this version carries. The package README links to it, so a published package keeps showing its own pages.
+    private static string TagBlobPrefix => $"{RepositoryUrl}/blob/v{ProjectVersion()}/";
+
+    private static string ProjectVersion() => System.Xml.Linq.XDocument.Load(Path.Combine(Root, "Directory.Build.props")).Descendants("Version").Single().Value.Trim();
 
     private static readonly string Root = FindRoot();
 
@@ -137,10 +143,11 @@ public sealed partial class DocumentationTests
             foreach (Match link in MarkdownLink().Matches(text))
             {
                 string target = link.Groups["target"].Value;
-                if (target.StartsWith(RepoBlobPrefix, StringComparison.Ordinal))
+                string? prefix = new[] { RepoBlobPrefix, TagBlobPrefix }.FirstOrDefault(p => target.StartsWith(p, StringComparison.Ordinal));
+                if (prefix is not null)
                 {
                     // An absolute link into this repository: it must name a local file and, where it has a fragment, a heading in it.
-                    string local = target[RepoBlobPrefix.Length..];
+                    string local = target[prefix.Length..];
                     int hashInUrl = local.IndexOf('#', StringComparison.Ordinal);
                     string localPath = hashInUrl >= 0 ? local[..hashInUrl] : local;
                     string localFile = Path.Combine(Root, localPath);
@@ -182,6 +189,26 @@ public sealed partial class DocumentationTests
                 }
             }
         }
+    }
+
+    [TestMethod]
+    public void ThePackageReadmesRepositoryLinks_AllNameTheTagOfTheProjectVersion()
+    {
+        string readme = Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md");
+        string[] targets = [.. MarkdownLink().Matches(StripCode(File.ReadAllText(readme))).Select(m => m.Groups["target"].Value).Where(t => t.StartsWith(RepositoryUrl, StringComparison.Ordinal))];
+
+        Assert.IsNotEmpty(targets);
+        foreach (string target in targets)
+        {
+            Assert.StartsWith(TagBlobPrefix, target);
+        }
+    }
+
+    [TestMethod]
+    public void TheChangelog_HasASectionForTheProjectVersion()
+    {
+        // A heading "## 1.2.3" has the slug "123".
+        Assert.Contains(ProjectVersion().Replace(".", string.Empty, StringComparison.Ordinal), Headings(Path.Combine(Root, "CHANGELOG.md")));
     }
 
     [TestMethod]
@@ -598,6 +625,8 @@ public sealed partial class DocumentationTests
         string[] expected =
         [
             "README.md",
+            "CHANGELOG.md",
+            "SECURITY.md",
             "agent-start-here.md",
             "src/EccentricWare.Web3.Auditing/README.md",
             "docs/README.md",
@@ -790,7 +819,11 @@ public sealed partial class DocumentationTests
     // Tracked documents only. docs/specs is git-ignored and local-only, so it is never checked.
     private static List<string> DocumentFiles()
     {
-        List<string> files = [Path.Combine(Root, "README.md"), Path.Combine(Root, "agent-start-here.md"), Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md")];
+        List<string> files =
+        [
+            Path.Combine(Root, "README.md"), Path.Combine(Root, "CHANGELOG.md"), Path.Combine(Root, "SECURITY.md"),
+            Path.Combine(Root, "agent-start-here.md"), Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md"),
+        ];
         string docs = Path.Combine(Root, "docs");
         foreach (string file in Directory.EnumerateFiles(docs, "*.md", SearchOption.AllDirectories))
         {
