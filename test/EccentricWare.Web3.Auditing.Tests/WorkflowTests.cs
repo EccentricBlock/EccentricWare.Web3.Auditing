@@ -343,10 +343,56 @@ public sealed partial class WorkflowTests
         return actual.SequenceEqual(expected) ? [] : [$"the conditions are [{string.Join(" | ", actual.Select(l => l.Trim()))}], expected [{string.Join(" | ", expected.Select(l => l.Trim()))}]"];
     }
 
+    // Every env of each workflow outside the publish job, in order: the job and step that hold it, its key line and every line under it.
+    private static readonly string[] CiEnvironments =
+    [
+        "env: | DOTNET_NOLOGO: \"true\" | DOTNET_CLI_TELEMETRY_OPTOUT: \"true\"",
+        "build-test-pack | - name: Test with invariant globalization | env: | DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: \"1\"",
+        "postgres-heavy | - name: Test the large PostgreSQL tier | env: | AUDITING_PG_HEAVY: \"1\"",
+    ];
+
+    private static readonly string[] ReleaseEnvironments =
+    [
+        "env: | DOTNET_NOLOGO: \"true\" | DOTNET_CLI_TELEMETRY_OPTOUT: \"true\"",
+        "gates | - name: Resolve version (the tag must equal the Version in Directory.Build.props) | env: | TAG_NAME: ${{ github.event.release.tag_name }}",
+        "gates | - name: Test with invariant globalization | env: | DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: \"1\"",
+        "gates | - name: Check the package | env: | PACKAGE_VERSION: ${{ steps.version.outputs.package-version }}",
+    ];
+
+    // A variable can hollow a gate whose steps and scripts are unchanged: VSTestListTests=true lists the tests and runs none, and
+    // DOTNET_CLI_UI_LANGUAGE translates the line the vulnerability check looks for. So any env entry of the workflow, a job or a step that
+    // is added, changed, removed or moved fails. The publish job is left out: PublishJobProblems holds its keys and steps whole.
+    private static List<string> EnvironmentProblems(string text, string[] expected)
+    {
+        string[] lines = Lines(text);
+        string[] jobs = [.. JobNames(lines)];
+        List<string> actual = [];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Match key = EnvKey().Match(lines[i]);
+            if (!IsCode(lines[i]) || !key.Success)
+            {
+                continue;
+            }
+
+            string? job = jobs.SingleOrDefault(name => JobRange(lines, name) is var (start, end) && i >= start && i < end);
+            if (job == "publish")
+            {
+                continue;
+            }
+
+            string? step = job is null ? null : Steps(lines, JobRange(lines, job)).SingleOrDefault(s => i >= s.Start && i < s.End)?.Text.Split('\n')[0].Trim();
+            IEnumerable<string> under = lines.Skip(i + 1).TakeWhile(l => !IsCode(l) || Indent(l) > key.Groups["column"].Length).Where(IsCode);
+            actual.Add(string.Join(" | ", new[] { job, step, lines[i].Trim() }.Concat(under.Select(l => l.Trim())).OfType<string>()));
+        }
+
+        return actual.SequenceEqual(expected) ? [] : [$"the env entries are not the expected ones; found:\n{string.Join('\n', actual)}"];
+    }
+
     // Each workflow sets bash once for every step, which GitHub then runs with -eo pipefail: without it a failing command on the left
     // of a pipe passes. No job or step chooses another shell or other defaults. The workflow env, which every job inherits (the publish
-    // job among them), is exactly the two dotnet switches. A job's or a step's own env is not checked here, but neither workflow may
-    // name BASH_ENV (a file bash runs before each script) or SHELLOPTS (options bash starts with, noexec among them).
+    // job among them), is exactly the two dotnet switches. A job's or a step's own env is compared by EnvironmentProblems, and
+    // neither workflow may name BASH_ENV (a file bash runs before each script) or SHELLOPTS (options bash starts with, noexec among them).
     private static List<string> ShellAndEnvironmentProblems(string text)
     {
         string[] lines = Lines(text);
@@ -781,6 +827,13 @@ public sealed partial class WorkflowTests
     }
 
     [TestMethod]
+    public void TheEnvEntries_OfTheWorkflowsTheGatesAndCiJobsAndTheirSteps_AreExactlyTheExpectedOnes()
+    {
+        Assert.IsEmpty(EnvironmentProblems(Read("ci.yml"), CiEnvironments));
+        Assert.IsEmpty(EnvironmentProblems(Read("release.yml"), ReleaseEnvironments));
+    }
+
+    [TestMethod]
     public void TheVersion_ComesFromThePropsFile_AndNoCommandOverridesIt()
     {
         Assert.IsEmpty(VersionProblems(Read("release.yml")));
@@ -963,6 +1016,12 @@ public sealed partial class WorkflowTests
     [DataRow("CiStepEnvGainsBashEnv")]
     [DataRow("ReleaseJobEnvGainsBashEnv")]
     [DataRow("ReleaseStepEnvGainsShellOpts")]
+    [DataRow("ReleaseTestStepEnvListsTheTests")]
+    [DataRow("ReleaseVulnerableCheckEnvTranslatesTheCli")]
+    [DataRow("ReleaseJobEnvListsTheTests")]
+    [DataRow("CiTestEnvBlockGainsAnEntry")]
+    [DataRow("CiJobEnvInFlowStyle")]
+    [DataRow("HeavyStepEnvGainsAnEntry")]
     public void TheRule_FailsWhenItsMutationIsApplied(string mutation)
     {
         (string original, string mutated, Func<string, List<string>> rule) = Mutation(mutation);
@@ -1092,6 +1151,12 @@ public sealed partial class WorkflowTests
             "CiStepEnvGainsBashEnv" => (ci, ci.Replace("      - name: Test\n", "      - name: Test\n        env:\n          BASH_ENV: ./x.sh\n", StringComparison.Ordinal), ShellAndEnvironmentProblems),
             "ReleaseJobEnvGainsBashEnv" => (release, release.Replace("    name: Release gates\n", "    name: Release gates\n    env:\n      BASH_ENV: ./x.sh\n", StringComparison.Ordinal), ShellAndEnvironmentProblems),
             "ReleaseStepEnvGainsShellOpts" => (release, release.Replace("          PACKAGE_VERSION:", "          SHELLOPTS: noexec\n          PACKAGE_VERSION:", StringComparison.Ordinal), ShellAndEnvironmentProblems),
+            "ReleaseTestStepEnvListsTheTests" => (release, release.Replace("      - name: Test\n", "      - name: Test\n        env:\n          VSTestListTests: \"true\"\n", StringComparison.Ordinal), t => EnvironmentProblems(t, ReleaseEnvironments)),
+            "ReleaseVulnerableCheckEnvTranslatesTheCli" => (release, release.Replace("      - name: Check for vulnerable packages\n", "      - name: Check for vulnerable packages\n        env:\n          DOTNET_CLI_UI_LANGUAGE: de\n", StringComparison.Ordinal), t => EnvironmentProblems(t, ReleaseEnvironments)),
+            "ReleaseJobEnvListsTheTests" => (release, release.Replace("    name: Release gates\n", "    name: Release gates\n    env:\n      VSTestListTests: \"true\"\n", StringComparison.Ordinal), t => EnvironmentProblems(t, ReleaseEnvironments)),
+            "CiTestEnvBlockGainsAnEntry" => (ci, ci.Replace("          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: \"1\"\n", "          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: \"1\"\n\n          # quieter\n          VSTestListTests: \"true\"\n", StringComparison.Ordinal), t => EnvironmentProblems(t, CiEnvironments)),
+            "CiJobEnvInFlowStyle" => (ci, ci.Replace("    name: Build, test and pack\n", "    name: Build, test and pack\n    \"env\": { DOTNET_CLI_UI_LANGUAGE: de }\n", StringComparison.Ordinal), t => EnvironmentProblems(t, CiEnvironments)),
+            "HeavyStepEnvGainsAnEntry" => (ci, ci.Replace("          AUDITING_PG_HEAVY: \"1\"\n", "          AUDITING_PG_HEAVY: \"1\"\n          VSTestListTests: \"true\"\n", StringComparison.Ordinal), t => EnvironmentProblems(t, CiEnvironments)),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, "no such mutation"),
         };
     }
@@ -1262,6 +1327,10 @@ public sealed partial class WorkflowTests
 
     [GeneratedRegex(@"(^\s*(-\s+)?|[{,]\s*)[""']?(defaults|shell)[""']?\s*:")]
     private static partial Regex DefaultsOrShellKey();
+
+    // An env: key in block or flow style, quoted or not.
+    [GeneratedRegex(@"(?<column>^\s*(-\s+)?|[{,]\s*)[""']?env[""']?\s*:", RegexOptions.IgnoreCase)]
+    private static partial Regex EnvKey();
 
     [GeneratedRegex(@"\bsecrets\b(?!\.NUGET_USER\b)")]
     private static partial Regex OtherSecret();
