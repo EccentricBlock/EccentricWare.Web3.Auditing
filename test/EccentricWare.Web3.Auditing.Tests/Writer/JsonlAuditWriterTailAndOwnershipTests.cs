@@ -364,4 +364,62 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
 
         Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead, UnixModes.Get(lockFile));
     }
+
+    // ---- a file another program removes while the directory is listed ----
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AFileRemovedWhileTheDirectoryIsListed_DoesNotStopTheWriterFromStarting()
+    {
+        // Nothing can be hooked between the listing reading an entry and reading its length, so another thread races for it.
+        // Correct code cannot fail here. Without the handling, many of these constructions throw FileNotFoundException.
+        using TempDirectory dir = new();
+        string[] files = [.. Enumerable.Range(0, 100).Select(i => dir.Combine($"audit-20260101T000000000Z-{i:D6}.jsonl"))];
+        // Files that stay, with a later stamp, so the newest is one of them and its tail is complete. All of them must be counted
+        // whatever is removed around them.
+        foreach (int i in Enumerable.Range(0, 20))
+        {
+            File.WriteAllText(dir.Combine($"audit-20260102T000000000Z-{i:D6}.jsonl"), "x\n");
+        }
+
+        using ManualResetEventSlim created = new();
+        using CancellationTokenSource stop = new();
+        Task otherProgram = Task.Factory.StartNew(
+            () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    // Empty files, so the constructor reads no tail: only the listing is raced.
+                    foreach (string file in files)
+                    {
+                        File.WriteAllBytes(file, []);
+                    }
+
+                    created.Set();
+                    foreach (string file in files)
+                    {
+                        File.Delete(file);
+                    }
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+        try
+        {
+            Assert.IsTrue(created.Wait(TimeSpan.FromSeconds(10)), "the other program's first files");
+            for (int i = 0; i < 2000; i++)
+            {
+                using JsonlAuditWriter writer = new(Options(dir.Path));
+                Assert.AreEqual(40L, writer.GetStatistics().TotalBytesOnDisk, "every file that stayed is counted");
+                Assert.IsFalse(writer.GetStatistics().IsDegraded);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await otherProgram;
+        }
+    }
 }

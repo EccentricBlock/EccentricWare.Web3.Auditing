@@ -715,7 +715,14 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             Match match = OwnFileName().Match(info.Name);
             if (match.Success && !string.Equals(info.FullName, exclude, StringComparison.Ordinal))
             {
-                files.Add(new OwnFile(info.Name, info.FullName, info.Length, info.LastWriteTimeUtc, match.Groups["stamp"].Value, match.Groups["sequence"].Value));
+                try
+                {
+                    files.Add(new OwnFile(info.Name, info.FullName, info.Length, info.LastWriteTimeUtc, match.Groups["stamp"].Value, match.Groups["sequence"].Value));
+                }
+                catch (FileNotFoundException)
+                {
+                    // Removed by another program after it was listed: there is nothing to count or delete.
+                }
             }
         }
 

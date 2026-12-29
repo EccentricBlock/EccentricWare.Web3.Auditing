@@ -924,6 +924,15 @@ Checked on 28 December 2026, one edit at a time, against the rows of `EfFirstUse
 
 The handlers are not held against a failure of the host's on PostgreSQL: the tests use SQLite, and the lines do not depend on the provider.
 
+### Directory listing race mutations
+
+Checked on 29 December 2026, against `AFileRemovedWhileTheDirectoryIsListed_DoesNotStopTheWriterFromStarting` only. The test races another thread, so a run without the handling can only fail by chance: it failed in every run made (10 with all 16 processors, 5 on one, 5 on two and one of the whole suite).
+
+| Mutation | What failed |
+| --- | --- |
+| The listing lets `FileNotFoundException` escape (the code before the handling) | the constructor threw it |
+| The listing stops at the first removed file (`break`, or returning nothing) | the count of the files that stayed (`TotalBytesOnDisk`) |
+
 ## Verification matrix
 
 What a pull request needs before it is ready, as a numbered procedure. Run it from the repository root, on a machine where no benchmark is running (never build or test beside one). Record what you ran and what it printed: a step you did not run is not passed.

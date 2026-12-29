@@ -845,6 +845,12 @@ Wording only: no behaviour or public API changed (two messages of the `handle-re
 | `StorageUnavailable` is described as a failure before anything that could leave the event stored was sent, not before any command was sent. | The EF Core writer sends PRAGMA commands, or a transaction start and a settings read, before the save, and under a retrying strategy an earlier attempt can have sent the INSERT and failed before its `COMMIT`. | Fact |
 | The pages now say that a changed cursor that is still well formed is accepted, and that four blank-rendering letters pass the allowlist. Neither rule changed; the letters remain [open decision 13](#open-decisions-for-the-human). | Each page contradicted the behaviour it, or another page, already stated. | Fact |
 
+## Fixes after 0.1.0: a file removed while the JSONL directory is listed
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The listing leaves out an audit file that another program removes while it is read, with no counter and no warning. No seam was added for it: the test races a second thread. | The writer neither lost nor failed to delete anything it could act on. Before, the constructor could throw, and a retention pass could be abandoned and mark the writer degraded. A seam would add a production delegate for this one window. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).
