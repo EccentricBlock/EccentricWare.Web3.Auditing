@@ -79,8 +79,12 @@ internal sealed class AuditReadPlan
             ?? throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
 
         // The pages are read with the reader's own commands, which apply neither of these. Refusing is safer than silently reading
-        // rows a host's filter would hide.
-        if (entity.GetDeclaredQueryFilters().Count > 0 || entity.GetProperties().Any(p => p.GetValueConverter() is not null))
+        // rows a host's filter would hide. A converter the host named shows on the property. One declared by the provider type alone, or
+        // added for a column type, shows only on the type mapping, which is asked for the reader's own columns alone: EF Core converts
+        // some types by default (an enum, a Uri), and a host's own property of one is nothing the reader reads.
+        if (entity.GetDeclaredQueryFilters().Count > 0
+            || entity.GetProperties().Any(p => p.GetValueConverter() is not null)
+            || Properties.Any(name => entity.FindProperty(name)?.GetTypeMapping().Converter is not null))
         {
             throw new InvalidOperationException("The reader does not apply query filters or value converters: Web3AuditRecord must be mapped without them.");
         }
