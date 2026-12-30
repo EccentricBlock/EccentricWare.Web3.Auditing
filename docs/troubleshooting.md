@@ -100,7 +100,7 @@ Something deleted the open file or its directory. The writer does not notice unt
 
 ### Why did constructing a second JSONL writer throw `IOException`?
 
-One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose the first writer, or use a directory of its own. See [Ownership](jsonl-writer.md#ownership).
+One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose the first writer, or use a directory of its own. See [Ownership](jsonl-writer.md#ownership). An `IOException` that names a file that cannot be sought is something else: a [named pipe in the directory](jsonl-writer.md#pipes-and-other-special-files), which another program put there.
 
 ### Where did my old files go?
 

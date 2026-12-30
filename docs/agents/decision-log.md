@@ -861,6 +861,15 @@ Wording only: no behaviour or public API changed (two messages of the `handle-re
 | A directory that uses the quota as its retention policy logs the warning for as long as it deletes; there is no option to turn it off apart from the logger's own filter by event ID. | A setting would add public API for what a log filter does. | Awaiting confirmation |
 | A file another program removed after it was listed is not counted as expired or quota-deleted, its keys are forgotten, and a removed newest file does not mark the writer degraded; no other file's tail is inspected in its place. The writer asks for the file's attributes before each deletion, because `File.Delete` succeeds on a missing file. `shortcut: a removal between that check and the deletion is still counted, upgrade when .NET has a delete that tells`. | Nothing was damaged and the writer deleted nothing. The counters are what a host reads as its own deletions. | Awaiting confirmation |
 
+## Improvements for 0.2.0: named pipes and file times in the JSONL directory
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The constructor throws `IOException` for a lock file, or a link under the newest audit name, that cannot be sought. It opens both for reading and writing, which on Linux returns at once for a pipe. | A constructor that never returns gives a host nothing to act on. .NET cannot ask a file's kind or open it without waiting, and a platform call was rejected. | Asked for by the maintainer (29 December 2026) |
+| The newest link is refused, not reported as an unreadable tail. | Such a link is nothing the writer made, and the start should fail where someone sees it. | Awaiting confirmation |
+| An existing lock file must now be readable as well as writable. A link to a file that may only be read is reported as an unreadable tail. An ordinary newest file is still opened for reading only. | The price of not waiting. The writer creates its lock file with mode 0600. | Awaiting confirmation |
+| A file time .NET cannot hold is read as the latest time there is: the file is never expired by age, and is still listed, counted, inspected and taken by the quota. No counter and no warning. | Leaving the file out of the listing would put it outside the quota and the tail check for ever. A time that cannot be read is no ground for deleting evidence, and a time in the far future already behaves so. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

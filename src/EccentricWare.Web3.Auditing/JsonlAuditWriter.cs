@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32.SafeHandles;
 
 namespace EccentricWare.Web3.Auditing;
 
@@ -120,7 +119,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A limit is out of range: <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> below <see cref="MemoryAuditWriterOptions.MinimumEventBytes"/>, <see cref="JsonlAuditWriterOptions.MaxFileBytes"/> below <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> plus one, <see cref="JsonlAuditWriterOptions.MaxTotalBytes"/> below <see cref="JsonlAuditWriterOptions.MaxFileBytes"/>, a non-positive <see cref="JsonlAuditWriterOptions.MaxFileAge"/> or <see cref="JsonlAuditWriterOptions.RecentKeyWindow"/>, or a negative <see cref="JsonlAuditWriterOptions.MaxWaitingWrites"/>.</exception>
     /// <exception cref="ArgumentException"><see cref="JsonlAuditWriterOptions.DirectoryPath"/> is empty or white space, or <see cref="JsonlAuditWriterOptions.WriterId"/> violates the identifier allowlist.</exception>
-    /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read.</exception>
+    /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read, or the lock file, or a link under the newest audit name, is or leads to a named pipe or another file that cannot be sought.</exception>
     /// <exception cref="UnauthorizedAccessException">The process may not use the directory.</exception>
     public JsonlAuditWriter(JsonlAuditWriterOptions options)
         : this(options, TimeProvider.System, null, null)
@@ -187,10 +186,16 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         // The exclusive lock for the life of the writer. FileShare.None makes a second open of this file fail with an IOException.
-        _lockFile = new FileStream(Path.Combine(_directory, LockFileName), PrivateFileOptions(FileMode.OpenOrCreate, FileShare.None, bufferSize: 0));
+        // Read and write, so that the open returns at once if the name is a pipe: for writing alone it waits for a reader.
+        _lockFile = new FileStream(Path.Combine(_directory, LockFileName), PrivateFileOptions(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 0));
 
         try
         {
+            if (!_lockFile.CanSeek)
+            {
+                throw NotARegularFile(LockFileName);
+            }
+
             InspectExistingFiles();
         }
         catch
@@ -705,9 +710,11 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             return;
         }
 
+        bool? complete = null;
         try
         {
-            if (!EndsWithNewline(newest.Path, newest.Length))
+            complete = EndsWithNewline(newest.Path, newest.Length);
+            if (complete == false)
             {
                 _incompleteTailsFound++;
                 Degrade(ref _faults.IncompleteTail, null);
@@ -717,20 +724,42 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         {
             // Removed by another program since it was listed: left out, as the listing leaves such a file out.
             _totalBytes -= newest.Length;
+            return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Not being able to read the tail means it cannot be said to be complete.
             Degrade(ref _faults.IncompleteTail, ex);
+            return;
+        }
+
+        if (complete is null)
+        {
+            throw NotARegularFile(newest.Name);
         }
     }
 
-    private static bool EndsWithNewline(string path, long length)
+    // True when the file ends with a newline, false when it does not and null when it cannot be sought: a pipe or another special
+    // file. Opening a pipe for reading waits for a writer, for ever if none comes. A pipe under an audit name is listed with no
+    // length and is never opened, but a link is listed with a length of its own and can lead to one, so a link is opened for
+    // reading and writing, which does not wait.
+    // shortcut: a file swapped for a pipe between these calls, or a device that makes its opener wait, still blocks, upgrade when
+    // .NET can open a file without waiting.
+    private static bool? EndsWithNewline(string path, long length)
     {
-        using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        FileAccess access = new FileInfo(path).LinkTarget is null ? FileAccess.Read : FileAccess.ReadWrite;
+        using FileStream stream = new(path, FileMode.Open, access, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        if (!stream.CanSeek)
+        {
+            return null;
+        }
+
         Span<byte> last = stackalloc byte[1];
-        return RandomAccess.Read(handle, last, length - 1) == 1 && last[0] == (byte)'\n';
+        return RandomAccess.Read(stream.SafeFileHandle, last, length - 1) == 1 && last[0] == (byte)'\n';
     }
+
+    private static IOException NotARegularFile(string name) =>
+        new($"'{name}' in the audit directory is, or leads to, a named pipe or another file that cannot be sought, so the writer does not use the directory.");
 
     // The audit files this writer recognises by name, oldest first: by the UTC creation time in the name, then by the sequence number
     // as a number (so a seven-digit suffix follows a six-digit one).
@@ -744,7 +773,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             {
                 try
                 {
-                    files.Add(new OwnFile(info.Name, info.FullName, info.Length, info.LastWriteTimeUtc, match.Groups["stamp"].Value, match.Groups["sequence"].Value));
+                    files.Add(new OwnFile(info.Name, info.FullName, info.Length, LastWriteUtc(info), match.Groups["stamp"].Value, match.Groups["sequence"].Value));
                 }
                 catch (FileNotFoundException)
                 {
@@ -755,6 +784,20 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
         files.Sort(CompareOwnFiles);
         return files;
+    }
+
+    // A file system with 64-bit times can hold one that DateTime cannot, which .NET reports by throwing. Such a time says nothing
+    // about age, so the file never expires by it: it is counted, and the quota takes it in name order like any other.
+    private static DateTime LastWriteUtc(FileInfo info)
+    {
+        try
+        {
+            return info.LastWriteTimeUtc;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return DateTime.MaxValue;
+        }
     }
 
     private static int CompareOwnFiles(OwnFile a, OwnFile b)
@@ -817,12 +860,12 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         throw new IOException("No unused audit file name was found.");
     }
 
-    private static FileStream OpenFileStream(string path) => new(path, PrivateFileOptions(FileMode.CreateNew, FileShare.Read, bufferSize: 4096));
+    private static FileStream OpenFileStream(string path) => new(path, PrivateFileOptions(FileMode.CreateNew, FileAccess.Write, FileShare.Read, bufferSize: 4096));
 
     // A file this writer creates is readable and writable by its owner only on Unix. On Windows it inherits the directory's ACL.
-    private static FileStreamOptions PrivateFileOptions(FileMode mode, FileShare share, int bufferSize)
+    private static FileStreamOptions PrivateFileOptions(FileMode mode, FileAccess access, FileShare share, int bufferSize)
     {
-        FileStreamOptions options = new() { Mode = mode, Access = FileAccess.Write, Share = share, BufferSize = bufferSize };
+        FileStreamOptions options = new() { Mode = mode, Access = access, Share = share, BufferSize = bufferSize };
         if (!OperatingSystem.IsWindows())
         {
             options.UnixCreateMode = PrivateFileMode;

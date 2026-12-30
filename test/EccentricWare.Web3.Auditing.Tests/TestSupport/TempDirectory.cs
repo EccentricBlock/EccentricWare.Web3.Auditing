@@ -13,9 +13,10 @@ internal sealed class TempDirectory : IDisposable
     // assembly cleanup removes whatever is left here. It only ever touches directories this class created.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Live = new();
 
-    public TempDirectory()
+    /// <summary>Creates the directory under <paramref name="parent"/>, or under the system temporary directory.</summary>
+    public TempDirectory(string? parent = null)
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Prefix + Guid.NewGuid().ToString("N"));
+        Path = System.IO.Path.Combine(parent ?? System.IO.Path.GetTempPath(), Prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
         Live[Path] = true;
     }

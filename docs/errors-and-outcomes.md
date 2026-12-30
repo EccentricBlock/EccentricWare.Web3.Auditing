@@ -91,6 +91,7 @@ An exception from the factory while it creates the logger reaches the caller of 
 | `DirectoryPath` is empty or white space; `WriterId` is not a valid identifier | `ArgumentException` |
 | `MaxEventBytes` is below 128, `MaxFileBytes` is below `MaxEventBytes` plus one, `MaxTotalBytes` is below `MaxFileBytes`, `MaxFileAge` is not positive, `MaxWaitingWrites` is negative or `RecentKeyWindow` is not positive | `ArgumentOutOfRangeException` (parameter names the setting) |
 | Another writer owns the directory, or the directory or lock file cannot be created, or the directory cannot be listed | `IOException`, or `UnauthorizedAccessException` for a permission failure. The lock is released and nothing is written |
+| The lock file is a named pipe or a link to one, or the newest audit name is a link to one ([pipes](jsonl-writer.md#pipes-and-other-special-files); from version 0.2.0; 0.1.0 can block here) | `IOException`. The lock is released and nothing is written. For a pipe that the process may not both read and write: `UnauthorizedAccessException` at the lock file, and no exception under the newest name, where the writer starts with `IsDegraded` |
 | `WriteAsync` with a `null` entry | `ArgumentNullException`, thrown before anything is returned |
 | `WriteAsync` after `Dispose` | `ObjectDisposedException`, thrown before anything is returned |
 
