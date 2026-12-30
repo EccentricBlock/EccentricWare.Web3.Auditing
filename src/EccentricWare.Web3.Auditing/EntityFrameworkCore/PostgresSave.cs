@@ -33,6 +33,9 @@ internal sealed class PostgresSave(DbContext context, int commandTimeoutSeconds)
     /// </summary>
     public bool Durable { get; private set; }
 
+    /// <summary>The last attempt's save reported a row written. A save can return having written none.</summary>
+    public bool Wrote { get; private set; }
+
     /// <summary>
     /// The row may be stored, or this attempt's failure may be that it already is: the last attempt reached the save, or some attempt
     /// sent a COMMIT. Otherwise nothing was inserted.
@@ -64,7 +67,9 @@ internal sealed class PostgresSave(DbContext context, int commandTimeoutSeconds)
             _saving = true;
 
             // The row stays Added: a retried attempt must send the INSERT again, not commit an empty transaction and call it stored.
-            await context.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct).ConfigureAwait(false);
+            // The transaction is committed also when the save reports no row: what code of the host's did write in it is then there
+            // for the writer's read to find.
+            Wrote = await context.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct).ConfigureAwait(false) > 0;
 
             // PostgreSQL answers the COMMIT of a transaction in which a statement has failed by rolling it back, without an error, and
             // code of the host's that runs in this one can swallow such a failure. A savepoint is refused there (and outside a

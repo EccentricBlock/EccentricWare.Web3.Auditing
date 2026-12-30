@@ -332,7 +332,20 @@ Checked on 29 December 2026, one edit to the writer at a time, against `EfAuditW
 
 ### Unsaved changes on the factory's context
 
-Checked on 29 December 2026. On the writer without the check, the four rows of `AContextWithChangesThatAreNotSaved_IsDisposedAndRejected_BeforeAnythingIsStored` (added, modified, not yet detected, deleted) failed: no exception, and the change was committed. The two rows of `AContextThatOnlyTracksWhatTheSaveWouldNotWrite_IsUsed` hold behaviour that does not change: they fail for a check that refuses any tracked entity, or one that detects changes although the save would not.
+Checked on 29 December 2026. On the writer without the check, the four rows of `AContextWithChangesThatAreNotSaved_IsDisposedAndRejected_BeforeAnythingIsStored` (added, modified, not yet detected, deleted) failed: no exception, and the change was committed. The two rows of `AContextThatOnlyTracksWhatTheSaveWouldNotWrite_IsUsed` hold behaviour that does not change: both failed with `ChangeTracker.Entries().Any()` in place of `HasChanges()`, and the second with a `DetectChanges()` call before it.
+
+### A save that reports no row written
+
+Checked on 29 December 2026. On the writer without the rule the tests failed with COMMITTED or ACCEPTED / `Retained`: every row of `ASaveThatReportsNoRowWritten_AndStoredNone_IsUnknown`, `ASaveThatReportsNoRowWritten_AndStoredIt_IsSettledByTheRead`, `ASuppressedSaveOverAStoredRow_IsADuplicateRetryOrAConflict`, `ASaveThatReportsNoRowWritten_IsAWarning_WithNoException`, and on PostgreSQL both rows of `ASaveInterceptorOfTheHosts_ThatSuppressesTheSave_IsUnknown`, `WithTheStrictCheck_ARowStoredByASaveThatReportsNone_IsCommittedAndFound` and the suppressed second attempt of `WithARetryingStrategy_TheLastAttemptSaysWhetherARowWasWritten`.
+
+One edit at a time, then restored:
+
+| Mutation | Killed by |
+| --- | --- |
+| a result of zero taken as written, default path (`>= 0`) | every row of `ASaveThatReportsNoRowWritten_AndStoredNone_IsUnknown`, `ASaveThatReportsNoRowWritten_AndStoredIt_IsSettledByTheRead`, `ASuppressedSaveOverAStoredRow_IsADuplicateRetryOrAConflict` |
+| the number not looked at with the strict check | the strict row of `ASaveInterceptorOfTheHosts_ThatSuppressesTheSave_IsUnknown`, `WithTheStrictCheck_ARowStoredByASaveThatReportsNone_IsCommittedAndFound` |
+| a row written by any attempt counted | the suppressed second attempt of `WithARetryingStrategy_TheLastAttemptSaysWhetherARowWasWritten` |
+| the transaction rolled back when no row is reported | `WithTheStrictCheck_ARowStoredByASaveThatReportsNone_IsCommittedAndFound`, the suppressed first attempt of `WithARetryingStrategy_TheLastAttemptSaysWhetherARowWasWritten` |
 
 ### Canonical encoder mutation, audit-correction pass
 

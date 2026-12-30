@@ -92,7 +92,7 @@ internal sealed partial class EfWriterLog(ILogger logger, TimeProvider time, str
             EventName = "EfWriterUnknown",
             Level = LogLevel.Warning,
             SkipEnabledCheck = true,
-            Message = "Audit writer {WriterId} cannot tell whether a write was stored. The save failed with {ExceptionType} (error code {ErrorCode}, SQL state {SqlState}) and the resolution read with {ResolutionExceptionType} (null: it found no row). {Suppressed} more since the last entry.")]
+            Message = "Audit writer {WriterId} cannot tell whether a write was stored. The save threw {ExceptionType} (error code {ErrorCode}, SQL state {SqlState}; null: it returned and reported no row written) and the resolution read with {ResolutionExceptionType} (null: it found no row). {Suppressed} more since the last entry.")]
         public static partial void Unknown(ILogger logger, string writerId, string? exceptionType, int? errorCode, string? sqlState, string? resolutionExceptionType, long suppressed);
 
         [LoggerMessage(

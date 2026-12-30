@@ -75,6 +75,28 @@ public sealed class EfWriterDiagnosticsTests
         DiagnosticAssertions.CarriesNothing(entry, Secrets(file));
     }
 
+    // Nothing was thrown, so the entry has no type to name: its text says what that means.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ASaveThatReportsNoRowWritten_IsAWarning_WithNoException()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        CapturingLogger log = new();
+        EfAuditWriter<ReportsNoRowContext> writer = new(
+            new ReportsNoRowFactory(new DbContextOptionsBuilder<ReportsNoRowContext>().UseSqlite(file.ConnectionString).Options, stores: false),
+            new EfAuditWriterOptions { Logger = log, WriterId = "ef:diag" });
+
+        AuditReceipt receipt = await writer.WriteAsync(DiagnosticAssertions.Canary(), Token);
+
+        Assert.AreEqual(AuditReceiptStatus.Unknown, receipt.Status);
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries);
+        Assert.AreEqual((2100, "EfWriterUnknown"), (entry.Id.Id, entry.Id.Name));
+        Assert.IsNull(entry["ExceptionType"]);
+        Assert.IsNull(entry["ResolutionExceptionType"]);
+        Assert.Contains("reported no row written", entry.Message);
+        DiagnosticAssertions.CarriesNothing(entry, Secrets(file));
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task ADatabaseError_IsDescribedByItsTypeAndCode_AndAFailedResolutionReadByItsType()

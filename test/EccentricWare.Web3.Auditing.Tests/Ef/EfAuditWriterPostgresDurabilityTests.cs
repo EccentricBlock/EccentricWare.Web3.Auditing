@@ -942,28 +942,64 @@ public sealed class EfAuditWriterPostgresDurabilityTests
         Assert.AreNotEqual(nameof(DisposalFailed), Assert.ContainsSingle(log.Entries)["ExceptionType"]);
     }
 
-    // ---- a save that never reaches the server ----
+    // ---- a save that reports no row written ----
 
-    private sealed class SuppressesTheSave : SaveChangesInterceptor
+    // Suppresses the save whose number, counted from one, the test picks, and every save when it picks none.
+    private sealed class SuppressesTheSave(int? only = null) : SaveChangesInterceptor
     {
+        private int _saves;
+
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+            ValueTask.FromResult(only is null || ++_saves == only ? InterceptionResult<int>.SuppressWithResult(0) : result);
     }
 
-    // The documented blind spot, with and without the option: nothing tells the writer that no INSERT was sent.
+    // With and without the option: the save says it wrote nothing, and the read finds nothing.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    [DataRow(false, AuditReceiptStatus.Accepted)]
-    [DataRow(true, AuditReceiptStatus.Committed)]
-    public async Task ASaveInterceptorOfTheHosts_ThatSuppressesTheSave_IsNotSeen(bool strict, AuditReceiptStatus status)
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ASaveInterceptorOfTheHosts_ThatSuppressesTheSave_IsUnknown(bool strict)
     {
         await using PostgresScope pg = await ScopeAsync();
         EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(new SuppressesTheSave())), new EfAuditWriterOptions { StrictDurabilityCheck = strict });
 
         AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
 
-        Assert.AreEqual((status, AuditReceiptReason.Retained), Of(receipt));
-        Assert.IsEmpty(await pg.RecordsAsync(Token), "nothing was stored: the page says so");
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), Of(receipt));
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
+    }
+
+    // The strict check still commits its transaction, so a row that the context stored while reporting none is there to be read.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    public async Task WithTheStrictCheck_ARowStoredByASaveThatReportsNone_IsCommittedAndFound()
+    {
+        await using PostgresScope pg = await ScopeAsync();
+        ReportsNoRowFactory factory = new(new DbContextOptionsBuilder<ReportsNoRowContext>().UseNpgsql(pg.ConnectionString).Options, stores: true);
+        EfAuditWriter<ReportsNoRowContext> writer = new(factory, Strict());
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), Of(receipt));
+        Assert.ContainsSingle(await pg.RecordsAsync(Token));
+    }
+
+    // The attempt that ends the block says what was written, and no earlier one does.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow(1, AuditReceiptStatus.Committed, AuditReceiptReason.Retained, 1)]
+    [DataRow(2, AuditReceiptStatus.Unknown, AuditReceiptReason.None, 0)]
+    public async Task WithARetryingStrategy_TheLastAttemptSaysWhetherARowWasWritten(int suppressed, AuditReceiptStatus status, AuditReceiptReason reason, int rows)
+    {
+        await using PostgresScope pg = await ScopeAsync();
+        TransactionSteps steps = new() { Committing = Once(_ => Throw(new TimeoutException("injected"))) };
+        EfAuditWriter<AuditTestContext> writer = new(Retrying(pg, new SuppressesTheSave(suppressed), steps), Strict());
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
+
+        Assert.AreEqual((status, reason), Of(receipt));
+        Assert.AreEqual(2, steps.Begun, "the strategy did run the block again");
+        Assert.HasCount(rows, await pg.RecordsAsync(Token));
     }
 
     // The provider reads its own reader type to see what an INSERT did, so a suppressed command is not taken for a stored row here.

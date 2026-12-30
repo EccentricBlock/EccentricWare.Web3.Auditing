@@ -40,20 +40,23 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// </para>
 /// <para>
 /// <b>Code of the host's on the context can make a receipt claim a row that is not there.</b> A save interceptor that suppresses
-/// the save or deletes the row after it, on any provider, or a command interceptor that suppresses the INSERT (seen on SQLite),
-/// leaves no row while the save still looks successful. With the strict PostgreSQL check, code that runs in the writer's
+/// the save and reports rows written, or deletes the row after it, on any provider, or a command interceptor that suppresses the
+/// INSERT (seen on SQLite), leaves no row while the save still looks successful. So does a <c>SaveChangesAsync</c> of the context's
+/// own, or a result changed by an interceptor, that reports a row it did not write. With the strict PostgreSQL check, code that runs in the writer's
 /// transaction and ends it and begins another, or rolls back to a savepoint of its own taken before the INSERT, does the same, as
 /// does a commit interceptor that suppresses the COMMIT or aborts the transaction quietly. The writer detects none of these:
 /// register no such interceptor on the audit context.
 /// </para>
 /// <para>
 /// <b>Uncertain saves are resolved once.</b> Any exception from the save or, with the strict PostgreSQL check, from its COMMIT (a
-/// primary key violation, a timeout, a lost connection, cancellation after the save began) is followed by one read of the row on a
+/// primary key violation, a timeout, a lost connection, cancellation after the save began), and a save that returns but reports no
+/// row written (a result below one from <c>SaveChangesAsync</c>: an interceptor suppressed it, or an override did not call the
+/// base), is followed by one read of the row on a
 /// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. That read ignores the model's query
 /// filters, so a filter cannot hide the stored row from it. A stored record equal to this event's canonical
 /// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
-/// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the failed save may have committed. Records are
+/// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the save may have committed. Records are
 /// compared, never fingerprints alone. A retry cannot create a second row: it resolves once the database answers, and while the cause
 /// persists it can be UNKNOWN again. A missing audit table is one such cause: the save fails, and so does the read, so every write is
 /// UNKNOWN until the host has created the schema with its own migrations. A host acts only on a COMMITTED receipt.
@@ -398,17 +401,24 @@ public sealed class EfAuditWriter<
 
             try
             {
+                bool wrote;
                 if (postgres is null)
                 {
-                    await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                    wrote = await context.SaveChangesAsync(ct).ConfigureAwait(false) > 0;
                 }
                 else
                 {
                     await postgres.RunAsync(ct).ConfigureAwait(false);
                     durable = postgres.Durable;
+                    wrote = postgres.Wrote;
                 }
 
-                return Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, entry);
+                // A save can return having written nothing: an interceptor suppressed it, or the context's own SaveChangesAsync did
+                // not call the base. Its return is then no evidence of a row, and the read below decides.
+                if (wrote)
+                {
+                    return Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, entry);
+                }
             }
             catch (Exception ex)
             {
@@ -439,8 +449,8 @@ public sealed class EfAuditWriter<
             await DisposeQuietlyAsync(context).ConfigureAwait(false);
         }
 
-        // One portable rule resolves every exception from the save. The save's context and its connection are released by now, so the
-        // read does not need a second one.
+        // One portable rule resolves every exception from the save, and a save that reported no row written. The save's context and its
+        // connection are released by now, so the read does not need a second one.
         return await ResolveAsync(entry, unsettled, durable).ConfigureAwait(false);
     }
 
@@ -604,7 +614,7 @@ public sealed class EfAuditWriter<
         return false;
     }
 
-    // A save that threw, for the resolution read and the log.
+    // A save that threw, for the resolution read and the log. One that returned and wrote nothing has no error: the row alone.
     private sealed record FailedSave(Web3AuditRecord Row, Exception Error);
 
     // EF Core truncates a TimeSpan to whole seconds, so 200 ms would become 0, which providers read as "no timeout" or "do not wait".

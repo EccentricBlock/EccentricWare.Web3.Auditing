@@ -31,6 +31,30 @@ internal sealed class AuditTestContext(DbContextOptions<AuditTestContext> option
     }
 }
 
+/// <summary>
+/// A host's context that answers a save itself: its <c>SaveChangesAsync</c> reports no row written, and calls the base, which
+/// stores the rows, only when <paramref name="stores"/> is set. The writer reaches it through either overload.
+/// </summary>
+internal sealed class ReportsNoRowContext(DbContextOptions<ReportsNoRowContext> options, bool stores) : DbContext(options)
+{
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        if (stores)
+        {
+            await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        return 0;
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddWeb3Auditing();
+}
+
+internal sealed class ReportsNoRowFactory(DbContextOptions<ReportsNoRowContext> options, bool stores) : IDbContextFactory<ReportsNoRowContext>
+{
+    public ReportsNoRowContext CreateDbContext() => new(options, stores);
+}
+
 /// <summary>A context whose model does not call <c>AddWeb3Auditing</c>: the misconfiguration the writer must reject loudly.</summary>
 internal sealed class UnmappedContext(DbContextOptions<UnmappedContext> options) : DbContext(options);
 

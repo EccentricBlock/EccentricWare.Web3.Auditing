@@ -133,7 +133,7 @@ public sealed class EfAuditWriterReceiptTests
         AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
 
         Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
-        Assert.IsFalse(receipt.IsCommittedFor(writer.WriterId, entry));
+        Assert.IsFalse(receipt.IsCommittedFor(writer.WriterId!, entry));
         Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
     }
 
@@ -281,10 +281,19 @@ public sealed class EfAuditWriterReceiptTests
 
     // ---- a save that leaves no row ----
 
-    private sealed class SuppressesTheSave : SaveChangesInterceptor
+    private sealed class SuppressesTheSave(int reported = 0) : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+            ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(reported));
+    }
+
+    private sealed class TakesTheRowOutOfTheSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            eventData.Context!.ChangeTracker.Clear();
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class DeletesTheRow : SaveChangesInterceptor
@@ -296,11 +305,70 @@ public sealed class EfAuditWriterReceiptTests
         }
     }
 
-    // The documented blind spot: nothing tells the writer that the row never arrived or has gone, and the receipt claims a row that
-    // is not there.
+    // A save that returns and reports nothing written is not taken at its word: the one read decides, and finds no row here.
     [TestMethod]
     [Timeout(60_000)]
-    [DataRow("the save is suppressed")]
+    [DataRow("an interceptor suppresses the save")]
+    [DataRow("an interceptor takes the audit row out of the save")]
+    [DataRow("the context's SaveChangesAsync does not call the base")]
+    public async Task ASaveThatReportsNoRowWritten_AndStoredNone_IsUnknown(string what)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        IAuditWriter writer = what switch
+        {
+            "an interceptor suppresses the save" => NewWriter(file.NewFactory(b => b.AddInterceptors(new SuppressesTheSave()))),
+            "an interceptor takes the audit row out of the save" => NewWriter(file.NewFactory(b => b.AddInterceptors(new TakesTheRowOutOfTheSave()))),
+            _ => new EfAuditWriter<ReportsNoRowContext>(ReportsNoRow(file, stores: false), new EfAuditWriterOptions()),
+        };
+
+        AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), (receipt.Status, receipt.Reason));
+        Assert.IsFalse(receipt.IsCommittedFor(writer.WriterId!, entry));
+        Assert.AreEqual(0, file.RowCount());
+    }
+
+    // An override that stores the row and then answers for itself: the read finds the row, which is why it says DuplicateRetry.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ASaveThatReportsNoRowWritten_AndStoredIt_IsSettledByTheRead()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        EfAuditWriter<ReportsNoRowContext> writer = new(ReportsNoRow(file, stores: true), new EfAuditWriterOptions());
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+
+        AuditReceipt receipt = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(1, file.RowCount());
+    }
+
+    // A suppressed save over a row that an earlier write stored: the same read as after a failed save tells a retry from a conflict.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ASuppressedSaveOverAStoredRow_IsADuplicateRetryOrAConflict()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        Web3AuditEvent entry = TestEvents.Decision("evt-1");
+        await NewWriter(file.NewFactory()).WriteAsync(entry, CancellationToken.None);
+        EfAuditWriter<AuditTestContext> suppressed = NewWriter(file.NewFactory(b => b.AddInterceptors(new SuppressesTheSave())));
+
+        AuditReceipt retry = await suppressed.WriteAsync(entry, CancellationToken.None);
+        AuditReceipt other = await suppressed.WriteAsync((EventSpec.Decision() with { EventId = "evt-1", PolicyReference = "policy:other" }).Build(), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
+        Assert.AreEqual((AuditReceiptStatus.Failed, AuditReceiptReason.Conflict), (other.Status, other.Reason));
+        Assert.AreEqual(1, file.RowCount());
+    }
+
+    private static ReportsNoRowFactory ReportsNoRow(SqliteFile file, bool stores) =>
+        new(new DbContextOptionsBuilder<ReportsNoRowContext>().UseSqlite(file.ConnectionString).Options, stores);
+
+    // The documented blind spot: the save says it wrote a row, and the receipt claims a row that is not there.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("the save is suppressed and reported as one row")]
     [DataRow("the INSERT is suppressed")]
     [DataRow("the row is deleted after the save")]
     public async Task AnInterceptorOfTheHosts_ThatLeavesNoRow_IsNotSeen(string what)
@@ -308,7 +376,7 @@ public sealed class EfAuditWriterReceiptTests
         using SqliteFile file = new SqliteFile().CreateSchema();
         IInterceptor host = what switch
         {
-            "the save is suppressed" => new SuppressesTheSave(),
+            "the save is suppressed and reported as one row" => new SuppressesTheSave(reported: 1),
             "the INSERT is suppressed" => new SuppressesTheInsert(),
             _ => new DeletesTheRow(),
         };
