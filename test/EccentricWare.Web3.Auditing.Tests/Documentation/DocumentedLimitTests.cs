@@ -91,6 +91,45 @@ public sealed class DocumentedLimitTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public async Task AWrongSqliteFileName_InADirectoryThatExists_CreatesAnEmptyDatabase_AndTheWriteIsUnknown()
+    {
+        using TempDirectory directory = new();
+        string path = directory.Combine("mistyped.db");
+        EfAuditWriter<AuditTestContext> writer = new(
+            new TestContextFactory(b => b.UseSqlite(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString())),
+            new EfAuditWriterOptions());
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), (receipt.Status, receipt.Reason));
+        Assert.IsTrue(File.Exists(path));
+    }
+
+    // Neither lock stops the durability check, which only an exclusive lock does: the save is what waits and fails.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("BEGIN IMMEDIATE")]
+    [DataRow("BEGIN; SELECT COUNT(*) FROM web3_audit_events")]
+    public async Task AWriteTransactionOrALongRead_InARollbackJournalDatabase_LeavesTheWriteUnknown(string held)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        file.Execute("PRAGMA journal_mode=DELETE");
+        EfAuditWriter<AuditTestContext> writer = new(
+            file.NewFactory(),
+            new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(1), ResolutionTimeout = TimeSpan.FromSeconds(1) });
+        using SqliteConnection holder = new(file.ConnectionString);
+        holder.Open();
+        using SqliteCommand command = holder.CreateCommand();
+        command.CommandText = held;
+        command.ExecuteNonQuery();
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), (receipt.Status, receipt.Reason));
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task ARewritingInterceptor_LetsADifferentEventUnderTheSameKeyPassAsADuplicate()
     {
         using SqliteFile file = new SqliteFile().CreateSchema();
