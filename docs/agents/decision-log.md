@@ -895,6 +895,12 @@ Wording only: no behaviour or public API changed (two messages of the `handle-re
 | `WorkflowTests` also holds two boundaries as rules of their own: the publish job has exactly one condition, the expected one, and neither workflow uses `continue-on-error`. | A change that updates the expected text with the workflow would otherwise let publishing pass a failed job. | Awaiting confirmation |
 | The repository states the digest of the Testcontainers reaper image, although Testcontainers 4.17.0 already uses that digest. | The image is given the Docker socket. An update of the package then does not change what runs without a change here. The cost: the constant moves with the package. | Asked for by the maintainer (29 December 2026) |
 
+## The read budget test on continuous integration
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| `OnPostgres_ARead_StaysInsideItsApprovedAllocationBudgets` asserts 8 B a further row (not the approved 2 B) and 16 KiB (not 8 KiB) for a page of 1,000 rows. The other approved per-call figures are asserted as they are. | On the GitHub runners rows reach the reader in pieces and each wait costs about 184 B: the first run measured 2.4 to 2.8 B a row with no allocation per row. No object is under 24 B, so a per-row allocation still fails. The approved figures stay the target and are measured by the benchmarks on loopback. | Awaiting confirmation |
+
 ## Open decisions for the human
 
 No item blocks work. Each item is a decision the maintainer has not yet confirmed, with a recommendation. Rows marked "awaiting confirmation" in the sections above that are not named here are details of one of these items. Planned work is in the [roadmap](roadmap.md).

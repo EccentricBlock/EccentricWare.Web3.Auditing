@@ -814,7 +814,7 @@ Checked on 26 December 2026 in a scratch copy, one edit at a time, rebuilt with 
 | a refused page of rows not disposed | 1 | `ARefusedPagesBuffer_IsClearedAndGivenBack` |
 | the record buffer returned without clearing | 1 | `TheBufferARecordWasParsedFrom_...`, both rows |
 | the page marked as handed over before the reader and command are disposed (the 0.1.0 code) | 1 | `WhenDisposingTheCommandFails_...` |
-| a string allocated for every PostgreSQL row | 1 | `OnPostgres_ARead_StaysInsideItsApprovedAllocationBudgets` (48 B a further row, budget 2) |
+| a string allocated for every PostgreSQL row | 1 | `OnPostgres_ARead_StaysInsideItsApprovedAllocationBudgets` (48 B a further row; the test allows 8, since no object is under 24 B and waits for rows cost up to 2.8 B a row on the CI runners) |
 | 2 KiB allocated in every read | 2 | the same (a point lookup of 4,928 B, budget 4,096) |
 | 512 B allocated for every validated event | 1 | the same (1,656 B a further event, budget 1,536) |
 
