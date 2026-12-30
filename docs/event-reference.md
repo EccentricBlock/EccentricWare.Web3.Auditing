@@ -62,11 +62,11 @@ Apart from the largest-event row (a computed figure), every limit is a `public c
 | `AttemptId` | `string` | Required identifier. The attempt of the operation. |
 | `ObservedAt` | `DateTimeOffset` | Required. See [Time](#time). |
 | `ParentEventId` | `string?` | Required for an `Outcome`, optional for the other kinds. Identifier. Must differ from `EventId`. Only its form is checked: nothing verifies that the parent exists or is retained. |
-| `Disposition` | `AuditDisposition` | See the kind rules. |
-| `Comparison` | `AuditComparison` | `Match`, `Mismatch`, `NotRequested`, `Incomplete`. Not allowed on an outcome. |
+| `Disposition` | `AuditDisposition` | `None` (the default), `Allow`, `Deny`, `Review`, `Unknown` or `NotRun`. See [the rules by kind](#rules-by-kind). |
+| `Comparison` | `AuditComparison` | `None` (the default), `Match`, `Mismatch`, `NotRequested` or `Incomplete`. Only `None` on an outcome. |
 | `ActionWithheld` | `bool` | Only a decision can set it. |
-| `ObservedOutcome` | `AuditObservedOutcome` | `NotDispatched`, `Succeeded`, `Failed`, `Unknown`. Required for an outcome, not allowed otherwise. |
-| `ExpectationLink` | `AuditExpectationLink` | `Linked`, `Missing`, `SuppliedIncomplete`, `OptionalAbsent` or `Unspecified`. Not allowed on an outcome. |
+| `ObservedOutcome` | `AuditObservedOutcome` | `None` (the default), `NotDispatched`, `Succeeded`, `Failed` or `Unknown`. An outcome requires a value other than `None`; the other kinds allow only `None`. |
+| `ExpectationLink` | `AuditExpectationLink` | `Unspecified` (the default), `Linked`, `Missing`, `SuppliedIncomplete` or `OptionalAbsent`. Only `Unspecified` on an outcome. |
 | `RequestReference` | `string?` | Identifier. The concrete request evidence. Allowed on every kind. |
 | `ExpectationReference`, `PolicyReference`, `FactsReference`, `EngineReference`, `PackReference` | `string?` | Identifiers. Immutable revisions or scoped references to the decision inputs. Not allowed on an outcome. |
 | `FindingCodes`, `GapCodes` | `ImmutableArray<string>` | Codes. Never `default`. |
@@ -74,7 +74,7 @@ Apart from the largest-event row (a computed figure), every limit is a `public c
 
 ## Identifiers
 
-Every identifier (scope, producer, event ID, operation ID, attempt ID, parent and every reference) must satisfy all of these:
+Every identifier (scope, producer, event ID, operation ID, attempt ID, parent and every reference, and a writer's `WriterId`) must satisfy all of these:
 
 - At least one character and at most 64 UTF-8 bytes. The limit counts bytes. Thirty-two `é` (two bytes each) fit. Thirty-three do not, although 33 is fewer than 64 characters.
 - Each character is a Unicode letter (categories Lu, Ll, Lt, Lm, Lo), a decimal digit (Nd) or one of `_`, `-`, `.`, `:`. The first character is a letter or a digit.
@@ -82,12 +82,23 @@ Every identifier (scope, producer, event ID, operation ID, attempt ID, parent an
 - No control characters, whitespace, format characters (zero-width, bidirectional overrides), symbols, emoji or unpaired surrogates.
 - **No combining marks (Mn, Mc).** Scripts that need them, such as Devanagari and Thai, cannot be written. Hebrew, Cyrillic, Greek, CJK, Hangul syllables and Latin with precomposed accents can.
 - Letters and digits from different scripts are not compared for lookalikes. A Cyrillic `а` and a Latin `a` give two distinct scopes.
-- **Known limit: some letters render blank.** The allowlist accepts every character that `Rune.IsLetterOrDigit` accepts, and four letters of category Lo are visually blank in most fonts: `U+3164` (Hangul filler), `U+FFA0` (halfwidth Hangul filler), `U+115F` (Hangul choseong filler) and `U+1160` (Hangul jungseong filler). An identifier that is only these letters, or that contains them, is accepted, and a scope, producer or reference can then show as empty or shortened in a log or a screen. Other blank-looking characters (the Braille blank `U+2800`, `U+17B4`, `U+180E`) are rejected. The rule is not changed: a guard that rejects these four letters, or every default-ignorable code point, would be a small change in the validation code and awaits the maintainer's decision. A test pins the current behaviour (`TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`), so a change to the rule also forces this page to change.
+- **None of the four Hangul fillers:** `U+115F` (Hangul choseong filler), `U+1160` (Hangul jungseong filler), `U+3164` (Hangul filler) and `U+FFA0` (halfwidth Hangul filler). Unicode counts them as letters, but they are blank in most fonts, so a scope, producer or reference that held one could show as empty or shortened in a log or on a screen. Other blank-looking characters (the Braille blank `U+2800`, `U+17B4`, `U+180E`) are not letters or digits, so the rule above already rejects them. 0.1.0 accepts the four fillers: see [identifiers stored by 0.1.0](#identifiers-stored-by-010).
 - It passes the credential-marker and long-hex checks in [Privacy and data handling](privacy-and-data-handling.md).
 
 Identifiers are compared ordinally. Choose them from a controlled vocabulary: they are meant to be host-minted. Because letters of many scripts are accepted, a person's name could be carried in an identifier. Do not put personal data in identifiers.
 
 Normalisation needs the runtime's globalisation support. Under the .NET "invariant globalization" mode (`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`) the runtime reports every string as normalised, so the library fails closed: every non-ASCII identifier is rejected. ASCII identifiers always work.
+
+### Identifiers stored by 0.1.0
+
+0.1.0 accepts the four Hangul fillers, so what it stored can hold one. The upgrade rewrites and deletes nothing, and from 0.2.0 such a value is refused wherever it is validated again:
+
+- **Writing.** An event that holds one cannot be built, so it cannot be written or retried. A `WriterId` that holds one makes the writer's constructor, or `new AuditReceipt(...)`, throw `ArgumentException`: choose another identity.
+- **Naming it in a read.** A read of the EF Core table whose scope, event ID or operation ID holds one throws `ArgumentException`. So the [reader](reads.md) can read nothing of a scope whose own name holds one.
+- **Validated reads.** A page of events that meets a stored row holding one, in any identifier or reference, is refused as `CorruptRecord`, with the sound rows of that page. A walk of events cannot pass the row: choose a time or item range that leaves it out. A sound event left out this way can still be read by its event ID.
+- **Row pages.** They do not check which characters a stored identifier holds, so they still return such a row. The exception is a page that has more rows after it and would end on an event ID holding one: no cursor can be made from that ID, so the page is `CorruptRecord`. A cursor that 0.1.0 made on such an ID is `InvalidCursor`.
+
+The rows are not damaged. Read them with 0.1.0, or query the table directly.
 
 ## Codes
 

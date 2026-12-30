@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Docker.DotNet.Models;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Images;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -20,6 +21,12 @@ internal sealed class PostgresServer : IAsyncDisposable
     /// <summary>The image by tag and digest. Only the major named here is verified.</summary>
     internal const string Image = "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579";
 
+    /// <summary>
+    /// The Testcontainers resource reaper, which removes a run's containers and is given the Docker socket: the version the library
+    /// asks for, by digest too.
+    /// </summary>
+    internal const string ReaperImage = "testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0";
+
     /// <summary>The version the image's tag names, which the server must report.</summary>
     internal const string ServerVersion = "18.7";
 
@@ -34,6 +41,9 @@ internal sealed class PostgresServer : IAsyncDisposable
         "server_version", "server_encoding", "fsync", "full_page_writes", "synchronous_commit", "synchronous_standby_names",
         "shared_buffers", "max_connections", "max_wal_size", "wal_sync_method", "data_directory",
     ];
+
+    // Every container of the tests and measurements is started here, so this is set before the reaper starts.
+    static PostgresServer() => TestcontainersSettings.ResourceReaperImage = new DockerImage(ReaperImage);
 
     private readonly PostgreSqlContainer _container;
     private readonly string _password;

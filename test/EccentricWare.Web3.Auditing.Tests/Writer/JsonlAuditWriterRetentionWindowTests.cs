@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace EccentricWare.Web3.Auditing.Tests.Writer;
 
 /// <summary>
@@ -11,7 +13,7 @@ public sealed class JsonlAuditWriterRetentionWindowTests
     private static readonly int Line = Record + 1;
 
     // One line per file, so every write rotates and retention runs on every write.
-    private static Func<string, JsonlAuditWriterOptions> OneLinePerFile(long maxTotalBytes, int window, TimeSpan? maxAge = null) =>
+    private static Func<string, JsonlAuditWriterOptions> OneLinePerFile(long maxTotalBytes, int window, TimeSpan? maxAge = null, ILogger? logger = null) =>
         dir => new JsonlAuditWriterOptions
         {
             DirectoryPath = dir,
@@ -20,6 +22,7 @@ public sealed class JsonlAuditWriterRetentionWindowTests
             MaxTotalBytes = maxTotalBytes,
             RecentKeyWindow = window,
             MaxFileAge = maxAge ?? TimeSpan.FromDays(30),
+            Logger = logger,
         };
 
     private static bool OnDisk(JsonlHarness harness, int n) =>
@@ -173,6 +176,106 @@ public sealed class JsonlAuditWriterRetentionWindowTests
 
         Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason), "the line is still on disk, so the key stays and the retry is a duplicate");
         Assert.AreEqual(1, CopiesOnDisk(harness, 1));
+    }
+
+    [TestMethod]
+    public async Task AFileAnotherProgramRemovedBeforeItsAgeDeletion_IsNotCountedAsExpired_AndItsKeyIsForgotten()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        TimeSpan age = TimeSpan.FromHours(1);
+        using FaultInjector faults = new();
+        using JsonlHarness harness = JsonlHarness.Create(OneLinePerFile(100L * Line, window: 1000, age), faults, new ManualClock(now));
+        await WriteAsync(harness, 1);
+        await WriteAsync(harness, 2);
+        string[] files = [.. harness.Files().Select(f => f.Path)];
+        foreach (string file in files)
+        {
+            File.SetLastWriteTimeUtc(file, (now - age).UtcDateTime.AddTicks(-1));
+        }
+
+        // Both are listed as due. The second is removed while the first is being deleted.
+        faults.FailDelete = path =>
+        {
+            if (path == files[0])
+            {
+                File.Delete(files[1]);
+            }
+
+            return false;
+        };
+        await WriteAsync(harness, 3);
+
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual((1L, (long)Line), (s.ExpiredFiles, s.ExpiredBytes), "only the file the writer deleted");
+        Assert.AreEqual((0L, false), (s.DeletionFailures, s.IsDegraded));
+        Assert.AreEqual(Line, s.TotalBytesOnDisk, "the removed file is not counted as kept either");
+        Assert.AreEqual(AuditReceiptReason.Retained, (await WriteAsync(harness, 2)).Reason, "its line is gone, so the retry is a new write");
+    }
+
+    [TestMethod]
+    public async Task AFileAnotherProgramRemovedBeforeItsQuotaDeletion_IsNotCounted_AndNoFurtherFileIsDeletedForItsBytes()
+    {
+        using FaultInjector faults = new();
+        using JsonlHarness harness = JsonlHarness.Create(OneLinePerFile(100L * Line, window: 1000), faults);
+        for (int i = 1; i <= 4; i++)
+        {
+            await WriteAsync(harness, i);
+        }
+
+        string[] files = [.. harness.Files().Select(f => f.Path)];
+        _ = harness.Restart(OneLinePerFile(3L * Line, window: 1000)); // room for two closed files of the four
+
+        // The quota would delete the two oldest. The second is removed while the first is being deleted.
+        faults.FailDelete = path =>
+        {
+            if (path == files[0])
+            {
+                File.Delete(files[1]);
+            }
+
+            return false;
+        };
+        await WriteAsync(harness, 5);
+
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual((1L, (long)Line), (s.QuotaDeletedFiles, s.QuotaDeletedBytes), "only the file the writer deleted");
+        Assert.AreEqual((0L, false), (s.DeletionFailures, s.IsDegraded));
+        Assert.AreEqual(3L * Line, s.TotalBytesOnDisk);
+        CollectionAssert.AreEqual(new[] { files[2], files[3] }, harness.Files().Select(f => f.Path).Take(2).ToArray());
+    }
+
+    [TestMethod]
+    public async Task AFileAnotherProgramRemovedBeforeItsQuotaDeletion_IsNotWarnedOf_AndItsKeyIsForgotten()
+    {
+        CapturingLogger log = new();
+        using FaultInjector faults = new();
+        using JsonlHarness harness = JsonlHarness.Create(OneLinePerFile(3L * Line, window: 1000, logger: log), faults);
+        for (int i = 1; i <= 3; i++)
+        {
+            await WriteAsync(harness, i);
+        }
+
+        string[] files = [.. harness.Files().Select(f => f.Path)];
+        faults.FailDelete = _ => true; // the pass stops, so the next one has two files to delete
+        await WriteAsync(harness, 4);
+        int before = log.Entries.Count;
+
+        // The second is removed while the first is being deleted.
+        faults.FailDelete = path =>
+        {
+            if (path == files[0])
+            {
+                File.Delete(files[1]);
+            }
+
+            return false;
+        };
+        await WriteAsync(harness, 5);
+
+        Assert.AreEqual(1L, harness.Writer.GetStatistics().QuotaDeletedFiles, "only the file the writer deleted");
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries.Skip(before));
+        Assert.AreEqual((2003, 0L), (entry.Id.Id, (long)entry["Suppressed"]!), "the removed file is not warned of");
+        Assert.AreEqual(AuditReceiptReason.Retained, (await WriteAsync(harness, 2)).Reason, "its line is gone, so the retry is a new write");
     }
 
     [TestMethod]

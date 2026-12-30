@@ -21,6 +21,8 @@
   <ItemGroup>
     <!-- The PostgreSQL fixture has one source, under the tests. -->
     <Compile Include="..\..\test\EccentricWare.Web3.Auditing.Tests\TestSupport\PostgresServer.cs" Link="Spikes\PostgresServer.cs" />
+    <!-- How single calls' allocations are judged: one source under the tests, which test it. -->
+    <Compile Include="..\..\test\EccentricWare.Web3.Auditing.Tests\TestSupport\AllocationSamples.cs" Link="ReadPath\AllocationSamples.cs" />
   </ItemGroup>
 
   <ItemGroup>

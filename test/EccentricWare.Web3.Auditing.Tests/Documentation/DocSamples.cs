@@ -1,6 +1,9 @@
+using System.Data.Common;
 using System.Text.Json;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 
@@ -220,7 +223,7 @@ internal static class DocSamples
     #endregion
 
     #region sample:jsonl-read
-    public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+    public static (List<(string Scope, string EventId)> Keys, List<int> UnreadableLines) ReadAuditKeys(string path)
     {
         // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -230,7 +233,9 @@ internal static class DocSamples
 
         HashSet<(string, string)> seen = [];
         List<(string Scope, string EventId)> keys = [];
+        List<int> unreadable = [];
         int start = 0;
+        int lineNumber = 0;
         while (true)
         {
             int length = bytes.Span[start..].IndexOf((byte)'\n');
@@ -240,20 +245,35 @@ internal static class DocSamples
                 break;
             }
 
-            using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
-            string scope = line.RootElement.GetProperty("scope").GetString()!;
-            string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+            ReadOnlyMemory<byte> text = bytes.Slice(start, length);
             start += length + 1;
+            lineNumber++;
 
-            // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
-            // Collapse by scope and event ID, and keep the first.
-            if (seen.Add((scope, eventId)))
+            try
             {
-                keys.Add((scope, eventId));
+                using JsonDocument line = JsonDocument.Parse(text);
+                string? scope = line.RootElement.GetProperty("scope").GetString();
+                string? eventId = line.RootElement.GetProperty("eventId").GetString();
+
+                // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+                // Collapse by scope and event ID, and keep the first.
+                if (scope is null || eventId is null)
+                {
+                    unreadable.Add(lineNumber);
+                }
+                else if (seen.Add((scope, eventId)))
+                {
+                    keys.Add((scope, eventId));
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                // The writer does not write such a line: something else changed the file. Report it and read on.
+                unreadable.Add(lineNumber);
             }
         }
 
-        return keys;
+        return (keys, unreadable);
     }
     #endregion
 
@@ -285,8 +305,46 @@ internal static class DocSamples
         AuditReceipt receipt = await writer.WriteAsync(decision, CancellationToken.None);
 
         // COMMITTED only when the writer established that a successful save is durable. On a SQLite file that means synchronous is
-        // FULL or EXTRA on the writer's own connection. Anything else is ACCEPTED, FAILED or UNKNOWN: withhold a gated action.
+        // FULL or EXTRA on the writer's own connection, and EXTRA when the journal mode is delete. Anything else is ACCEPTED,
+        // FAILED or UNKNOWN: withhold a gated action.
         return receipt.IsCommittedFor("ef:main-store", decision);
+    }
+    #endregion
+
+    #region sample:ef-sqlite-committed
+    // synchronous belongs to one connection and Microsoft.Data.Sqlite has no connection string keyword for it, so a host that keeps the
+    // delete journal sets it at every opening: AddInterceptors(new SynchronousExtraInterceptor()) on the audit context's options.
+    public sealed class SynchronousExtraInterceptor : DbConnectionInterceptor
+    {
+        public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            using DbCommand command = SynchronousExtra(connection);
+            command.ExecuteNonQuery();
+        }
+
+        public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            using DbCommand command = SynchronousExtra(connection);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        private static DbCommand SynchronousExtra(DbConnection connection)
+        {
+            DbCommand command = connection.CreateCommand();
+            command.CommandText = "PRAGMA synchronous=EXTRA";
+            command.CommandTimeout = 5; // seconds: the writer's CommandTimeout does not reach this command
+            return command;
+        }
+    }
+
+    // The alternative: the database file keeps the WAL journal mode, so it is set once and not at every opening.
+    public static async Task<string?> SwitchToWriteAheadLoggingAsync(string connectionString)
+    {
+        await using SqliteConnection connection = new(connectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode=WAL";
+        return (string?)await command.ExecuteScalarAsync(); // "wal" when it took effect; it can also throw
     }
     #endregion
 
@@ -313,7 +371,7 @@ internal static class DocSamples
             using AuditRowPage page = await reader.ReadRowsByOperationAsync(trustedScope, operationId, cursor: cursor);
             if (page.Status != AuditReadStatus.Success)
             {
-                // A failed read says nothing about what is stored. It is not an empty result.
+                // A refused read says nothing about what is stored. It is not an empty result, and reading its contents throws.
                 throw new InvalidOperationException("The audit read failed: " + page.Status);
             }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
@@ -246,7 +247,9 @@ public abstract class EfAuditReaderContractTests
         EfAuditReader<AuditTestContext> reader = host.Reader();
         List<Web3AuditEvent> before = [.. Enumerable.Range(0, 60).Select(i => ReadEvents.Decision(host.Scope, ReadEvents.Id(i), at: i % 7, item: i % 5))];
         await host.SeedAsync(before, Token);
-        EfAuditWriter<AuditTestContext> writer = new(host.NewFactory(), new EfAuditWriterOptions { AssertDurableCommit = true });
+        // The SQLite host's script leaves a delete journal, on which the writer commits only with synchronous EXTRA.
+        TestContextFactory factory = host.NewFactory(host.IsPostgres ? null : b => b.AddInterceptors(new PragmaInterceptor("synchronous=EXTRA")));
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { AssertDurableCommit = true });
 
         // Each page of each walk is followed by a write whose position may be on either side of the cursor.
         int written = 100;
@@ -405,9 +408,9 @@ public abstract class EfAuditReaderContractTests
                     {
                         Assert.AreEqual(AuditReadStatus.StorageUnavailable, (await failed.ReadEventAsync(host.Scope, ReadEvents.Id(i), Token)).Status, "a failed command, the point lookup");
                         using AuditRowPage failedRows = await failed.ReadRowsByTimeAsync(host.Scope, From, To, cancellationToken: Token);
-                        Assert.AreEqual((AuditReadStatus.StorageUnavailable, 0), (failedRows.Status, failedRows.Count), "a failed command, rows");
+                        PageAssert.Refused(AuditReadStatus.StorageUnavailable, failedRows, "a failed command, rows");
                         using AuditRowPage rows = await dropped.ReadRowsByTimeAsync(host.Scope, From, To, cancellationToken: Token);
-                        Assert.AreEqual((AuditReadStatus.StorageUnavailable, 0), (rows.Status, rows.Count), "a dropped connection, rows");
+                        PageAssert.Refused(AuditReadStatus.StorageUnavailable, rows, "a dropped connection, rows");
                         AuditEventPage point = await dropped.ReadEventAsync(host.Scope, ReadEvents.Id(i), Token);
                         Assert.AreEqual(AuditReadStatus.StorageUnavailable, point.Status, "a dropped connection, the point lookup");
                         AuditEventPage events = await dropped.ReadEventsByOperationAsync(host.Scope, "op-1", cancellationToken: Token);
@@ -490,11 +493,9 @@ public abstract class EfAuditReaderContractTests
         CollectionAssert.AreEqual(new[] { "a-2", "a-3" }, events.Events.Select(e => e.EventId).ToArray());
 
         using AuditRowPage timeAsOperation = await reader.ReadRowsByOperationAsync(host.Scope, "op-1", pageSize: 2, cursor: byTime.NextCursor, cancellationToken: Token);
-        Assert.AreEqual(AuditReadStatus.InvalidCursor, timeAsOperation.Status);
-        Assert.AreEqual(0, timeAsOperation.Count);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, timeAsOperation);
         AuditEventPage operationAsTime = await reader.ReadEventsByTimeAsync(host.Scope, From, To, 2, byOperation.NextCursor, Token);
-        Assert.AreEqual(AuditReadStatus.InvalidCursor, operationAsTime.Status);
-        Assert.IsEmpty(operationAsTime.Events);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, operationAsTime);
     }
 
     [TestMethod]
@@ -563,16 +564,13 @@ public abstract class EfAuditReaderContractTests
             if (column != "observed_at_ms")
             {
                 using AuditRowPage byTime = await reader.ReadRowsByTimeAsync(scope, From, To, cancellationToken: Token);
-                Assert.AreEqual(AuditReadStatus.CorruptRecord, byTime.Status, name);
-                Assert.AreEqual(0, byTime.Count, "the sound row before the damaged one is not returned either: " + name);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, byTime, "the sound row before the damaged one is not returned either: " + name);
             }
 
             using AuditRowPage rows = column == "event_id"
                 ? await reader.ReadRowsByOperationAsync(scope, "op-1", cancellationToken: Token)
                 : await reader.ReadRowAsync(scope, id, Token);
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, rows.Status, name);
-            Assert.AreEqual(0, rows.Count, name);
-            Assert.IsFalse(rows.HasMore, name);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, rows, name);
         }
     }
 
@@ -588,7 +586,7 @@ public abstract class EfAuditReaderContractTests
         using AuditRowPage first = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 1, cancellationToken: Token);
         using AuditRowPage whole = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 2, cancellationToken: Token);
 
-        Assert.AreEqual((AuditReadStatus.CorruptRecord, 0), (first.Status, first.Count), "a walk could not go on from it");
+        PageAssert.Refused(AuditReadStatus.CorruptRecord, first, "a walk could not go on from it");
         Assert.AreEqual((AuditReadStatus.Success, 2), (whole.Status, whole.Count), "a page that needs no cursor shows the stored text");
     }
 
@@ -625,10 +623,10 @@ public abstract class EfAuditReaderContractTests
         AuditEventPage validated = await reader.ReadEventAsync(host.Scope, "evt-0", Token);
         AuditEventPage validatedPage = await reader.ReadEventsByOperationAsync(host.Scope, "op-1", cancellationToken: Token);
 
-        CollectionAssert.AreEqual(
-            Enumerable.Repeat(AuditReadStatus.UnsupportedSchemaVersion, 4).ToArray(),
-            new[] { point.Status, page.Status, validated.Status, validatedPage.Status });
-        Assert.AreEqual(0, point.Count + page.Count + validated.Events.Length + validatedPage.Events.Length);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, point);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, page);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, validated);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, validatedPage);
     }
 
     [TestMethod]
@@ -662,9 +660,7 @@ public abstract class EfAuditReaderContractTests
 
             foreach (AuditEventPage page in new[] { point, byTime, byOperation })
             {
-                Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, $"{column} = {value}");
-                Assert.IsEmpty(page.Events, column);
-                Assert.IsFalse(page.HasMore, column);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, page, $"{column} = {value}");
             }
         }
     }
@@ -692,8 +688,7 @@ public abstract class EfAuditReaderContractTests
 
         foreach (AuditEventPage page in new[] { point, byTime, byOperation })
         {
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, string.Join(",", page.Events.Select(e => e.Scope)));
-            Assert.IsEmpty(page.Events);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, page);
         }
     }
 
@@ -735,12 +730,141 @@ public abstract class EfAuditReaderContractTests
             AuditEventPage point = await reader.ReadEventAsync(scope, "evt-1", Token);
             AuditEventPage page = await reader.ReadEventsByTimeAsync(scope, From, To, cancellationToken: Token);
 
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, point.Status, name);
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, name);
-            Assert.IsEmpty(page.Events, "the sound row before it is not returned either: " + name);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, point, name);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, page, "the sound row before it is not returned either: " + name);
             using AuditRowPage rows = await reader.ReadRowAsync(scope, "evt-1", Token);
             Assert.AreEqual(AuditReadStatus.Success, rows.Status, name);
         }
+    }
+
+    // Version 0.1.0 accepts the Hangul fillers, so a table it wrote can hold one, and no event can be built with one now. The row is
+    // made from the same event with a visible letter of the same UTF-8 length, which is then replaced in every column and in the
+    // record, and the fingerprint is that of the new record: what 0.1.0 stores for that event.
+    private const string Visible = "\u3163";
+
+    private static Web3AuditRecord StoredWith(Web3AuditEvent visible, string letter)
+    {
+        Web3AuditRecord row = Web3AuditRecord.From(visible);
+        string record = row.Record.Replace(Visible, letter, StringComparison.Ordinal);
+        return new Web3AuditRecord
+        {
+            Scope = row.Scope.Replace(Visible, letter, StringComparison.Ordinal),
+            EventId = row.EventId.Replace(Visible, letter, StringComparison.Ordinal),
+            Producer = row.Producer.Replace(Visible, letter, StringComparison.Ordinal),
+            OperationId = row.OperationId.Replace(Visible, letter, StringComparison.Ordinal),
+            ItemOrdinal = row.ItemOrdinal,
+            AttemptId = row.AttemptId.Replace(Visible, letter, StringComparison.Ordinal),
+            Kind = row.Kind,
+            ObservedAtUnixMilliseconds = row.ObservedAtUnixMilliseconds,
+            ParentEventId = row.ParentEventId?.Replace(Visible, letter, StringComparison.Ordinal),
+            Disposition = row.Disposition,
+            Outcome = row.Outcome,
+            ActionWithheld = row.ActionWithheld,
+            ContentFingerprint = Fnv.Hash64(Encoding.UTF8.GetBytes(record)).ToString("x16", CultureInfo.InvariantCulture),
+            SchemaVersion = row.SchemaVersion,
+            Record = record,
+        };
+    }
+
+    private async Task StoreAsync(ReadHost host, Web3AuditRecord row)
+    {
+        await using AuditTestContext context = host.NewFactory().CreateDbContext();
+        context.Add(row);
+        await context.SaveChangesAsync(Token);
+    }
+
+    [TestMethod]
+    [Timeout(Limit)]
+    [DataRow(0x115F)]
+    [DataRow(0x1160)]
+    [DataRow(0x3164)]
+    [DataRow(0xFFA0)]
+    public async Task ARowStoredWithAHangulFiller_IsCorruptOnTheValidatedPaths_AndRowPagesStillReturnIt(int codePoint)
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        await using ReadHost host = await NewHostAsync();
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        string filler = char.ConvertFromUtf32(codePoint);
+        string[] fields = ["eventId", "operationId", "producer", "attemptId", "parentEventId", "requestReference", "expectationReference",
+            "policyReference", "factsReference", "engineReference", "packReference", "evidenceReferences"];
+        for (int i = 0; i < fields.Length; i++)
+        {
+            string field = fields[i];
+            string scope = host.Scope + "-" + i;
+            EventSpec sound = EventSpec.Decision() with { Scope = scope, EventId = "evt-0", OperationId = "op-1" };
+            EventSpec odd = sound with { EventId = "evt-1", ObservedAt = sound.ObservedAt.AddMilliseconds(1), ItemOrdinal = 1 };
+            string value = "x" + Visible;
+            odd = field == "evidenceReferences" ? odd with { EvidenceReferences = [value] } : odd.WithField(field, value);
+            DateTimeOffset from = sound.ObservedAt;
+            DateTimeOffset to = from.AddSeconds(1);
+
+            // The control: built this way with the visible letter, the row is read as its event.
+            EventSpec control = odd with { Scope = scope + "-control" };
+            await StoreAsync(host, StoredWith(control.Build(), Visible));
+            AuditEventPage faithful = await reader.ReadEventsByTimeAsync(control.Scope!, from, to, cancellationToken: Token);
+            Assert.AreEqual(control.Build(), faithful.Events.Single(), field);
+
+            Web3AuditRecord row = StoredWith(odd.Build(), filler);
+            await host.SeedAsync([sound.Build()], Token);
+            await StoreAsync(host, row);
+
+            using AuditRowPage byTime = await reader.ReadRowsByTimeAsync(scope, from, to, cancellationToken: Token);
+            Assert.AreEqual((AuditReadStatus.Success, 2), (byTime.Status, byTime.Count), field);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, await reader.ReadEventsByTimeAsync(scope, from, to, cancellationToken: Token), "the sound row is not returned either: " + field);
+            if (field == "eventId")
+            {
+                Assert.AreEqual(row.EventId, byTime[1].GetEventId());
+                Assert.AreEqual("eventId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadRowAsync(scope, row.EventId, Token))).ParamName);
+                Assert.AreEqual("eventId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadEventAsync(scope, row.EventId, Token))).ParamName);
+            }
+            else
+            {
+                using AuditRowPage point = await reader.ReadRowAsync(scope, "evt-1", Token);
+                Assert.AreEqual((AuditReadStatus.Success, 1), (point.Status, point.Count), field);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, await reader.ReadEventAsync(scope, "evt-1", Token), field);
+            }
+
+            if (field == "operationId")
+            {
+                Assert.AreEqual(row.OperationId, byTime[1].GetOperationId());
+                Assert.AreEqual("operationId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadRowsByOperationAsync(scope, row.OperationId, cancellationToken: Token))).ParamName);
+                Assert.AreEqual("operationId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadEventsByOperationAsync(scope, row.OperationId, cancellationToken: Token))).ParamName);
+            }
+            else
+            {
+                using AuditRowPage byOperation = await reader.ReadRowsByOperationAsync(scope, "op-1", cancellationToken: Token);
+                Assert.AreEqual((AuditReadStatus.Success, 2), (byOperation.Status, byOperation.Count), field);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, await reader.ReadEventsByOperationAsync(scope, "op-1", cancellationToken: Token), field);
+            }
+        }
+    }
+
+    // A row page can return such an event ID, but no cursor can hold it, and the reader takes no cursor that does.
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task ARowPageCannotEndOnAnEventIdWithAHangulFiller_AndACursorHoldingOneIsInvalid()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        await using ReadHost host = await NewHostAsync();
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        Web3AuditRecord row = StoredWith(ReadEvents.Decision(host.Scope, "evt-1" + Visible, at: 2), "\u3164");
+        await host.SeedAsync([ReadEvents.Decision(host.Scope, "evt-0", at: 1), ReadEvents.Decision(host.Scope, "evt-2", at: 3)], Token);
+        await StoreAsync(host, row);
+
+        using AuditRowPage endsOnIt = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 2, cancellationToken: Token);
+        using AuditRowPage holdsIt = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 3, cancellationToken: Token);
+
+        PageAssert.Refused(AuditReadStatus.CorruptRecord, endsOnIt);
+        Assert.AreEqual((AuditReadStatus.Success, 3), (holdsIt.Status, holdsIt.Count));
+
+        // The cursor 0.1.0 writes for a page by time that ends on the row: version 1, order 2, the time and the event ID.
+        byte[] position = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(position, row.ObservedAtUnixMilliseconds);
+        string cursor = System.Buffers.Text.Base64Url.EncodeToString([1, 2, .. position, .. Encoding.UTF8.GetBytes(row.EventId)]);
+        using AuditRowPage from = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 2, cursor, Token);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, from);
+
+        Assert.AreEqual("scope", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadRowsByTimeAsync("tenant\u3164", From, To, cancellationToken: Token))).ParamName);
     }
 
     private static string Web3AuditRecordText(Web3AuditEvent entry)
@@ -899,7 +1023,7 @@ public sealed class EfAuditReaderSqliteTests : EfAuditReaderContractTests
                     using AuditRowPage page = byOperation
                         ? await reader.ReadRowsByOperationAsync(scope, "op-1", 1, cursor, cancellationToken: token)
                         : await reader.ReadRowsByTimeAsync(scope, from, to, 1, cursor, token);
-                    return (page.Status, page.NextCursor);
+                    return (page.Status, page.Status == AuditReadStatus.Success ? page.NextCursor : null);
                 }
 
                 async ValueTask<(AuditReadStatus, string?)> Events(string? cursor)
@@ -907,7 +1031,7 @@ public sealed class EfAuditReaderSqliteTests : EfAuditReaderContractTests
                     AuditEventPage page = byOperation
                         ? await reader.ReadEventsByOperationAsync(scope, "op-1", 1, cursor, cancellationToken: token)
                         : await reader.ReadEventsByTimeAsync(scope, from, to, 1, cursor, token);
-                    return (page.Status, page.NextCursor);
+                    return (page.Status, page.Status == AuditReadStatus.Success ? page.NextCursor : null);
                 }
 
                 foreach ((bool validated, Func<string?, ValueTask<(AuditReadStatus, string?)>> read) in new[] { (false, (Func<string?, ValueTask<(AuditReadStatus, string?)>>)Rows), (true, Events) })

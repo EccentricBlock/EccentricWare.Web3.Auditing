@@ -28,6 +28,7 @@ public sealed class JsonlAuditWriterOptionsTests
         Assert.AreEqual(JsonlAuditWriterOptions.DefaultMaxWaitingWrites, options.MaxWaitingWrites);
         Assert.AreEqual(JsonlAuditWriterOptions.DefaultRecentKeyWindow, options.RecentKeyWindow);
         Assert.IsNull(options.WriterId);
+        Assert.IsFalse(options.AllowGroupWritableDirectory, "a shared directory is opted into, never assumed");
         Assert.IsGreaterThanOrEqualTo(JsonlAuditWriterOptions.DefaultMaxFileBytes, JsonlAuditWriterOptions.DefaultMaxTotalBytes, "the quota holds at least one file");
         Assert.IsGreaterThan(JsonlAuditWriterOptions.DefaultMaxEventBytes, JsonlAuditWriterOptions.DefaultMaxFileBytes, "a file holds at least one default-sized line");
     }

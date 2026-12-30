@@ -89,8 +89,59 @@ public sealed class EfAuditReaderIsolationTests
         using AuditRowPage rows = await reader.ReadRowsByTimeAsync(mine, ReadEvents.At(0), ReadEvents.At(100), cancellationToken: Token);
         AuditEventPage validated = await reader.ReadEventsByTimeAsync(mine, ReadEvents.At(0), ReadEvents.At(100), cancellationToken: Token);
 
-        Assert.AreEqual((AuditReadStatus.IntegrityViolation, 0), (rows.Status, rows.Count));
-        Assert.AreEqual((AuditReadStatus.IntegrityViolation, 0), (validated.Status, validated.Events.Length));
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, rows);
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, validated);
+    }
+
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task IntegrityViolations_CountsEveryReadThatMetAForeignRow_AndNoOtherOutcome()
+    {
+        await using SqliteReadHost host = new(script => script.Replace("\"scope\" TEXT NOT NULL", "\"scope\" TEXT NOT NULL COLLATE NOCASE", StringComparison.Ordinal));
+        await host.SeedAsync([ReadEvents.Decision("acme", "evt-1", at: 1, operationId: "op-1")], Token);
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        EfAuditReader<AuditTestContext> other = host.Reader();
+        DateTimeOffset from = ReadEvents.At(0);
+        DateTimeOffset to = ReadEvents.At(100);
+
+        // A row that matches, no row at all, a refused cursor and a cancelled read are no violation.
+        using (AuditRowPage own = await reader.ReadRowAsync("acme", "evt-1", Token))
+        {
+            Assert.AreEqual(1, own.Count);
+        }
+
+        Assert.IsEmpty((await reader.ReadEventAsync("acme", "evt-none", Token)).Events);
+        Assert.AreEqual(AuditReadStatus.InvalidCursor, (await reader.ReadEventsByTimeAsync("acme", from, to, cursor: "no", cancellationToken: Token)).Status);
+        Assert.AreEqual(AuditReadStatus.Cancelled, (await reader.ReadEventAsync("acme", "evt-1", new CancellationToken(canceled: true))).Status);
+        Assert.AreEqual(0L, reader.IntegrityViolations);
+
+        // The database gives the other spelling the row, in each of the six queries: one violation a read.
+        using (AuditRowPage point = await reader.ReadRowAsync("Acme", "evt-1", Token))
+        {
+            PageAssert.Refused(AuditReadStatus.IntegrityViolation, point);
+        }
+
+        Assert.AreEqual(1L, reader.IntegrityViolations);
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, await reader.ReadEventAsync("Acme", "evt-1", Token));
+        using (AuditRowPage rows = await reader.ReadRowsByOperationAsync("Acme", "op-1", cancellationToken: Token))
+        {
+            PageAssert.Refused(AuditReadStatus.IntegrityViolation, rows);
+        }
+
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, await reader.ReadEventsByOperationAsync("Acme", "op-1", cancellationToken: Token));
+        using (AuditRowPage rows = await reader.ReadRowsByTimeAsync("Acme", from, to, cancellationToken: Token))
+        {
+            PageAssert.Refused(AuditReadStatus.IntegrityViolation, rows);
+        }
+
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, await reader.ReadEventsByTimeAsync("Acme", from, to, cancellationToken: Token));
+        Assert.AreEqual(6L, reader.IntegrityViolations);
+
+        // Another refusal that a stored row causes is not counted, and each reader counts its own.
+        Assert.AreEqual(1, await host.ExecuteAsync("UPDATE web3_audit_events SET schema_version = 2", Token));
+        Assert.AreEqual(AuditReadStatus.UnsupportedSchemaVersion, (await reader.ReadEventAsync("acme", "evt-1", Token)).Status);
+        Assert.AreEqual(6L, reader.IntegrityViolations);
+        Assert.AreEqual(0L, other.IntegrityViolations);
     }
 
     // Returns the other strings of the pairs that the database equates.
@@ -133,22 +184,22 @@ public sealed class EfAuditReaderIsolationTests
             await host.SeedAsync([ReadEvents.Decision(events, theirs + "x", at: 1)], Token);
             using (AuditRowPage point = await reader.ReadRowAsync(events, mine + "x", Token))
             {
-                AssertRead(point.Status, point.Count, equal, 0, "event ID " + theirs);
+                AssertRead(point.Status, () => point.Count, equal, 0, "event ID " + theirs);
             }
 
             AuditEventPage validated = await reader.ReadEventAsync(events, mine + "x", Token);
-            AssertRead(validated.Status, validated.Events.Length, equal, 0, "event ID " + theirs);
+            AssertRead(validated.Status, () => validated.Events.Length, equal, 0, "event ID " + theirs);
 
             // The operation ID column.
             string operations = run + "operations";
             await host.SeedAsync([ReadEvents.Decision(operations, "evt-1", operationId: mine, at: 1), ReadEvents.Decision(operations, "evt-2", operationId: theirs, at: 2)], Token);
             using (AuditRowPage rows = await reader.ReadRowsByOperationAsync(operations, mine, cancellationToken: Token))
             {
-                AssertRead(rows.Status, rows.Count, equal, 1, "operation " + theirs);
+                AssertRead(rows.Status, () => rows.Count, equal, 1, "operation " + theirs);
             }
 
             AuditEventPage byOperation = await reader.ReadEventsByOperationAsync(operations, mine, cancellationToken: Token);
-            AssertRead(byOperation.Status, byOperation.Events.Length, equal, 1, "operation " + theirs);
+            AssertRead(byOperation.Status, () => byOperation.Events.Length, equal, 1, "operation " + theirs);
         }
 
         Assert.IsGreaterThan(0, reader.IntegrityViolations, "the violations are counted");
@@ -166,22 +217,30 @@ public sealed class EfAuditReaderIsolationTests
             ("rows by time", async cursor =>
             {
                 using AuditRowPage page = await reader.ReadRowsByTimeAsync(scope, from, to, 1, cursor, Token);
-                return (page.Status, Enumerable.Range(0, page.Count).Select(i => page[i].GetEventId()).ToArray(), page.NextCursor);
+                return page.Status == AuditReadStatus.Success
+                    ? (page.Status, Enumerable.Range(0, page.Count).Select(i => page[i].GetEventId()).ToArray(), page.NextCursor)
+                    : (page.Status, [], null);
             }),
             ("rows by operation", async cursor =>
             {
                 using AuditRowPage page = await reader.ReadRowsByOperationAsync(scope, "op-walk", 1, cursor, cancellationToken: Token);
-                return (page.Status, Enumerable.Range(0, page.Count).Select(i => page[i].GetEventId()).ToArray(), page.NextCursor);
+                return page.Status == AuditReadStatus.Success
+                    ? (page.Status, Enumerable.Range(0, page.Count).Select(i => page[i].GetEventId()).ToArray(), page.NextCursor)
+                    : (page.Status, [], null);
             }),
             ("events by time", async cursor =>
             {
                 AuditEventPage page = await reader.ReadEventsByTimeAsync(scope, from, to, 1, cursor, Token);
-                return (page.Status, page.Events.Select(e => e.EventId).ToArray(), page.NextCursor);
+                return page.Status == AuditReadStatus.Success
+                    ? (page.Status, page.Events.Select(e => e.EventId).ToArray(), page.NextCursor)
+                    : (page.Status, [], null);
             }),
             ("events by operation", async cursor =>
             {
                 AuditEventPage page = await reader.ReadEventsByOperationAsync(scope, "op-walk", 1, cursor, cancellationToken: Token);
-                return (page.Status, page.Events.Select(e => e.EventId).ToArray(), page.NextCursor);
+                return page.Status == AuditReadStatus.Success
+                    ? (page.Status, page.Events.Select(e => e.EventId).ToArray(), page.NextCursor)
+                    : (page.Status, [], null);
             }),
         })
         {
@@ -215,29 +274,37 @@ public sealed class EfAuditReaderIsolationTests
         // The point lookup asks for the other scope's event: one row where the scopes are equated, so a violation, else nothing.
         using (AuditRowPage point = await reader.ReadRowAsync(scope, theirEventId, Token))
         {
-            AssertRead(point.Status, point.Count, equal, 0, pair);
+            AssertRead(point.Status, () => point.Count, equal, 0, pair);
         }
 
         AuditEventPage validated = await reader.ReadEventAsync(scope, theirEventId, Token);
-        AssertRead(validated.Status, validated.Events.Length, equal, 0, pair);
+        AssertRead(validated.Status, () => validated.Events.Length, equal, 0, pair);
 
         using AuditRowPage byOperation = await reader.ReadRowsByOperationAsync(scope, operation, cancellationToken: Token);
         using AuditRowPage byTime = await reader.ReadRowsByTimeAsync(scope, from, to, cancellationToken: Token);
         AuditEventPage eventsByOperation = await reader.ReadEventsByOperationAsync(scope, operation, cancellationToken: Token);
         AuditEventPage eventsByTime = await reader.ReadEventsByTimeAsync(scope, from, to, cancellationToken: Token);
-        AssertRead(byOperation.Status, byOperation.Count, equal, mine.Length, pair);
-        AssertRead(byTime.Status, byTime.Count, equal, mine.Length, pair);
-        AssertRead(eventsByOperation.Status, eventsByOperation.Events.Length, equal, mine.Length, pair);
-        AssertRead(eventsByTime.Status, eventsByTime.Events.Length, equal, mine.Length, pair);
+        AssertRead(byOperation.Status, () => byOperation.Count, equal, mine.Length, pair);
+        AssertRead(byTime.Status, () => byTime.Count, equal, mine.Length, pair);
+        AssertRead(eventsByOperation.Status, () => eventsByOperation.Events.Length, equal, mine.Length, pair);
+        AssertRead(eventsByTime.Status, () => eventsByTime.Events.Length, equal, mine.Length, pair);
         if (!equal)
         {
             CollectionAssert.AreEqual(mine, eventsByTime.Events.Select(e => e.EventId).ToArray(), pair);
         }
     }
 
-    private static void AssertRead(AuditReadStatus status, int count, bool equated, int own, string what)
+    // Where the database equates the two, the page is refused and has no count; otherwise it holds the caller's own rows.
+    private static void AssertRead(AuditReadStatus status, Func<int> count, bool equated, int own, string what)
     {
         Assert.AreEqual(equated ? AuditReadStatus.IntegrityViolation : AuditReadStatus.Success, status, what);
-        Assert.AreEqual(equated ? 0 : own, count, what);
+        if (equated)
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => count(), what);
+        }
+        else
+        {
+            Assert.AreEqual(own, count(), what);
+        }
     }
 }

@@ -132,6 +132,35 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void ThePackageReadmesPublicTypeList_NamesExactlyTheExportedTypes()
+    {
+        string readme = File.ReadAllText(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md"));
+        Match list = Regex.Match(readme, @"^Public types: (?<list>.*)$", RegexOptions.Multiline);
+        Assert.IsTrue(list.Success, "the package README no longer has a line starting 'Public types:'");
+
+        // The one backticked name in the line that is not a type is the EF namespace.
+        string[] documented = [.. CodeSpan().Matches(list.Groups["list"].Value)
+            .Select(m => m.Groups["token"].Value)
+            .Where(t => t != typeof(EntityFrameworkCore.AuditRow).Namespace)
+            .Select(t => t.Split('<')[0])];
+        string[] exported = [.. typeof(Web3AuditEvent).Assembly.GetExportedTypes().Select(t => t.Name.Split('`')[0])];
+
+        CollectionAssert.AreEquivalent(exported, documented);
+    }
+
+    [TestMethod]
+    public void ThePrivacyPagesFreeDataCounts_AreTheOnesTheConstructorAndTheConstantsGive()
+    {
+        // Every string parameter of the constructor is an identifier, and the evidence references are identifiers too.
+        int identifiers = typeof(Web3AuditEvent).GetConstructors().Single().GetParameters().Count(p => p.ParameterType == typeof(string))
+            + Web3AuditEvent.MaxEvidenceReferences;
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "privacy-and-data-handling.md"));
+
+        Assert.Contains($"up to {identifiers} identifiers and references of up to {Web3AuditEvent.MaxIdentifierUtf8Bytes} UTF-8 bytes each", page);
+        Assert.Contains($"up to {2 * Web3AuditEvent.MaxCodesPerList} codes of up to {Web3AuditEvent.MaxCodeLength} characters each", page);
+    }
+
+    [TestMethod]
     public void TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode()
     {
         // The marker list in code is private, so read it by reflection: a renamed field fails this test loudly, which is the point.
@@ -163,28 +192,64 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted()
+    public void TheBlankLookingCharacters_TheEventReferenceNames_AreRejected()
     {
-        // A known limit, pinned so that fixing it (a guard in AuditFieldRules) also forces the page to change: the allowlist asks
-        // Rune.IsLetterOrDigit, which is true for these four letters (category Lo) although each renders as nothing.
-        TestEnv.RequireNonAsciiIdentifiers();
+        // The four Hangul fillers are letters (category Lo), so only a guard of their own refuses them. The others the page names are
+        // no letters or digits: a Braille blank, a Khmer vowel inherent and a Mongolian vowel separator.
         string page = File.ReadAllText(Path.Combine(Root, "docs", "event-reference.md"));
 
-        foreach (int codePoint in new[] { 0x3164, 0xFFA0, 0x115F, 0x1160 })
-        {
-            string letter = char.ConvertFromUtf32(codePoint);
-            Assert.AreEqual(letter, EventSpec.Decision().WithField("scope", letter).Build().Scope, $"U+{codePoint:X4} alone is accepted as a scope");
-            Assert.AreEqual("a" + letter + "b", EventSpec.Decision().WithField("producer", "a" + letter + "b").Build().Producer, $"U+{codePoint:X4} inside an identifier is accepted");
-            Assert.Contains($"U+{codePoint:X4}", page, $"docs/event-reference.md must name U+{codePoint:X4} as a letter that renders blank and is accepted");
-        }
-
-        // The page says the other blank-looking characters are rejected: a Braille blank, a Khmer vowel inherent and a Mongolian vowel separator.
-        foreach (int codePoint in new[] { 0x2800, 0x17B4, 0x180E })
+        foreach (int codePoint in new[] { 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x17B4, 0x180E })
         {
             string blank = "a" + char.ConvertFromUtf32(codePoint) + "b";
-            Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", blank).Build(), $"U+{codePoint:X4}");
+            ArgumentException refused = Assert.ThrowsExactly<ArgumentException>(() => EventSpec.Decision().WithField("scope", blank).Build(), $"U+{codePoint:X4}");
+            Assert.StartsWith("Contains a character outside the allowlist.", refused.Message);
             Assert.Contains($"U+{codePoint:X4}", page, $"docs/event-reference.md names U+{codePoint:X4} as rejected");
         }
+    }
+
+    [TestMethod]
+    public void IsCommittedFor_ChecksItsArgumentsOnlyForACommittedReceipt_AsTheErrorsPageSays()
+    {
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        foreach (AuditReceiptStatus status in Enum.GetValues<AuditReceiptStatus>())
+        {
+            AuditReceipt receipt = new(status, AuditReceiptReason.None, "w", entry);
+
+            Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsBoundTo(null!, entry));
+            Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsBoundTo("w", null!));
+            if (status == AuditReceiptStatus.Committed)
+            {
+                Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsCommittedFor(null!, entry));
+                Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsCommittedFor("w", null!));
+            }
+            else
+            {
+                Assert.IsFalse(receipt.IsCommittedFor(null!, null!), status.ToString());
+            }
+        }
+
+        Assert.Contains(
+            "`IsCommittedFor` does so only when the status is COMMITTED",
+            File.ReadAllText(Path.Combine(Root, "docs", "errors-and-outcomes.md")));
+    }
+
+    [TestMethod]
+    public void TheEventReferenceFieldsTable_NamesEveryValueOfEachEnumProperty()
+    {
+        List<string[]> rows = TableRows("docs/event-reference.md", "| Property | Type | Rule |");
+        int enums = 0;
+        foreach (PropertyInfo property in typeof(Web3AuditEvent).GetProperties().Where(p => p.PropertyType.IsEnum))
+        {
+            string[] row = rows.Single(r => r[0] == $"`{property.Name}`");
+            foreach (string value in Enum.GetNames(property.PropertyType))
+            {
+                Assert.Contains($"`{value}`", row[2], $"the row of {property.Name}");
+            }
+
+            enums++;
+        }
+
+        Assert.AreEqual(5, enums, "kind, disposition, comparison, observed outcome and expectation link");
     }
 
     [TestMethod]

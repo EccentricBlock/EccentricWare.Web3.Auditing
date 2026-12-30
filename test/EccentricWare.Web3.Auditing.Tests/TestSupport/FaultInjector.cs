@@ -1,3 +1,5 @@
+using Microsoft.Win32.SafeHandles;
+
 namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
 
 /// <summary>What a stream does to one write.</summary>
@@ -31,8 +33,11 @@ internal sealed class FaultInjector : IDisposable
     private int _flushes;
     private int _failNextOpens;
 
-    /// <summary>The paths of the files opened so far, in order.</summary>
+    /// <summary>The paths of the files opened so far, in order; a file opened again is in the list again.</summary>
     public List<string> OpenedPaths { get; } = [];
+
+    /// <summary>The mode every new file gets, as on a mount that fixes the modes.</summary>
+    public UnixFileMode? NewFileMode { get; set; }
 
     /// <summary>The paths the writer asked to delete, in order, whether or not the deletion was allowed.</summary>
     public List<string> DeleteAttempts { get; } = [];
@@ -64,7 +69,7 @@ internal sealed class FaultInjector : IDisposable
     /// <summary>The <paramref name="ordinal"/>th write (1-based, counted over every file) suffers <paramref name="fault"/>.</summary>
     public void FaultWrite(int ordinal, StreamFault fault) => _writeFaults[ordinal] = fault;
 
-    public Stream Open(string path)
+    public (Stream Stream, SafeFileHandle Handle) Open(string path, FileMode mode)
     {
         Interlocked.Increment(ref _opens);
         if (Volatile.Read(ref _failNextOpens) > 0)
@@ -73,13 +78,19 @@ internal sealed class FaultInjector : IDisposable
             throw new IOException("injected: the file could not be opened");
         }
 
-        FileStream inner = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        // The writer's own opener, so that the way it opens a new file and one it left behind is what the tests run.
+        (Stream inner, SafeFileHandle handle) = JsonlAuditWriter.OpenFileStream(path, mode);
+        if (mode == FileMode.CreateNew && NewFileMode is { } fixedMode && !OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(handle, fixedMode);
+        }
+
         lock (OpenedPaths)
         {
             OpenedPaths.Add(path);
         }
 
-        return new FaultyStream(this, inner);
+        return (new FaultyStream(this, inner), handle);
     }
 
     public void Delete(string path)
@@ -109,7 +120,7 @@ internal sealed class FaultInjector : IDisposable
         return _writeFaults.GetValueOrDefault(ordinal);
     }
 
-    private sealed class FaultyStream(FaultInjector injector, FileStream inner) : Stream
+    private sealed class FaultyStream(FaultInjector injector, Stream inner) : Stream
     {
         private bool _failFlush;
 

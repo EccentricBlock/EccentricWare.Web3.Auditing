@@ -8,6 +8,17 @@ public sealed partial class DocumentationTests
 {
     private const string LoggingPage = "docs/logging.md";
 
+    // The package's samples assume implicit usings, which do not bring in the logging types.
+    [TestMethod]
+    [DataRow("log-mirror")]
+    [DataRow("log-warnings")]
+    public void TheLoggingSamples_StateTheUsingsTheyNeed(string sample)
+    {
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "logging.md")).ReplaceLineEndings("\n");
+
+        Assert.Contains($"<!-- sample: {sample} -->\n```csharp\nusing EccentricWare.Web3.Auditing;\nusing Microsoft.Extensions.Logging;\n", page);
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task TheMirrorEventTable_ListsEveryLevelsIdNameLevelCategoryAndExactlyTheFieldsItEmits()

@@ -670,6 +670,19 @@ public sealed class Web3AuditEventValidationTests
     }
 
     [TestMethod]
+    public void Lists_KeepEntriesThatDifferOnlyInCase_BecauseEntriesAreComparedOrdinally()
+    {
+        string[] codes = ["tx-01", "TX-01"];
+        string[] references = ["ref:a", "REF:A"];
+
+        Web3AuditEvent e = (EventSpec.Decision() with { FindingCodes = codes, GapCodes = codes, EvidenceReferences = references }).Build();
+
+        CollectionAssert.AreEqual(codes, e.FindingCodes.ToArray());
+        CollectionAssert.AreEqual(codes, e.GapCodes.ToArray());
+        CollectionAssert.AreEqual(references, e.EvidenceReferences.ToArray());
+    }
+
+    [TestMethod]
     public void UnknownCodes_AreKeptVerbatimAndInOrder()
     {
         string[] codes = ["NEW_CODE_FROM_A_FUTURE_PACK", "AA", "TX-01"];
@@ -766,6 +779,49 @@ public sealed class Web3AuditEventValidationTests
     {
         Assert.Throws<ArgumentException>(() => (EventSpec.Outcome("evt-outcome-1")).Build());
         Assert.Throws<ArgumentException>(() => (EventSpec.Decision() with { ParentEventId = "evt-0001" }).Build());
+    }
+
+    // Letters to Unicode (category Lo) that are blank in most fonts, so a name that holds one can look empty or shortened in a log.
+    [TestMethod]
+    [DataRow(0x115F)]
+    [DataRow(0x1160)]
+    [DataRow(0x3164)]
+    [DataRow(0xFFA0)]
+    public void AHangulFiller_IsRejected_InEveryIdentifierFieldAndEvidenceReference_WithoutEchoingTheValue(int codePoint)
+    {
+        string filler = char.ConvertFromUtf32(codePoint);
+        foreach (string value in new[] { filler, filler + "zq7x", "zq" + filler + "7x", "zq7x" + filler })
+        {
+            foreach (string field in EventSpec.AllIdentifierFields)
+            {
+                AssertRefused(field, () => EventSpec.Decision().WithField(field, value).Build());
+            }
+
+            AssertRefused("evidenceReferences", () => (EventSpec.Decision() with { EvidenceReferences = ["capture-1", value] }).Build());
+        }
+
+        void AssertRefused(string paramName, Action build)
+        {
+            ArgumentException refused = Assert.ThrowsExactly<ArgumentException>(build, paramName);
+            Assert.AreEqual(paramName, refused.ParamName);
+            Assert.StartsWith("Contains a character outside the allowlist.", refused.Message);
+            Assert.IsFalse(refused.Message.Contains(filler, StringComparison.Ordinal) || refused.Message.Contains("zq", StringComparison.Ordinal), refused.Message);
+        }
+    }
+
+    // The guard names four code points and no range: their neighbours are visible letters and stay accepted.
+    [TestMethod]
+    [DataRow(0x115E)]
+    [DataRow(0x1161)]
+    [DataRow(0x3163)]
+    [DataRow(0x3165)]
+    [DataRow(0xFFA1)]
+    public void ALetterBesideAHangulFiller_IsStillAccepted(int codePoint)
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        string value = "a" + char.ConvertFromUtf32(codePoint);
+
+        Assert.AreEqual(value, Build(value));
     }
 
     private static string Build(string scope) => EventSpec.Decision().WithField("scope", scope).Build().Scope;

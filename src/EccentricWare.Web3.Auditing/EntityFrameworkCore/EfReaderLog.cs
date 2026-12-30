@@ -15,12 +15,12 @@ internal sealed partial class EfReaderLog(ILogger logger, TimeProvider time)
     private readonly LogSignal _integrity = new(time);
     private readonly LogSignal _slow = new(time);
 
-    /// <summary>Whether warnings are wanted now. A read is timed, and what it threw is kept, only then.</summary>
-    public bool Enabled() => LogSignal.Enabled(logger);
-
-    public long Timestamp() => time.GetTimestamp();
-
-    public TimeSpan Since(long started) => time.GetElapsedTime(started);
+    /// <summary>
+    /// What a read that starts now keeps for its warnings, or null when none are wanted: only such a read is timed and keeps what it
+    /// threw.
+    /// </summary>
+    /// <param name="query">The kind of query, a constant.</param>
+    public LoggedRead? Begin(string query) => LogSignal.Enabled(logger) ? new LoggedRead(this, query, time.GetTimestamp()) : null;
 
     /// <summary>Logs how a read ended, unless it succeeded or the caller cancelled it.</summary>
     /// <param name="query">The kind of query, a constant.</param>
@@ -36,7 +36,7 @@ internal sealed partial class EfReaderLog(ILogger logger, TimeProvider time)
 
         if (status == AuditReadStatus.IntegrityViolation)
         {
-            _integrity.Raise(logger, providerName, static (log, provider, suppressed) => Messages.IntegrityViolation(log, provider, suppressed));
+            _integrity.Raise(logger, (query, providerName), static (log, state, suppressed) => Messages.IntegrityViolation(log, state.query, state.providerName, suppressed));
             return;
         }
 
@@ -56,6 +56,39 @@ internal sealed partial class EfReaderLog(ILogger logger, TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// One read's warnings. The read says how it ended, and disposing this logs it: the reader disposes it when the read holds no
+    /// slot or connection. A read that threw never said it had ended, and is not logged.
+    /// </summary>
+    internal sealed class LoggedRead(EfReaderLog log, string query, long started) : IDisposable
+    {
+        private AuditReadStatus? _status;
+        private Exception? _error;
+        private string? _providerName;
+
+        /// <summary>Keeps how the read ended.</summary>
+        /// <param name="status">Its status.</param>
+        /// <param name="error">What it threw, if it threw.</param>
+        /// <param name="providerName">The provider, a constant, for a read that reached the database.</param>
+        public void Ends(AuditReadStatus status, Exception? error, string? providerName) =>
+            (_status, _error, _providerName) = (status, error, providerName);
+
+        public void Dispose()
+        {
+            if (_status is not { } status)
+            {
+                return;
+            }
+
+            // Measured before anything is logged, so that the logger's own time is not the read's.
+            TimeSpan elapsed = log.Since(started);
+            log.Ended(query, status, _error, _providerName);
+            log.Timed(query, status, elapsed);
+        }
+    }
+
+    private TimeSpan Since(long started) => time.GetElapsedTime(started);
+
     private static partial class Messages
     {
         [LoggerMessage(
@@ -71,8 +104,8 @@ internal sealed partial class EfReaderLog(ILogger logger, TimeProvider time)
             EventName = "EfReaderIntegrity",
             Level = LogLevel.Warning,
             SkipEnabledCheck = true,
-            Message = "The database returned a row that does not match an audit read exactly, so the read returned nothing. Check the collation of the columns the reads filter on, and the rows, on provider {ProviderName}. {Suppressed} more since the last entry.")]
-        public static partial void IntegrityViolation(ILogger logger, string? providerName, long suppressed);
+            Message = "The database returned a row that does not match an audit read ({Query}) exactly, so the read returned nothing. Check the collation of the columns the reads filter on, and the rows, on provider {ProviderName}. {Suppressed} more since the last entry.")]
+        public static partial void IntegrityViolation(ILogger logger, string query, string? providerName, long suppressed);
 
         [LoggerMessage(
             EventId = 3002,

@@ -33,8 +33,8 @@ internal static class AuditFieldRules
 
     /// <summary>
     /// Validates a required identifier: Unicode letters (L*) and decimal digits (Nd) plus '_', '-', '.', ':'; the first character a letter
-    /// or digit; no combining marks (Mn, Mc), so scripts that need them cannot be written; Normalization Form C only; at most 64 UTF-8
-    /// bytes; and the sensitive-input checks.
+    /// or digit; no combining marks (Mn, Mc), so scripts that need them cannot be written; none of the four Hangul fillers (U+115F, U+1160,
+    /// U+3164, U+FFA0), which are letters that look blank; Normalization Form C only; at most 64 UTF-8 bytes; and the sensitive-input checks.
     /// </summary>
     internal static string RequiredIdentifier(string? value, string paramName)
     {
@@ -122,7 +122,9 @@ internal static class AuditFieldRules
         // An unpaired surrogate enumerates as U+FFFD, which is not a letter, so it fails the allowlist below.
         foreach (Rune rune in value.EnumerateRunes())
         {
-            bool letterOrDigit = Rune.IsLetterOrDigit(rune);
+            // The four Hangul fillers are letters to Unicode (category Lo) but blank in most fonts, so a name that holds one can
+            // look empty or shortened in a log.
+            bool letterOrDigit = Rune.IsLetterOrDigit(rune) && rune.Value is not (0x115F or 0x1160 or 0x3164 or 0xFFA0);
             bool joiner = rune.Value is '_' or '-' or '.' or ':';
             if (!letterOrDigit && (first || !joiner))
             {

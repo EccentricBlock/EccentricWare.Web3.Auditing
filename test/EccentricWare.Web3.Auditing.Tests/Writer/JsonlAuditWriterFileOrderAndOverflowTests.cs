@@ -117,20 +117,90 @@ public sealed class JsonlAuditWriterFileOrderAndOverflowTests
     }
 
     [TestMethod]
-    public async Task ASuffixLongerThanAnyNumberFits_ForTheCurrentStamp_IsStorageUnavailableUntilTheClockMoves_NeverAWrongName()
+    public async Task ASuffixLongerThanAnyNumberFits_IsStorageUnavailableUntilThatFileIsRemoved_NeverAWrongName()
     {
         using TempDirectory dir = new();
-        File.WriteAllBytes(dir.Combine($"audit-{FixedStamp}-99999999999999999999999999.jsonl"), JsonlHarness.ExpectedLine(TestEvents.Numbered(10)));
+        string huge = dir.Combine("audit-20250101T000000000Z-99999999999999999999999999.jsonl");
+        File.WriteAllBytes(huge, JsonlHarness.ExpectedLine(TestEvents.Numbered(10)));
         ManualClock clock = new(FixedInstant);
         using JsonlAuditWriter writer = JsonlHarness.NewWriter(OneLinePerFile(100L * Line)(dir.Path), clock, null);
 
         AuditReceipt blocked = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
-
-        Assert.AreEqual(AuditReceiptStatus.Failed, blocked.Status, "nothing was written, because no name above the existing one exists for this stamp");
-        Assert.AreEqual(AuditReceiptReason.StorageUnavailable, blocked.Reason);
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        await WriteAsync(writer, 1);
-        Assert.AreEqual(1, writer.GetStatistics().AppendedEvents);
+        AuditReceipt stillBlocked = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable), (blocked.Status, blocked.Reason), "nothing was written, because no greater number can be named");
+        Assert.AreEqual(AuditReceiptReason.StorageUnavailable, stillBlocked.Reason, "a later timestamp does not make a smaller number newer");
+
+        File.Delete(huge);
+
+        await WriteAsync(writer, 1); // the same writer: it looks again
+        Assert.AreEqual(0, Sequence(Path.GetFileName(Directory.GetFiles(dir.Path, "audit-*.jsonl").Single())));
+    }
+
+    // ---- the number in the name orders the files, whatever the clock does ----
+
+    private static int Sequence(string name) => int.Parse(name.Split('-')[2].Split('.')[0], System.Globalization.CultureInfo.InvariantCulture);
+
+    [TestMethod]
+    public async Task AClockSteppedBackwards_TheQuotaStillDeletesTheOldestWrittenFileFirst()
+    {
+        using JsonlHarness harness = JsonlHarness.Create(OneLinePerFile(3L * Line), clock: new ManualClock(FixedInstant));
+        await WriteAsync(harness.Writer, 1);
+        await WriteAsync(harness.Writer, 2);
+        harness.Clock.Advance(TimeSpan.FromHours(-1));
+        await WriteAsync(harness.Writer, 3);
+
+        await WriteAsync(harness.Writer, 4); // room for two closed files: the file of event 1 goes
+
+        CollectionAssert.AreEquivalent(new[] { LineText(2), LineText(3), LineText(4) }, harness.AllLines().ToArray());
+        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, harness.Files().Select(f => Sequence(f.Name)).ToArray(), "one number after another, whatever the timestamp says");
+    }
+
+    [TestMethod]
+    public async Task ARestartWithTheClockBehind_ContinuesFromTheGreatestNumber_AndDeletesTheExistingFileFirst()
+    {
+        using TempDirectory dir = new();
+        string first = dir.Combine("audit-20260301T000000000Z-000005.jsonl");
+        string second = dir.Combine("audit-20260201T000000000Z-000007.jsonl");
+        File.WriteAllBytes(first, JsonlHarness.ExpectedLine(TestEvents.Numbered(10)));
+        File.WriteAllBytes(second, JsonlHarness.ExpectedLine(TestEvents.Numbered(11)));
+        using JsonlAuditWriter writer = JsonlHarness.NewWriter(OneLinePerFile(2L * Line)(dir.Path), new ManualClock(FixedInstant), null);
+
+        await WriteAsync(writer, 12);
+
+        Assert.IsFalse(File.Exists(first), "000005 was written before 000007, whatever their timestamps say");
+        Assert.IsTrue(File.Exists(second));
+        Assert.IsTrue(File.Exists(dir.Combine($"audit-{FixedStamp}-000008.jsonl")), string.Join(", ", Directory.GetFiles(dir.Path)));
+    }
+
+    [TestMethod]
+    public void TheNewestFileWhoseEndIsChecked_IsTheOneWithTheGreatestNumber()
+    {
+        using TempDirectory dir = new();
+        File.WriteAllBytes(dir.Combine("audit-20260102T000000000Z-000000.jsonl"), JsonlHarness.ExpectedLine(TestEvents.Numbered(1)));
+        File.WriteAllBytes(dir.Combine("audit-20260101T000000000Z-000001.jsonl"), JsonlHarness.ExpectedLine(TestEvents.Numbered(2))[..30]);
+
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = dir.Path });
+
+        Assert.AreEqual(1, writer.GetStatistics().IncompleteTailsFound, "written after the file with the later timestamp: the clock had stepped back");
+    }
+
+    [TestMethod]
+    public async Task FilesOfOneNumber_AreOrderedByTheirTimestamps()
+    {
+        // Files of an earlier version started at zero for every timestamp.
+        using TempDirectory dir = new();
+        string older = dir.Combine("audit-20250101T000000000Z-000000.jsonl");
+        string newer = dir.Combine("audit-20250102T000000000Z-000000.jsonl");
+        File.WriteAllBytes(newer, JsonlHarness.ExpectedLine(TestEvents.Numbered(11)));
+        File.WriteAllBytes(older, JsonlHarness.ExpectedLine(TestEvents.Numbered(10)));
+        using JsonlAuditWriter writer = JsonlHarness.NewWriter(OneLinePerFile(2L * Line)(dir.Path), new ManualClock(FixedInstant), null);
+
+        await WriteAsync(writer, 12);
+
+        Assert.IsFalse(File.Exists(older));
+        Assert.IsTrue(File.Exists(newer));
     }
 
     // ---- file names with digits that are not ASCII ----

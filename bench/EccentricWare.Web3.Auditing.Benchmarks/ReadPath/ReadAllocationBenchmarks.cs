@@ -5,6 +5,7 @@ using BenchmarkDotNet.Toolchains.InProcess.Emit;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using EccentricWare.Web3.Auditing.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace EccentricWare.Web3.Auditing.Benchmarks.ReadPath;
@@ -76,13 +77,26 @@ internal sealed class AllocationTable
         }
     }
 
-    internal static async Task<EfAuditReader<BenchContext>> ReaderAsync(bool pooled)
+    internal static async Task<EfAuditReader<BenchContext>> ReaderAsync(bool pooled, bool logged)
     {
         string connectionString = await ConnectionStringAsync();
         IDbContextFactory<BenchContext> factory = pooled
             ? ReadPathDatabase.Pooled(connectionString)
             : new UnpooledFactory(ReadPathDatabase.Options(connectionString));
-        return new EfAuditReader<BenchContext>(factory, new EfAuditReaderOptions());
+        return new EfAuditReader<BenchContext>(factory, new EfAuditReaderOptions { Logger = logged ? new EnabledLogger() : null });
+    }
+}
+
+/// <summary>A logger that takes every level and keeps nothing, so that the figures hold only what the reader allocates for it.</summary>
+internal sealed class EnabledLogger : ILogger
+{
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
     }
 }
 
@@ -93,12 +107,16 @@ public abstract class ReadAllocationBase : IDisposable
     [Params(true, false)]
     public bool Pooled { get; set; }
 
+    // With warnings enabled, a read is also timed and keeps what it threw.
+    [Params(false, true)]
+    public bool Logged { get; set; }
+
     private protected EfAuditReader<BenchContext> Reader { get; private set; } = null!;
 
     // A token that can be cancelled, as a request's is.
     private protected CancellationToken Token => _caller.Token;
 
-    private protected async Task OpenAsync() => Reader = await AllocationTable.ReaderAsync(Pooled);
+    private protected async Task OpenAsync() => Reader = await AllocationTable.ReaderAsync(Pooled, Logged);
 
     private protected static int Check(AuditReadStatus status, int count, int expected) =>
         status == AuditReadStatus.Success && count == expected ? count : throw new InvalidOperationException($"The read was {status} with {count} items.");
@@ -224,9 +242,10 @@ public class EventPageAllocationBenchmarks : ReadAllocationBase
 }
 
 /// <summary>
-/// The smallest allocation of any one call, for the same cases. BenchmarkDotNet's figure is a mean, which carries what else the
-/// process allocated during an iteration (some hundred bytes a call here): more than a budget of 2 bytes a further row can bear.
-/// The smallest difference of the process-wide counter across one call leaves that out.
+/// The allocation of single calls, for the same cases. BenchmarkDotNet's figure is a mean, which carries what else the process
+/// allocated during an iteration (some hundred bytes a call here): more than a budget of 2 bytes a further row can bear. The
+/// difference of the process-wide counter across one call leaves most of that out. The median of the calls is the figure to judge
+/// by; the minimum is information only (see <see cref="AllocationSamples"/>).
 /// </summary>
 internal static class AllocationFloor
 {
@@ -235,35 +254,57 @@ internal static class AllocationFloor
 
     public static async Task RunAsync(Spikes.Output output)
     {
-        foreach (bool pooled in new[] { true, false })
+        foreach ((bool pooled, bool logged) in new[] { (true, false), (true, true), (false, false), (false, true) })
         {
-            using PointReadAllocationBenchmarks point = new() { Pooled = pooled };
+            using PointReadAllocationBenchmarks point = new() { Pooled = pooled, Logged = logged };
             await point.Setup();
-            await MeasureAsync(output, "PointRead", "PointRow", pooled, 1, point.PointRow);
-            await MeasureAsync(output, "PointRead", "PointEvent", pooled, 1, point.PointEvent);
+            await MeasureAsync(output, "PointRead", "PointRow", pooled, logged, 1, point.PointRow);
+            await MeasureAsync(output, "PointRead", "PointEvent", pooled, logged, 1, point.PointEvent);
 
+            Dictionary<string, long[]> one = [];
             foreach (int size in new[] { 1, 50, 1000 })
             {
-                using RowPageAllocationBenchmarks rows = new() { Pooled = pooled, Size = size };
+                using RowPageAllocationBenchmarks rows = new() { Pooled = pooled, Logged = logged, Size = size };
                 await rows.Setup();
-                await MeasureAsync(output, "RowPage", "TimeFirst", pooled, size, rows.TimeFirst);
-                await MeasureAsync(output, "RowPage", "TimeNext", pooled, size, rows.TimeNext);
-                await MeasureAsync(output, "RowPage", "OperationFirst", pooled, size, rows.OperationFirst);
-                await MeasureAsync(output, "RowPage", "OperationNext", pooled, size, rows.OperationNext);
+                foreach ((string method, Func<Task<int>> call) in new (string, Func<Task<int>>)[]
+                {
+                    ("TimeFirst", rows.TimeFirst), ("TimeNext", rows.TimeNext), ("OperationFirst", rows.OperationFirst), ("OperationNext", rows.OperationNext),
+                })
+                {
+                    Compare(output, one, "RowPage", method, pooled, logged, size, await MeasureAsync(output, "RowPage", method, pooled, logged, size, call));
+                }
             }
 
+            one.Clear();
             foreach (int size in new[] { 1, 50, 200 })
             {
-                using EventPageAllocationBenchmarks events = new() { Pooled = pooled, Size = size };
+                using EventPageAllocationBenchmarks events = new() { Pooled = pooled, Logged = logged, Size = size };
                 await events.Setup();
-                await MeasureAsync(output, "EventPage", "TimeFirst", pooled, size, events.TimeFirst);
-                await MeasureAsync(output, "EventPage", "TimeNext", pooled, size, events.TimeNext);
-                await MeasureAsync(output, "EventPage", "OperationFirst", pooled, size, events.OperationFirst);
+                foreach ((string method, Func<Task<int>> call) in new (string, Func<Task<int>>)[]
+                {
+                    ("TimeFirst", events.TimeFirst), ("TimeNext", events.TimeNext), ("OperationFirst", events.OperationFirst),
+                })
+                {
+                    Compare(output, one, "EventPage", method, pooled, logged, size, await MeasureAsync(output, "EventPage", method, pooled, logged, size, call));
+                }
             }
         }
     }
 
-    private static async Task MeasureAsync(Spikes.Output output, string name, string method, bool pooled, int size, Func<Task<int>> call)
+    // Keeps the calls of the one-row page, and writes what each further row of a larger page costs against them.
+    private static void Compare(Spikes.Output output, Dictionary<string, long[]> one, string name, string method, bool pooled, bool logged, int size, long[] samples)
+    {
+        if (size == 1)
+        {
+            one[method] = samples;
+            return;
+        }
+
+        output.Line(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"per_row class={name} method={method} pooled={pooled} logged={logged} from=1 to={size} bytes_by_median={AllocationSamples.PerFurtherRow(one[method], 1, samples, size):F2}"));
+    }
+
+    private static async Task<long[]> MeasureAsync(Spikes.Output output, string name, string method, bool pooled, bool logged, int size, Func<Task<int>> call)
     {
         for (int i = 0; i < Warmup; i++)
         {
@@ -278,8 +319,9 @@ internal static class AllocationFloor
             bytes[i] = GC.GetTotalAllocatedBytes(precise: true) - before;
         }
 
-        Array.Sort(bytes);
+        (long minimum, long median) = AllocationSamples.Summarise(bytes);
         output.Line(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"floor class={name} method={method} pooled={pooled} size={size} bytes_min={bytes[0]} bytes_median={bytes[Calls / 2]} calls={Calls}"));
+            $"floor class={name} method={method} pooled={pooled} logged={logged} size={size} bytes_median={median} bytes_min={minimum} calls={Calls}"));
+        return bytes;
     }
 }

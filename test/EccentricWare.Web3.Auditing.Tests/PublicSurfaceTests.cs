@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace EccentricWare.Web3.Auditing.Tests;
 
-/// <summary>Guards the size and independence of the public surface. The exact member list is held by PublicAPI.Unshipped.txt.</summary>
+/// <summary>Guards the size and independence of the public surface. The exact member list is held by PublicAPI.Shipped.txt and PublicAPI.Unshipped.txt.</summary>
 [TestClass]
 public sealed class PublicSurfaceTests
 {
@@ -116,7 +116,8 @@ public sealed class PublicSurfaceTests
         Assert.IsFalse(typeof(IDisposable).IsAssignableFrom(reader), "the reader owns no unmanaged resource and no thread");
         ConstructorInfo only = Assert.ContainsSingle(reader.GetConstructors());
         CollectionAssert.AreEqual(new[] { "contextFactory", "options" }, only.GetParameters().Select(p => p.Name).ToArray());
-        MethodInfo[] queries = [.. reader.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)];
+        MethodInfo[] queries = [.. reader.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(m => !m.IsSpecialName)];
+        AssertOneReadOnlyCounter(reader, "IntegrityViolations");
         CollectionAssert.AreEqual(
             new[] { "ReadEventAsync", "ReadEventsByOperationAsync", "ReadEventsByTimeAsync", "ReadRowAsync", "ReadRowsByOperationAsync", "ReadRowsByTimeAsync" },
             queries.Select(m => m.Name).Order(StringComparer.Ordinal).ToArray());
@@ -135,6 +136,13 @@ public sealed class PublicSurfaceTests
         Assert.IsTrue(options.IsSealed);
         Assert.HasCount(4, properties);
         Assert.IsTrue(properties.All(p => p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))), "init-only");
+    }
+
+    private static void AssertOneReadOnlyCounter(Type type, string name)
+    {
+        PropertyInfo only = Assert.ContainsSingle(type.GetProperties(BindingFlags.Public | BindingFlags.Instance));
+        Assert.AreEqual((name, typeof(long)), (only.Name, only.PropertyType));
+        Assert.IsNull(only.SetMethod, "read-only");
     }
 
     [TestMethod]
@@ -196,9 +204,12 @@ public sealed class PublicSurfaceTests
         ConstructorInfo only = Assert.ContainsSingle(writer.GetConstructors());
         CollectionAssert.AreEqual(new[] { "options" }, only.GetParameters().Select(p => p.Name).ToArray());
         CollectionAssert.AreEqual(
-            new[] { "WriteAsync", "get_Durability", "get_WriterId" },
+            new[] { "WriteAsync", "get_Durability", "get_LoggingFailures", "get_WriterId" },
             writer.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray(),
-            "no public member beyond the interface and the two descriptive properties");
+            "no public member beyond the interface, the two descriptive properties and the count of logging failures");
+        PropertyInfo failures = writer.GetProperty("LoggingFailures")!;
+        Assert.AreEqual(typeof(long), failures.PropertyType);
+        Assert.IsNull(failures.SetMethod, "read-only");
 
         Type options = typeof(LogMirrorAuditWriterOptions);
         PropertyInfo[] properties = options.GetProperties(BindingFlags.Public | BindingFlags.Instance);

@@ -110,8 +110,7 @@ public sealed class EfAuditReaderHostileDataTests
             Assert.AreEqual(1, await host.ExecuteAsync($"UPDATE web3_audit_events SET {damage[i]} WHERE scope = @scope", Token, ("@scope", scope)));
             AuditEventPage page = await reader.ReadEventAsync(scope, "evt-1", Token);
 
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, damage[i]);
-            Assert.IsEmpty(page.Events, damage[i]);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, page, damage[i]);
         }
     }
 
@@ -146,8 +145,7 @@ public sealed class EfAuditReaderHostileDataTests
             Assert.AreEqual(1, await host.ExecuteAsync($"UPDATE web3_audit_events SET {damage} WHERE scope = @scope", Token, ("@scope", host.Scope)));
             AuditEventPage page = await reader.ReadEventAsync(host.Scope, "evt-1", Token);
 
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, damage);
-            Assert.IsEmpty(page.Events, damage);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, page, damage);
         }
     }
 

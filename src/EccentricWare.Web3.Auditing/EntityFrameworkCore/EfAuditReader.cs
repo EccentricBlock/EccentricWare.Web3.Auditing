@@ -34,8 +34,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <c>observed_at_ms</c> is the host's own statement, so a walk is not a way to follow new rows.
 /// </para>
 /// <para>
-/// <b>Errors.</b> A caller's mistake throws before a context exists; a failure at run time is an <see cref="AuditReadStatus"/> on an
-/// empty page. No exception message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
+/// <b>Errors.</b> A caller's mistake throws before a context exists; a failure at run time is an <see cref="AuditReadStatus"/> on the
+/// page the call returns, not an exception from the call. <b>Check the page's status first:</b> the members of a refused page that
+/// describe results throw <see cref="InvalidOperationException"/>. No exception message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
 /// Misconfiguration throws <see cref="InvalidOperationException"/>: an ambient transaction synchronously; through the returned task,
 /// a context that already has a transaction, another provider, a model without <see cref="Web3AuditRecord"/>, or one that gives it a
 /// query filter or a value converter, also one declared by the provider type alone, or added for a column type, on a column the reader
@@ -58,7 +59,7 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// a minute for each. The logger runs on the calling thread, after the read has given back its admission place and its connection,
 /// so a stuck one holds up its own caller, with the page it is about to receive, and no other read. A failing logger changes no
 /// outcome. No entry holds anything of a request, a row or an exception message. Only a read that starts while warnings are enabled
-/// is timed and logged.
+/// is timed and logged. Integrity violations are also counted, with or without a logger (<see cref="IntegrityViolations"/>).
 /// </para>
 /// </remarks>
 /// <typeparam name="TContext">The host's context type. Its model must include <see cref="Web3AuditRecord"/>.</typeparam>
@@ -70,7 +71,6 @@ public sealed class EfAuditReader<
 {
     private readonly IDbContextFactory<TContext> _factory;
     private readonly SemaphoreSlim _running;
-    private readonly int _maxInFlight;
     private readonly TimeSpan _readTimeout;
     private readonly int _commandTimeoutSeconds;
 
@@ -83,7 +83,8 @@ public sealed class EfAuditReader<
     // The provider of the last context a read looked at, a constant, kept only for the log.
     private string? _provider;
 
-    private int _inFlight;
+    // The running reads and the waiting ones.
+    private AdmissionGate _admission;
     private long _integrityViolations;
 
     /// <summary>Creates a reader. The options are validated and copied.</summary>
@@ -111,7 +112,7 @@ public sealed class EfAuditReader<
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout, TimeSpan.FromSeconds(EfAuditReaderOptions.LargestTimeoutSeconds), nameof(options.ReadTimeout));
 
         _factory = contextFactory;
-        _maxInFlight = concurrent + waiting;
+        _admission = new AdmissionGate(concurrent + waiting);
         _running = new SemaphoreSlim(concurrent, concurrent);
         _readTimeout = timeout;
 
@@ -120,10 +121,20 @@ public sealed class EfAuditReader<
         _log = logger is null ? null : new EfReaderLog(logger, options.TimeProvider);
     }
 
-    // For tests: the reads admitted and not finished, and the rows refused because the database matched them and the bytes did not.
-    internal int InFlightReads => Volatile.Read(ref _inFlight);
+    /// <summary>
+    /// The reads that met a row the database returned and that does not match the request exactly, since this reader was created.
+    /// None of them returns a row or an event. The status is <see cref="AuditReadStatus.IntegrityViolation"/>, unless disposing the
+    /// database reader or command then fails too: it is then <see cref="AuditReadStatus.StorageUnavailable"/>,
+    /// <see cref="AuditReadStatus.Timeout"/> or <see cref="AuditReadStatus.Cancelled"/>, and the read is counted all the same. The
+    /// row read past a full page, to tell whether there is more, is not checked; the next page meets it. A value above zero means
+    /// that a column's collation equates strings that differ, or that something changed a stored row: look into it. It is counted
+    /// with or without <see cref="EfAuditReaderOptions.Logger"/>, every time and not once a minute as the warning is. No other
+    /// refusal is counted. The count belongs to this instance, only grows, and may be read from any thread.
+    /// </summary>
+    public long IntegrityViolations => Interlocked.Read(ref _integrityViolations);
 
-    internal long IntegrityViolations => Interlocked.Read(ref _integrityViolations);
+    // For tests: the reads admitted and not finished.
+    internal int InFlightReads => _admission.Inside;
 
     /// <summary>Reads one event as a row, by scope and event ID.</summary>
     /// <param name="scope">The trusted scope. It must satisfy the identifier rule of <see cref="Web3AuditEvent"/>.</param>
@@ -237,17 +248,15 @@ public sealed class EfAuditReader<
 
     // Past the argument checks. A test calls it with values the public methods refuse, to show that they stay parameters.
     internal ValueTask<AuditRowPage> ReadRowsAsync(Request request, CancellationToken cancellationToken) =>
-        RunAsync(
+        ExecuteAsync(
             request,
             static (reader, context, plan, request, token) => reader.FillRowsAsync(context, plan, request, token),
-            static (status, _) => AuditRowPage.Refused(status),
             cancellationToken);
 
     private ValueTask<AuditEventPage> ReadEventsAsync(Request request, CancellationToken cancellationToken) =>
-        RunAsync(
+        ExecuteAsync(
             request,
             static (reader, context, plan, request, token) => reader.FillEventsAsync(context, plan, request, token),
-            static (status, _) => AuditEventPage.Refused(status),
             cancellationToken);
 
     // ---- arguments ----
@@ -330,66 +339,30 @@ public sealed class EfAuditReader<
 
     // ---- admission, timeout, context ----
 
-    // Only a read that a logger wants warnings from takes the second path. ExecuteAsync itself knows nothing of the log, so a
-    // read without one pays nothing for it, and nothing is logged while the read still holds a slot or a connection.
-    private ValueTask<TResult> RunAsync<TResult>(
-        Request request,
-        Func<EfAuditReader<TContext>, TContext, AuditReadPlan, Request, CancellationToken, ValueTask<TResult>> read,
-        Func<AuditReadStatus, Exception?, TResult> refuse,
-        CancellationToken cancellationToken)
-        where TResult : IAuditReadOutcome =>
-        _log is { } log && log.Enabled()
-            ? LoggedAsync(log, request, read, refuse, cancellationToken)
-            : ExecuteAsync(request, read, refuse, cancellationToken);
-
-    private async ValueTask<TResult> LoggedAsync<TResult>(
-        EfReaderLog log,
-        Request request,
-        Func<EfAuditReader<TContext>, TContext, AuditReadPlan, Request, CancellationToken, ValueTask<TResult>> read,
-        Func<AuditReadStatus, Exception?, TResult> refuse,
-        CancellationToken cancellationToken)
-        where TResult : IAuditReadOutcome
-    {
-        Exception? error = null;
-        long started = log.Timestamp();
-        TResult page = await ExecuteAsync(
-            request,
-            read,
-            (status, thrown) =>
-            {
-                error = thrown;
-                return refuse(status, thrown);
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        // Measured before anything is logged, so that the logger's own time is not the read's.
-        TimeSpan elapsed = log.Since(started);
-        log.Ended(request.QueryName, page.Status, error, _provider);
-        log.Timed(request.QueryName, page.Status, elapsed);
-        return page;
-    }
-
-    // One method for the whole of a call, so that a read pays for one state machine around its query.
+    // One method for the whole of a call, so that a read pays for one state machine around its query, logged or not.
     private async ValueTask<TResult> ExecuteAsync<TResult>(
         Request request,
         Func<EfAuditReader<TContext>, TContext, AuditReadPlan, Request, CancellationToken, ValueTask<TResult>> read,
-        Func<AuditReadStatus, Exception?, TResult> refuse,
         CancellationToken cancellationToken)
+        where TResult : IAuditReadOutcome
     {
+        // Null unless a logger wants warnings as the read starts. It is declared first, so it is disposed, and the read logged, after
+        // the blocks below have given back the connection and the slot: nothing is logged while the read holds either.
+        using EfReaderLog.LoggedRead? logged = _log?.Begin(request.QueryName);
         if (cancellationToken.IsCancellationRequested)
         {
-            return refuse(AuditReadStatus.Cancelled, null);
+            return Ending(logged, Refused<TResult>(AuditReadStatus.Cancelled));
         }
 
         if (request.InvalidCursor)
         {
-            return refuse(AuditReadStatus.InvalidCursor, null);
+            return Ending(logged, Refused<TResult>(AuditReadStatus.InvalidCursor));
         }
 
         // Admission costs one compare-and-swap: a refused read creates no context and touches no database.
-        if (!TryAdmit())
+        if (!_admission.TryEnter())
         {
-            return refuse(AuditReadStatus.Saturated, null);
+            return Ending(logged, Refused<TResult>(AuditReadStatus.Saturated));
         }
 
         try
@@ -402,7 +375,7 @@ public sealed class EfAuditReader<
             }
             catch (OperationCanceledException)
             {
-                return refuse(cancellationToken.IsCancellationRequested ? AuditReadStatus.Cancelled : AuditReadStatus.Timeout, null);
+                return Ending(logged, Refused<TResult>(cancellationToken.IsCancellationRequested ? AuditReadStatus.Cancelled : AuditReadStatus.Timeout));
             }
 
             try
@@ -414,7 +387,7 @@ public sealed class EfAuditReader<
                 }
                 catch (Exception ex)
                 {
-                    return refuse(Failure(cancellationToken, timeout.Token), ex);
+                    return Ending(logged, Refused<TResult>(Failure(cancellationToken, timeout.Token)), ex);
                 }
 
                 try
@@ -434,22 +407,26 @@ public sealed class EfAuditReader<
                     }
                     catch (Exception ex) when (ex is not (InvalidOperationException or MissingMemberException))
                     {
-                        return refuse(Failure(cancellationToken, timeout.Token), ex);
+                        return Ending(logged, Refused<TResult>(Failure(cancellationToken, timeout.Token)), ex);
                     }
 
                     try
                     {
                         await context.Database.OpenConnectionAsync(linked.Token).ConfigureAwait(false);
-                        return await read(this, context, plan, request, linked.Token).ConfigureAwait(false);
+
+                        // Awaited first: a call with the await among its arguments makes every read hold the others across it.
+                        TResult page = await read(this, context, plan, request, linked.Token).ConfigureAwait(false);
+                        return Ending(logged, page);
                     }
                     catch (Exception ex)
                     {
-                        return refuse(Failure(cancellationToken, timeout.Token), ex);
+                        return Ending(logged, Refused<TResult>(Failure(cancellationToken, timeout.Token)), ex);
                     }
                 }
                 finally
                 {
-                    await CloseAndDisposeQuietlyAsync(context).ConfigureAwait(false);
+                    // Closing matches the opening above.
+                    await AuditContextRelease.ReleaseQuietlyAsync(context, closeConnection: true).ConfigureAwait(false);
                 }
             }
             finally
@@ -459,9 +436,21 @@ public sealed class EfAuditReader<
         }
         finally
         {
-            Interlocked.Decrement(ref _inFlight);
+            _admission.Leave();
         }
     }
+
+    // What the read returns, after saying to its log, if it has one, how it ended. A read that throws says nothing and is not logged.
+    private TResult Ending<TResult>(EfReaderLog.LoggedRead? logged, TResult page, Exception? error = null)
+        where TResult : IAuditReadOutcome
+    {
+        logged?.Ends(page.Status, error, _provider);
+        return page;
+    }
+
+    // The refused page of whichever kind the read returns. A factory passed down for it would be one more thing every read holds.
+    private static TResult Refused<TResult>(AuditReadStatus status) =>
+        (TResult)(typeof(TResult) == typeof(AuditRowPage) ? (object)AuditRowPage.Refused(status) : AuditEventPage.Refused(status));
 
     // Why a call that threw ended. A damaged stored value is reported where it is read, not from here: an exception of the same
     // type from the factory or the connection says nothing about a row.
@@ -493,74 +482,39 @@ public sealed class EfAuditReader<
         return plan;
     }
 
-    // The receipt of a read is its status. A failure to close or dispose must not change it or escape.
-    private static async ValueTask CloseAndDisposeQuietlyAsync(TContext context)
-    {
-        try
-        {
-            // Matches the opening, which EF Core counts: a pooled context would otherwise keep its connection.
-            await context.Database.CloseConnectionAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-
-        try
-        {
-            await context.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-    }
-
-    private bool TryAdmit()
-    {
-        int current = Volatile.Read(ref _inFlight);
-        while (current < _maxInFlight)
-        {
-            int seen = Interlocked.CompareExchange(ref _inFlight, current + 1, current);
-            if (seen == current)
-            {
-                return true;
-            }
-
-            current = seen;
-        }
-
-        return false;
-    }
-
     // ---- the queries ----
 
     private async ValueTask<AuditRowPage> FillRowsAsync(TContext context, AuditReadPlan plan, Request request, CancellationToken token)
     {
-        using DbCommand command = CreateCommand(context, plan, request, withRecord: false);
-        DbDataReader rows = await command.ExecuteReaderAsync(CommandBehavior.SingleResult, token).ConfigureAwait(false);
-        await using ConfiguredAsyncDisposable disposal = rows.ConfigureAwait(false);
-        AuditRowPage page = new(request.Filter, request.PageSize, plan.Postgres);
+        // The page is the host's only once it is returned. Until then it is disposed here, also when the reader or the command fails
+        // as it is disposed, after the page was filled.
+        AuditRowPage? page = null;
         bool returned = false;
         try
         {
-            while (await rows.ReadAsync(token).ConfigureAwait(false))
             {
-                // One row more than the page is asked for: it only says that there is more.
-                if (page.Count == request.PageSize)
+                using DbCommand command = CreateCommand(context, plan, request, withRecord: false);
+                DbDataReader rows = await command.ExecuteReaderAsync(CommandBehavior.SingleResult, token).ConfigureAwait(false);
+                await using ConfiguredAsyncDisposable disposal = rows.ConfigureAwait(false);
+                page = new(request.Filter, request.PageSize, plan.Postgres);
+                while (await rows.ReadAsync(token).ConfigureAwait(false))
                 {
-                    if (request.Order is { } order && !page.TrySetNextCursor(order))
+                    // One row more than the page is asked for: it only says that there is more.
+                    if (page.Count == request.PageSize)
                     {
-                        return AuditRowPage.Refused(AuditReadStatus.CorruptRecord);
+                        if (request.Order is { } order && !page.TrySetNextCursor(order))
+                        {
+                            return AuditRowPage.Refused(AuditReadStatus.CorruptRecord);
+                        }
+
+                        break;
                     }
 
-                    break;
-                }
-
-                AuditReadStatus status = page.Add(rows);
-                if (status != AuditReadStatus.Success)
-                {
-                    return AuditRowPage.Refused(Note(status));
+                    AuditReadStatus status = page.Add(rows);
+                    if (status != AuditReadStatus.Success)
+                    {
+                        return AuditRowPage.Refused(Note(status));
+                    }
                 }
             }
 
@@ -571,7 +525,7 @@ public sealed class EfAuditReader<
         {
             if (!returned)
             {
-                page.Dispose();
+                page?.Dispose();
             }
         }
     }

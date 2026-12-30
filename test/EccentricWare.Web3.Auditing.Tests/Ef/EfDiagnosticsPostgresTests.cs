@@ -107,6 +107,7 @@ public sealed class EfDiagnosticsPostgresTests
 
         CapturedEntry entry = Assert.ContainsSingle(log.Entries);
         Assert.AreEqual(3001, entry.Id.Id);
+        Assert.AreEqual("Point", entry["Query"]);
         Assert.AreEqual("Npgsql.EntityFrameworkCore.PostgreSQL", entry["ProviderName"]);
         DiagnosticAssertions.CarriesNothing(entry, pg.Scope, "canary", "CANARY", "evt-1", "Host=", "Username=", pg.ConnectionString);
     }

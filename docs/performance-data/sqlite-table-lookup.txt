@@ -1,0 +1,37 @@
+# The SQLite table lookup of the EF Core writer, 29 December 2026. A throwaway harness, not in the tree.
+# .NET 10, linux-x64, Release, SQLite 3.53.3, Microsoft.EntityFrameworkCore.Sqlite 10.0.15, a shared virtual machine (one-minute load
+# average about 4 to 13). Allocation is GC.GetAllocatedBytesForCurrentThread, which leaves out SQLite's own native memory.
+#
+# The third command alone, a new command each call, 5000 calls after 2000, on an open connection to a WAL file with that many tables.
+# database_list is what the writer read before, table_info is what it reads now, sqlite_master is the form that was not taken.
+sqlite 3.53.3
+tables=1 query=database_list bytes=736 us=2.9
+tables=1 query=sqlite_master bytes=1272 us=26.7
+tables=1 query=table_info bytes=1168 us=23.1
+tables=100 query=database_list bytes=736 us=2.6
+tables=100 query=sqlite_master bytes=1272 us=27.8
+tables=100 query=table_info bytes=1150 us=18.5
+tables=1000 query=database_list bytes=688 us=1.3
+tables=1000 query=sqlite_master bytes=1224 us=69.3
+tables=1000 query=table_info bytes=1120 us=16.2
+#
+# One EfAuditWriter.WriteAsync, COMMITTED, context not pooled: median, least and greatest of 7 batches of 300. Two runs each.
+# before this change
+write mode=wal level=FULL bytes_per_write_median=69868 min=69858 max=69868
+write mode=delete level=EXTRA bytes_per_write_median=73649 min=73571 max=76145
+write mode=wal level=FULL bytes_per_write_median=69868 min=69858 max=69868
+write mode=delete level=EXTRA bytes_per_write_median=73773 min=73637 max=74595
+# after
+write mode=wal level=FULL bytes_per_write_median=70196 min=70186 max=70196
+write mode=delete level=EXTRA bytes_per_write_median=73977 min=73839 max=75504
+write mode=wal level=FULL bytes_per_write_median=70196 min=70186 max=70196
+write mode=delete level=EXTRA bytes_per_write_median=73977 min=73853 max=74904
+#
+# Whole writes against 0.1.0, 30 December 2026: read-path write-profile, the smallest batch, bytes a write, two alternated runs a build.
+# base is v0.1.0, final is the 0.2.0 branch. This includes every 0.2.0 change to the write, not the lookup alone.
+# writer                          base              final
+# SQLite, unpooled                68247; 68248      68634; 68555
+# SQLite, pooled                  30824; 30824      31224; 31144
+# SQLite, three durability reads  7752; 7792        8184; 8184
+# PostgreSQL, unpooled            65350; 65348      65380; 65380
+# PostgreSQL, pooled              26446; 26445      26518; 26438

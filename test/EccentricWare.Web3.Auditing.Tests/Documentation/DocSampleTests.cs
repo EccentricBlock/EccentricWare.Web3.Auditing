@@ -1,5 +1,7 @@
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace EccentricWare.Web3.Auditing.Tests.Documentation;
 
@@ -131,6 +133,42 @@ public sealed class DocSampleTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public async Task EfSqliteRemedySamples_GiveCommittedOnATableAddedToAnExistingDatabase_WhichIsAcceptedAsItStands()
+    {
+        // A database that existed before the audit table keeps SQLite's default delete journal, with synchronous FULL.
+        using SqliteFile file = new();
+        file.Execute("CREATE TABLE business (id INTEGER PRIMARY KEY)");
+        AuditSqlScripts.ApplyToSqlite(file.ConnectionString, AuditSqlScripts.Read(AuditSqlScripts.SqlitePath));
+        DocSamples.HostDbContextFactory asItStands = new(file.ConnectionString);
+        PooledDbContextFactory<DocSamples.HostDbContext> extra = new(new DbContextOptionsBuilder<DocSamples.HostDbContext>()
+            .UseSqlite(file.ConnectionString)
+            .AddInterceptors(new DocSamples.SynchronousExtraInterceptor())
+            .Options);
+
+        bool before = await DocSamples.RecordDurablyThenMayDispatchAsync(asItStands, TestEvents.Numbered(1));
+        bool withExtra = await DocSamples.RecordDurablyThenMayDispatchAsync(extra, TestEvents.Numbered(2));
+        long synchronousAfterASynchronousOpening;
+        using (DocSamples.HostDbContext context = extra.CreateDbContext())
+        {
+            context.Database.OpenConnection();
+            using System.Data.Common.DbCommand command = context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "PRAGMA synchronous";
+            synchronousAfterASynchronousOpening = (long)command.ExecuteScalar()!;
+        }
+
+        string? mode = await DocSamples.SwitchToWriteAheadLoggingAsync(file.ConnectionString);
+        bool afterWal = await DocSamples.RecordDurablyThenMayDispatchAsync(asItStands, TestEvents.Numbered(3));
+
+        Assert.IsFalse(before, "delete with synchronous FULL is not verified durable");
+        Assert.IsTrue(withExtra, "synchronous EXTRA on the writer's connection");
+        Assert.AreEqual(3L, synchronousAfterASynchronousOpening, "the interceptor covers a synchronous opening too");
+        Assert.AreEqual("wal", mode);
+        Assert.IsTrue(afterWal, "the journal mode stays in the file");
+        Assert.AreEqual(3, file.RowCount());
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task ReceiptSample_DescribesADurableWritersAcceptedReceipt_AsStoredButNotVerified_NotAsVolatileOrBestEffort()
     {
         // An EF Core writer reports Durable. On synchronous=NORMAL it stores the row and answers ACCEPTED, because it cannot verify
@@ -232,15 +270,16 @@ public sealed class DocSampleTests
         byte[] cLine = JsonlHarness.ExpectedLine(c);
         File.WriteAllBytes(path, [.. JsonlHarness.ExpectedLine(a), .. JsonlHarness.ExpectedLine(b), .. JsonlHarness.ExpectedLine(a), .. cLine[..(cLine.Length / 2)]]);
 
-        List<(string Scope, string EventId)> keys = DocSamples.ReadAuditKeys(path);
+        (List<(string Scope, string EventId)> keys, List<int> unreadable) = DocSamples.ReadAuditKeys(path);
 
         CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, keys, "the duplicate of a is collapsed and the half line of c is skipped");
+        Assert.IsEmpty(unreadable);
 
         // The same reader over a file the writer is still holding open.
         using JsonlHarness harness = JsonlHarness.Create();
         await harness.Writer.WriteAsync(a, CancellationToken.None);
         await harness.Writer.WriteAsync(b, CancellationToken.None);
-        CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, DocSamples.ReadAuditKeys(harness.Files().Single().Path));
+        CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, DocSamples.ReadAuditKeys(harness.Files().Single().Path).Keys);
     }
 
     [TestMethod]

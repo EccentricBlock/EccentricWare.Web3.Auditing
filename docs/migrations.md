@@ -1,6 +1,6 @@
 # Migrations
 
-How a host creates the audit table `web3_audit_events`. The package ships a `MigrationBuilder` helper and SQL scripts for SQLite and PostgreSQL. It defines no `DbContext`, applies no migration and never calls `EnsureCreated`, `Migrate` or `EnsureDeleted`: the host owns its context, its migration history and the moment the table is created. The columns, key and indexes are listed once, in [the schema](ef-writer.md#the-schema). The table must exist **before the first write**: without it every write is UNKNOWN ([the resolution rule](ef-writer.md#the-one-resolution-rule)).
+How a host creates the audit table `web3_audit_events`. The package ships a `MigrationBuilder` helper and SQL scripts for SQLite and PostgreSQL. It defines no `DbContext`, applies no migration and never calls `EnsureCreated`, `Migrate` or `EnsureDeleted`: the host owns its context, its migration history and the moment the table is created. The columns, key and indexes are listed once, in [the schema](ef-writer.md#the-schema). The table must exist **before the first write**: without it every write is UNKNOWN ([the resolution rule](ef-writer.md#the-one-resolution-rule)). On SQLite, adding the table to a database that already exists leaves its journal mode as it was, and in `delete` mode, SQLite's default, a write is ACCEPTED at the default `synchronous`, not COMMITTED ([getting COMMITTED](ef-writer.md#getting-committed-on-a-database-in-delete-mode)).
 
 ## Choose one route per database
 
@@ -37,9 +37,27 @@ The sample needs `using EccentricWare.Web3.Auditing.EntityFrameworkCore;`, `usin
 
 Tests apply this class with `Database.Migrate()` to a real SQLite file, and the same two calls to PostgreSQL 18, then check that `HasPendingModelChanges()` is false, that adding an index to the model makes it true, and that migrating down drops the table. The snapshots they use are written by EF Core's design-time code generator, the one `dotnet ef` uses; the `dotnet ef` command line itself was not run.
 
-**What the helper does.** `CreateWeb3AuditTable` creates the table the model describes, with its primary key and its two indexes. On PostgreSQL it also gives `scope`, `event_id` and `operation_id` the collation `"C"`, which the model does not carry ([collation](#collation-on-postgresql)). It recognises the provider by its exact name, `Microsoft.EntityFrameworkCore.Sqlite` or `Npgsql.EntityFrameworkCore.PostgreSQL`, and throws `NotSupportedException` for any other, or none, before adding anything. **For another provider keep the scaffolded operations.** Nothing is created conditionally (no `IF NOT EXISTS` for the table), so a table that already exists makes the migration fail instead of being taken for the right one.
+**What the helper does.** `CreateWeb3AuditTable` creates the table that `AddWeb3Auditing` maps, with its primary key and its two indexes. The table, column, key and index names are the package's own; the column types come from the migration's model ([what the helper does not follow](#what-the-helper-does-not-follow)). On PostgreSQL it also gives `scope`, `event_id` and `operation_id` the collation `"C"`, which the model does not carry ([collation](#collation-on-postgresql)). It recognises the provider by its exact name, `Microsoft.EntityFrameworkCore.Sqlite` or `Npgsql.EntityFrameworkCore.PostgreSQL`, and throws `NotSupportedException` for any other, or none, before adding anything. **For another provider keep the scaffolded operations.** Nothing is created conditionally (no `IF NOT EXISTS` for the table), so a table that already exists makes the migration fail instead of being taken for the right one.
 
 **Trimming.** EF Core reads the column names of a `CreateTable` by reflection, so `CreateWeb3AuditTable` carries `RequiresUnreferencedCode` and `RequiresDynamicCode`. A migrations project built with the trim or AOT analysers gets IL2026 and IL3050 at the call. Apply migrations from a build that is neither trimmed nor compiled ahead of time ([compatibility](compatibility-and-versioning.md#trimming-and-native-aot)).
+
+### What the helper does not follow
+
+Configuration that you apply to the whole model also reaches `Web3AuditRecord`: a naming loop that runs after `AddWeb3Auditing`, or a conversion or column type set for every property of a CLR type in `ConfigureConventions`. The two routes differ in how much of it they follow:
+
+- **The [SQL scripts](#with-a-sql-script) follow nothing in your model.** They create the names and types listed in [the schema](ef-writer.md#the-schema).
+- **The helper fixes the table, column, key and index names, but not the column types.** It states no type, so EF Core takes each column's type from the model of the migration (the one its `.Designer.cs` file records) where the table and column names match.
+
+Nothing reports a difference: `HasPendingModelChanges()` is false, because the snapshot comes from the model too.
+
+| Model-wide configuration | What happens |
+| --- | --- |
+| A naming loop, with either route | The table keeps the package's names. Where it lacks a name that EF Core sends, the save fails and so does the read that follows: every write is UNKNOWN and nothing is stored (tested on SQLite). |
+| `Properties<bool>().HaveConversion<int>()`, with a script's table | `action_withheld` is `boolean` on PostgreSQL, which refuses an integer: every write is UNKNOWN and nothing is stored (tested). |
+| The same conversion, with the helper's table | `action_withheld` is `integer`, so writes succeed and nothing shows until a read: the reader refuses a model with a value converter and throws `InvalidOperationException` (from version 0.2.0; 0.1.0 accepts the model and its reads can fail) (tested on PostgreSQL). |
+| `Properties<string>().HaveColumnType("varchar(200)")`, with the helper's table | Every string column is `varchar(200)`, `record` included. On PostgreSQL a write whose record is longer than that is UNKNOWN and nothing is stored (tested). |
+
+**The audit entity must reach the database with the listed names and types.** Run a naming loop before `AddWeb3Auditing` or skip `Web3AuditRecord` in it, or keep the audit table in a context of its own without the convention and generate its migration from that context. Before you apply a migration, check the SQL it generates (`dotnet ef migrations script` prints it) against [the schema](ef-writer.md#the-schema). After it, write one event under a scope that you keep for tests, check that the receipt is COMMITTED or ACCEPTED, and read the event back.
 
 ## A PostgreSQL schema other than the default
 
@@ -93,6 +111,8 @@ A test runs this form with the `psql` of the PostgreSQL 18.7 image, and checks t
 
 The scripts name no schema: PostgreSQL creates the table in the first schema of the session's `search_path`. For a named schema use the helper.
 
+The SQLite script sets no journal mode, so a database that it builds is in `delete` mode, SQLite's default, unless something switches it, and from version 0.2.0 a write there is ACCEPTED at the default `synchronous` (0.1.0 answers COMMITTED). Before the first write that must be COMMITTED, do one of the two things in [getting COMMITTED](ef-writer.md#getting-committed-on-a-database-in-delete-mode).
+
 ## Who runs it, and what the writer may do
 
 Creating the table needs a role that may run DDL. The writer should not use that role: it needs `INSERT` and `SELECT` on the table, and nothing else there (`SELECT` is for [the resolution read](ef-writer.md#the-one-resolution-rule); without it every duplicate would be UNKNOWN). The package recommends such a role and does not create it. A test writes, retries and conflicts as a PostgreSQL role with exactly those two rights, which is refused `UPDATE`, `DELETE` and `TRUNCATE`. A named schema also needs `USAGE` on the schema, which the test does not cover.
@@ -111,7 +131,7 @@ The database must be UTF-8 ([the schema](ef-writer.md#the-schema)). A table that
 ## Changing and removing the table
 
 - **`Down` destroys evidence.** `DropWeb3AuditTable` drops the table with every row in it. Copy what you must keep before reverting that migration, and do not let the writer's role own the table or its schema.
-- **One definition.** This version (0.1.0) has one table definition, the `v1` of the script names. The package never reads or alters your table. A later version that changed the model would say so in its release notes, and you would add a migration of your own. The `schema_version` column is the version of the canonical record ([the encoded-size model](encoded-size-model.md)), 1, not of the table.
+- **One definition.** Versions 0.1.0 and 0.2.0 have the same one table definition, the `v1` of the script names. The package never reads or alters your table. A later version that changed the model would say so in its release notes, and you would add a migration of your own. The `schema_version` column is the version of the canonical record ([the encoded-size model](encoded-size-model.md)), 1, not of the table.
 
 ## Growth and retention
 

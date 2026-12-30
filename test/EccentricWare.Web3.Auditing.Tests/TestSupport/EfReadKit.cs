@@ -273,3 +273,19 @@ internal static class ReadEvents
 
     public static string Id(int number) => "evt-" + number.ToString("D6", CultureInfo.InvariantCulture);
 }
+
+/// <summary>A refused page has a status and no result: reading what it says of results throws, so no test can mistake it for empty.</summary>
+internal static class PageAssert
+{
+    public static void Refused(AuditReadStatus expected, AuditRowPage page, string what = "")
+    {
+        Assert.AreEqual(expected, page.Status, what);
+        Assert.ThrowsExactly<InvalidOperationException>(() => page.Count, what);
+    }
+
+    public static void Refused(AuditReadStatus expected, AuditEventPage page, string what = "")
+    {
+        Assert.AreEqual(expected, page.Status, what);
+        Assert.ThrowsExactly<InvalidOperationException>(() => page.Events, what);
+    }
+}

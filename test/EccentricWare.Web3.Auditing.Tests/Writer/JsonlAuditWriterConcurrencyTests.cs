@@ -57,6 +57,93 @@ public sealed class JsonlAuditWriterConcurrencyTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public void WritesThatArriveTogether_AreNeverAdmittedBeyondTheLimit()
+    {
+        // The callers are released at once, again and again, so that two of them reach the admission counter together: a check
+        // followed by a separate increment then admits both. With no waiting place, one write at a time is admitted.
+        const int Rounds = 500;
+        int callers = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        Web3AuditEvent[] events = [.. Enumerable.Range(0, Rounds).Select(i => TestEvents.Numbered(i))];
+        using FaultInjector faults = new();
+        using ManualResetEventSlim gate = new(false);
+        faults.WriteGate = gate;
+        using JsonlHarness harness = JsonlHarness.Create(dir => new JsonlAuditWriterOptions { DirectoryPath = dir, MaxWaitingWrites = 0 }, faults);
+        int ready = 0;
+        int released = 0;
+        int refused = 0;
+        int returned = 0;
+        bool stop = false;
+
+        void Caller()
+        {
+            for (int round = 1; round <= Rounds; round++)
+            {
+                SpinWait idle = default;
+                while (Volatile.Read(ref released) < round)
+                {
+                    if (Volatile.Read(ref stop))
+                    {
+                        return;
+                    }
+
+                    idle.SpinOnce();
+                }
+
+                // The callers then meet: they spin without giving up the processor, so that the last to arrive finds the others
+                // running and they all go on together. The occasional yield lets a machine with too few processors go on.
+                Interlocked.Increment(ref ready);
+                for (int spins = 1; Volatile.Read(ref ready) < callers; spins++)
+                {
+                    if (Volatile.Read(ref stop))
+                    {
+                        return;
+                    }
+
+                    if (spins % 10_000 == 0)
+                    {
+                        Thread.Yield();
+                    }
+                }
+
+                if (harness.Writer.WriteAsync(events[round - 1], CancellationToken.None).ResultBlocking().Reason == AuditReceiptReason.Saturated)
+                {
+                    Interlocked.Increment(ref refused);
+                }
+
+                Interlocked.Increment(ref returned);
+            }
+        }
+
+        Thread[] threads = [.. Enumerable.Range(0, callers).Select(_ => new Thread(Caller) { IsBackground = true })];
+        Array.ForEach(threads, t => t.Start());
+        try
+        {
+            for (int round = 1; round <= Rounds; round++)
+            {
+                gate.Reset();
+                refused = 0;
+                returned = 0;
+                ready = 0;
+                Volatile.Write(ref released, round);
+
+                // Every caller is now refused or held: the admitted one in the file, any other admitted one behind the lock.
+                WaitUntil(() => Volatile.Read(ref refused) + harness.Writer.InFlightWrites == callers, "every caller to be refused or admitted");
+                Assert.AreEqual(1, callers - Volatile.Read(ref refused), $"round {round}: more writes were admitted than the limit allows");
+
+                gate.Set();
+                WaitUntil(() => Volatile.Read(ref returned) == callers, "every caller to return");
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            gate.Set();
+            Array.ForEach(threads, t => t.Join(WaitLimit));
+        }
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task BeyondMaxWaitingWrites_AWriteIsFailedAsSaturated_BeforeAnythingIsBuiltOrTouched()
     {
         await WithAWriteHeldOpenAsync(

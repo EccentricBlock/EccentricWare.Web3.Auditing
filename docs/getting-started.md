@@ -4,15 +4,15 @@ This page takes you from nothing to one audit event written to a file and one re
 
 ## Install
 
-Version 0.1.0 is published on nuget.org:
+Install the newest version on nuget.org:
 
 ```text
-dotnet add package EccentricWare.Web3.Auditing --version 0.1.0
+dotnet add package EccentricWare.Web3.Auditing
 ```
 
-These pages describe the source in this repository, which has [changes that are not in 0.1.0](compatibility-and-versioning.md#after-010-not-in-the-published-package). To use the source, reference the project instead (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages) and on `Microsoft.Extensions.Logging.Abstractions`, so a host that uses only the JSONL or memory writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
+These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](compatibility-and-versioning.md#in-020), and before you upgrade from it, [what a host must do](../CHANGELOG.md#what-a-host-must-do). To use the source, reference the project instead (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages) and on `Microsoft.Extensions.Logging.Abstractions`, so a host that uses only the JSONL or memory writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
 
-**Keep your own project outside this repository.** A project placed under the repository root inherits its `Directory.Build.props`: warnings are errors and the analysers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
+**Keep your own project outside this repository.** A project placed under the repository root inherits its build settings (`Directory.Build.props`, `Directory.Packages.props` and `.editorconfig`): warnings are errors and the analysers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
 
 ## Write one event
 
@@ -62,15 +62,15 @@ What happens:
 
 1. The `Web3AuditEvent` constructor validates every field. A violation throws and nothing is created ([Event reference](event-reference.md), [Errors and outcomes](errors-and-outcomes.md)). The code lists take arrays or collection expressions; for a `List<string>` use `.ToArray()`.
 2. `JsonlAuditWriter` creates the directory if it is missing and takes ownership of it. `WriteAsync` appends one line to a new file, the event's canonical record followed by a newline, and flushes it to the operating system. The returned `ValueTask` is already complete.
-3. The receipt says ACCEPTED with reason `Retained`: the line is in the file, handed to the operating system and not `fsync`ed. The JSONL writer never says COMMITTED ([Concepts](concepts.md), [JSONL writer](jsonl-writer.md#receipts)).
+3. The receipt says ACCEPTED with reason `Retained`: the line is in the file, handed to the operating system and not `fsync`ed. The JSONL writer never says COMMITTED ([JSONL writer](jsonl-writer.md#receipts)). A receipt has one of four statuses, COMMITTED, ACCEPTED, FAILED or UNKNOWN: [Concepts](concepts.md#receipts) says what each promises and [Errors and outcomes](errors-and-outcomes.md) what to do with each.
 
 ## Read it back
 
-The files are plain text, one record per line, so any reader can open them. This sample needs `using System.Text.Json;`. It follows the two rules for reading: skip an incomplete last line, and collapse duplicates by scope and event ID ([Reading the files](jsonl-writer.md#reading-the-files)).
+The files are plain text, one record per line, so any reader can open them. This sample needs `using System.Text.Json;`. It follows the three rules for reading: skip an incomplete last line, collapse duplicates by scope and event ID, and report a line that does not parse ([Reading the files](jsonl-writer.md#reading-the-files)). It returns the keys and the numbers of the lines it could not use.
 
 <!-- sample: jsonl-read -->
 ```csharp
-public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+public static (List<(string Scope, string EventId)> Keys, List<int> UnreadableLines) ReadAuditKeys(string path)
 {
     // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
     using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -80,7 +80,9 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
 
     HashSet<(string, string)> seen = [];
     List<(string Scope, string EventId)> keys = [];
+    List<int> unreadable = [];
     int start = 0;
+    int lineNumber = 0;
     while (true)
     {
         int length = bytes.Span[start..].IndexOf((byte)'\n');
@@ -90,20 +92,35 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
             break;
         }
 
-        using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
-        string scope = line.RootElement.GetProperty("scope").GetString()!;
-        string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+        ReadOnlyMemory<byte> text = bytes.Slice(start, length);
         start += length + 1;
+        lineNumber++;
 
-        // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
-        // Collapse by scope and event ID, and keep the first.
-        if (seen.Add((scope, eventId)))
+        try
         {
-            keys.Add((scope, eventId));
+            using JsonDocument line = JsonDocument.Parse(text);
+            string? scope = line.RootElement.GetProperty("scope").GetString();
+            string? eventId = line.RootElement.GetProperty("eventId").GetString();
+
+            // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+            // Collapse by scope and event ID, and keep the first.
+            if (scope is null || eventId is null)
+            {
+                unreadable.Add(lineNumber);
+            }
+            else if (seen.Add((scope, eventId)))
+            {
+                keys.Add((scope, eventId));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            // The writer does not write such a line: something else changed the file. Report it and read on.
+            unreadable.Add(lineNumber);
         }
     }
 
-    return keys;
+    return (keys, unreadable);
 }
 ```
 

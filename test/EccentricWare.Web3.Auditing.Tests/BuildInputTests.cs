@@ -3,23 +3,40 @@ using System.Xml.Linq;
 namespace EccentricWare.Web3.Auditing.Tests;
 
 /// <summary>
-/// Cheap automated checks of invariants that are otherwise held only by review: the single version input, no tag-derived or baseline input,
-/// no project reference outside this repository and nothing under the git-ignored local folders as a build input. The workflows
+/// Cheap automated checks of invariants that are otherwise held only by review: the single version input, no tag-derived input, package
+/// validation against the published baseline, no project reference outside this repository and nothing under the git-ignored local folders as a build input. The workflows
 /// are checked in <c>WorkflowTests</c>. They read the working tree and need the repository layout.
 /// </summary>
 [TestClass]
-public sealed class BuildInputTests
+public sealed partial class BuildInputTests
 {
     private static readonly string Root = FindRoot();
 
-    private const string ExpectedVersion = "0.1.0";
+    private const string ExpectedVersion = "0.2.0";
+
+    // The version on nuget.org whose public API every packed package is compared with.
+    private const string PublishedBaseline = "0.1.0";
 
     // Version inputs other than the single <Version> element. VersionPrefix and VersionSuffix would change the effective version.
     private static readonly string[] ForbiddenElements =
-        ["VersionPrefix", "VersionSuffix", "AssemblyVersion", "FileVersion", "InformationalVersion", "AssemblyInformationalVersion", "PackageValidationBaselineVersion"];
+        ["VersionPrefix", "VersionSuffix", "AssemblyVersion", "FileVersion", "InformationalVersion", "AssemblyInformationalVersion", "PackageValidationBaselinePath", "PackageValidationBaselineName"];
+
+    private static readonly string[] RequiredValidationSettings =
+        ["EnablePackageValidation", "PackageValidationBaselineVersion", "ApiCompatEnableRuleCannotChangeParameterName"];
+
+    // Properties and items that skip the comparison with the baseline or suppress its findings.
+    private static readonly string[] ForbiddenValidationElements =
+    [
+        "DisablePackageBaselineValidation", "RunApiCompat", "PackageValidationBaselineFrameworkToIgnore",
+        "ApiCompatSuppressionFile", "ApiCompatSuppressionOutputFile", "CompatibilitySuppressionFilePath",
+        "ApiCompatGenerateSuppressionFile", "GenerateCompatibilitySuppressionFile",
+    ];
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bCP\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ApiCompatCode();
 
     [TestMethod]
-    public void TheVersion_IsSetInExactlyOnePlace_DirectoryBuildProps_To010()
+    public void TheVersion_IsSetInExactlyOnePlace_DirectoryBuildProps_To020()
     {
         List<(string File, string Value)> versions = [];
         foreach (string file in BuildFiles())
@@ -51,7 +68,6 @@ public sealed class BuildInputTests
                 Assert.DoesNotContain(name, ForbiddenElements, $"{Relative(file)} sets <{name}>");
                 Assert.AreNotEqual("PackageVersion", name, $"{Relative(file)} sets a <PackageVersion> property: the package version is the single <Version>");
                 Assert.IsFalse(name.StartsWith("MinVer", StringComparison.Ordinal) || name.StartsWith("GitVersion", StringComparison.Ordinal) || name.StartsWith("Nerdbank", StringComparison.Ordinal), $"{Relative(file)} uses a tag-derived version input: <{name}>");
-                Assert.IsFalse(name == "EnablePackageValidation" && string.Equals(element.Value, "true", StringComparison.OrdinalIgnoreCase), $"{Relative(file)} enables package validation: nothing is published, so there is no baseline yet");
             }
         }
 
@@ -62,6 +78,58 @@ public sealed class BuildInputTests
             Assert.DoesNotContain("MinVer", text, $"{Relative(file)} mentions MinVer");
             Assert.DoesNotContain("Nerdbank.GitVersioning", text, $"{Relative(file)} mentions Nerdbank.GitVersioning");
         }
+    }
+
+    [TestMethod]
+    public void PackageValidation_ComparesEveryPackWithThePublishedBaseline_SetOnceInTheShippingProjectWithNoCondition()
+    {
+        // `dotnet pack` then fails when a public member that the baseline holds is missing. A second setting, or a condition, could
+        // switch that off where it matters.
+        List<(string File, string Name, string Value, bool Conditional)> settings = [];
+        foreach (string file in BuildFiles())
+        {
+            foreach (XElement element in XDocument.Load(file).Descendants().Where(e => RequiredValidationSettings.Contains(e.Name.LocalName, StringComparer.OrdinalIgnoreCase)))
+            {
+                settings.Add((Relative(file).Replace('\\', '/'), element.Name.LocalName, element.Value.Trim(), element.AncestorsAndSelf().Any(e => e.Attribute("Condition") is not null)));
+            }
+        }
+
+        const string project = "src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj";
+        CollectionAssert.AreEquivalent(
+            new[]
+            {
+                (project, "EnablePackageValidation", "true", false), (project, "PackageValidationBaselineVersion", PublishedBaseline, false),
+                (project, "ApiCompatEnableRuleCannotChangeParameterName", "true", false),
+            },
+            settings);
+    }
+
+    [TestMethod]
+    public void NoBuildFile_SwitchesPackageValidationOff_OrSuppressesWhatItFinds()
+    {
+        // Each of these lets a pack succeed although a member of the baseline is gone (the SDK's ApiCompat targets read them).
+        foreach (string file in BuildFiles())
+        {
+            foreach (XElement element in XDocument.Load(file).Descendants())
+            {
+                string name = element.Name.LocalName;
+                Assert.DoesNotContain(name, ForbiddenValidationElements, StringComparer.OrdinalIgnoreCase, $"{Relative(file)} sets <{name}>");
+                if (name.Equals("NoWarn", StringComparison.OrdinalIgnoreCase))
+                {
+                    Assert.DoesNotMatchRegex(ApiCompatCode(), element.Value, $"{Relative(file)} silences a package validation code");
+                }
+
+                string? attribute = element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("NoWarn", StringComparison.OrdinalIgnoreCase))?.Value;
+                Assert.DoesNotMatchRegex(ApiCompatCode(), attribute ?? string.Empty, $"{Relative(file)} silences a package validation code");
+            }
+        }
+
+        // The SDK picks up a suppression file beside the project by its name, and MSBuild takes properties from a response file.
+        string[] found = [.. new[] { "CompatibilitySuppressions.xml", "*.rsp" }
+            .SelectMany(pattern => Directory.EnumerateFiles(Root, pattern, new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive }))
+            .Select(file => Relative(file).Replace('\\', '/'))
+            .Where(file => !file.Contains("bin/", StringComparison.Ordinal) && !file.Contains("obj/", StringComparison.Ordinal) && !file.StartsWith("deps/", StringComparison.Ordinal) && !file.StartsWith("scratchpad/", StringComparison.Ordinal))];
+        Assert.IsEmpty(found, "a suppression or response file can switch package validation off: " + string.Join(", ", found));
     }
 
     [TestMethod]

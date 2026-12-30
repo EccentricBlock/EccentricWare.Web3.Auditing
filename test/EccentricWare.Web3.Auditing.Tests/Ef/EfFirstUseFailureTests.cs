@@ -89,8 +89,7 @@ public sealed class EfFirstUseFailureTests
 
         using (AuditRowPage page = await reader.ReadRowAsync("tenant-a", "evt-1", Token))
         {
-            Assert.AreEqual(AuditReadStatus.StorageUnavailable, page.Status);
-            Assert.AreEqual(0, page.Count);
+            PageAssert.Refused(AuditReadStatus.StorageUnavailable, page);
         }
 
         Assert.AreEqual(0, reader.InFlightReads);

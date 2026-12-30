@@ -1,0 +1,151 @@
+# read-path allocation-floor 2026-12-29T23:53Z
+# load_before=4.51 4.80 4.76
+floor class=PointRead method=PointRow pooled=True logged=False size=1 bytes_median=3936 bytes_min=3936 calls=400
+floor class=PointRead method=PointEvent pooled=True logged=False size=1 bytes_median=4216 bytes_min=4216 calls=400
+floor class=RowPage method=TimeFirst pooled=True logged=False size=1 bytes_median=3576 bytes_min=3576 calls=400
+floor class=RowPage method=TimeNext pooled=True logged=False size=1 bytes_median=4032 bytes_min=4032 calls=400
+floor class=RowPage method=OperationFirst pooled=True logged=False size=1 bytes_median=3752 bytes_min=3752 calls=400
+floor class=RowPage method=OperationNext pooled=True logged=False size=1 bytes_median=3992 bytes_min=3992 calls=400
+floor class=RowPage method=TimeFirst pooled=True logged=False size=50 bytes_median=3576 bytes_min=3576 calls=400
+per_row class=RowPage method=TimeFirst pooled=True logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeNext pooled=True logged=False size=50 bytes_median=4032 bytes_min=4032 calls=400
+per_row class=RowPage method=TimeNext pooled=True logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationFirst pooled=True logged=False size=50 bytes_median=3752 bytes_min=3752 calls=400
+per_row class=RowPage method=OperationFirst pooled=True logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationNext pooled=True logged=False size=50 bytes_median=3992 bytes_min=3992 calls=400
+per_row class=RowPage method=OperationNext pooled=True logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeFirst pooled=True logged=False size=1000 bytes_median=4128 bytes_min=3576 calls=400
+per_row class=RowPage method=TimeFirst pooled=True logged=False from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=TimeNext pooled=True logged=False size=1000 bytes_median=4216 bytes_min=4032 calls=400
+per_row class=RowPage method=TimeNext pooled=True logged=False from=1 to=1000 bytes_by_median=0.18
+floor class=RowPage method=OperationFirst pooled=True logged=False size=1000 bytes_median=4304 bytes_min=3752 calls=400
+per_row class=RowPage method=OperationFirst pooled=True logged=False from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=OperationNext pooled=True logged=False size=1000 bytes_median=3992 bytes_min=3992 calls=400
+per_row class=RowPage method=OperationNext pooled=True logged=False from=1 to=1000 bytes_by_median=0.00
+floor class=EventPage method=TimeFirst pooled=True logged=False size=1 bytes_median=4768 bytes_min=4768 calls=400
+floor class=EventPage method=TimeNext pooled=True logged=False size=1 bytes_median=5224 bytes_min=5224 calls=400
+floor class=EventPage method=OperationFirst pooled=True logged=False size=1 bytes_median=4936 bytes_min=4936 calls=400
+floor class=EventPage method=TimeFirst pooled=True logged=False size=50 bytes_median=58864 bytes_min=58864 calls=400
+per_row class=EventPage method=TimeFirst pooled=True logged=False from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=True logged=False size=50 bytes_median=59320 bytes_min=59320 calls=400
+per_row class=EventPage method=TimeNext pooled=True logged=False from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=True logged=False size=50 bytes_median=59032 bytes_min=59032 calls=400
+per_row class=EventPage method=OperationFirst pooled=True logged=False from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeFirst pooled=True logged=False size=200 bytes_median=224464 bytes_min=224464 calls=400
+per_row class=EventPage method=TimeFirst pooled=True logged=False from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=True logged=False size=200 bytes_median=224920 bytes_min=224920 calls=400
+per_row class=EventPage method=TimeNext pooled=True logged=False from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=True logged=False size=200 bytes_median=224632 bytes_min=224632 calls=400
+per_row class=EventPage method=OperationFirst pooled=True logged=False from=1 to=200 bytes_by_median=1104.00
+floor class=PointRead method=PointRow pooled=True logged=True size=1 bytes_median=3040 bytes_min=3040 calls=400
+floor class=PointRead method=PointEvent pooled=True logged=True size=1 bytes_median=4280 bytes_min=4280 calls=400
+floor class=RowPage method=TimeFirst pooled=True logged=True size=1 bytes_median=3640 bytes_min=3640 calls=400
+floor class=RowPage method=TimeNext pooled=True logged=True size=1 bytes_median=4096 bytes_min=4096 calls=400
+floor class=RowPage method=OperationFirst pooled=True logged=True size=1 bytes_median=3816 bytes_min=3816 calls=400
+floor class=RowPage method=OperationNext pooled=True logged=True size=1 bytes_median=4056 bytes_min=4056 calls=400
+floor class=RowPage method=TimeFirst pooled=True logged=True size=50 bytes_median=3640 bytes_min=3640 calls=400
+per_row class=RowPage method=TimeFirst pooled=True logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeNext pooled=True logged=True size=50 bytes_median=4096 bytes_min=4096 calls=400
+per_row class=RowPage method=TimeNext pooled=True logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationFirst pooled=True logged=True size=50 bytes_median=3816 bytes_min=3816 calls=400
+per_row class=RowPage method=OperationFirst pooled=True logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationNext pooled=True logged=True size=50 bytes_median=4056 bytes_min=4056 calls=400
+per_row class=RowPage method=OperationNext pooled=True logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeFirst pooled=True logged=True size=1000 bytes_median=4192 bytes_min=3640 calls=400
+per_row class=RowPage method=TimeFirst pooled=True logged=True from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=TimeNext pooled=True logged=True size=1000 bytes_median=4280 bytes_min=4096 calls=400
+per_row class=RowPage method=TimeNext pooled=True logged=True from=1 to=1000 bytes_by_median=0.18
+floor class=RowPage method=OperationFirst pooled=True logged=True size=1000 bytes_median=4368 bytes_min=3816 calls=400
+per_row class=RowPage method=OperationFirst pooled=True logged=True from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=OperationNext pooled=True logged=True size=1000 bytes_median=4240 bytes_min=4056 calls=400
+per_row class=RowPage method=OperationNext pooled=True logged=True from=1 to=1000 bytes_by_median=0.18
+floor class=EventPage method=TimeFirst pooled=True logged=True size=1 bytes_median=4832 bytes_min=4832 calls=400
+floor class=EventPage method=TimeNext pooled=True logged=True size=1 bytes_median=5288 bytes_min=5288 calls=400
+floor class=EventPage method=OperationFirst pooled=True logged=True size=1 bytes_median=5000 bytes_min=5000 calls=400
+floor class=EventPage method=TimeFirst pooled=True logged=True size=50 bytes_median=58928 bytes_min=58928 calls=400
+per_row class=EventPage method=TimeFirst pooled=True logged=True from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=True logged=True size=50 bytes_median=59384 bytes_min=59384 calls=400
+per_row class=EventPage method=TimeNext pooled=True logged=True from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=True logged=True size=50 bytes_median=59096 bytes_min=59096 calls=400
+per_row class=EventPage method=OperationFirst pooled=True logged=True from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeFirst pooled=True logged=True size=200 bytes_median=224528 bytes_min=224528 calls=400
+per_row class=EventPage method=TimeFirst pooled=True logged=True from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=True logged=True size=200 bytes_median=224984 bytes_min=223768 calls=400
+per_row class=EventPage method=TimeNext pooled=True logged=True from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=True logged=True size=200 bytes_median=224696 bytes_min=224696 calls=400
+per_row class=EventPage method=OperationFirst pooled=True logged=True from=1 to=200 bytes_by_median=1104.00
+floor class=PointRead method=PointRow pooled=False logged=False size=1 bytes_median=42904 bytes_min=42904 calls=400
+floor class=PointRead method=PointEvent pooled=False logged=False size=1 bytes_median=44144 bytes_min=44144 calls=400
+floor class=RowPage method=TimeFirst pooled=False logged=False size=1 bytes_median=43504 bytes_min=43504 calls=400
+floor class=RowPage method=TimeNext pooled=False logged=False size=1 bytes_median=44064 bytes_min=44064 calls=400
+floor class=RowPage method=OperationFirst pooled=False logged=False size=1 bytes_median=43680 bytes_min=43680 calls=400
+floor class=RowPage method=OperationNext pooled=False logged=False size=1 bytes_median=44024 bytes_min=44024 calls=400
+floor class=RowPage method=TimeFirst pooled=False logged=False size=50 bytes_median=43504 bytes_min=43504 calls=400
+per_row class=RowPage method=TimeFirst pooled=False logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeNext pooled=False logged=False size=50 bytes_median=44064 bytes_min=44064 calls=400
+per_row class=RowPage method=TimeNext pooled=False logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationFirst pooled=False logged=False size=50 bytes_median=43680 bytes_min=43680 calls=400
+per_row class=RowPage method=OperationFirst pooled=False logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationNext pooled=False logged=False size=50 bytes_median=44024 bytes_min=44024 calls=400
+per_row class=RowPage method=OperationNext pooled=False logged=False from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeFirst pooled=False logged=False size=1000 bytes_median=43872 bytes_min=43504 calls=400
+per_row class=RowPage method=TimeFirst pooled=False logged=False from=1 to=1000 bytes_by_median=0.37
+floor class=RowPage method=TimeNext pooled=False logged=False size=1000 bytes_median=44248 bytes_min=44064 calls=400
+per_row class=RowPage method=TimeNext pooled=False logged=False from=1 to=1000 bytes_by_median=0.18
+floor class=RowPage method=OperationFirst pooled=False logged=False size=1000 bytes_median=44232 bytes_min=43680 calls=400
+per_row class=RowPage method=OperationFirst pooled=False logged=False from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=OperationNext pooled=False logged=False size=1000 bytes_median=44208 bytes_min=44024 calls=400
+per_row class=RowPage method=OperationNext pooled=False logged=False from=1 to=1000 bytes_by_median=0.18
+floor class=EventPage method=TimeFirst pooled=False logged=False size=1 bytes_median=44696 bytes_min=44696 calls=400
+floor class=EventPage method=TimeNext pooled=False logged=False size=1 bytes_median=45256 bytes_min=45256 calls=400
+floor class=EventPage method=OperationFirst pooled=False logged=False size=1 bytes_median=44864 bytes_min=44864 calls=400
+floor class=EventPage method=TimeFirst pooled=False logged=False size=50 bytes_median=98792 bytes_min=98792 calls=400
+per_row class=EventPage method=TimeFirst pooled=False logged=False from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=False logged=False size=50 bytes_median=99352 bytes_min=99352 calls=400
+per_row class=EventPage method=TimeNext pooled=False logged=False from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=False logged=False size=50 bytes_median=98960 bytes_min=98960 calls=400
+per_row class=EventPage method=OperationFirst pooled=False logged=False from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeFirst pooled=False logged=False size=200 bytes_median=264392 bytes_min=264392 calls=400
+per_row class=EventPage method=TimeFirst pooled=False logged=False from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=False logged=False size=200 bytes_median=264952 bytes_min=264952 calls=400
+per_row class=EventPage method=TimeNext pooled=False logged=False from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=False logged=False size=200 bytes_median=264560 bytes_min=264560 calls=400
+per_row class=EventPage method=OperationFirst pooled=False logged=False from=1 to=200 bytes_by_median=1104.00
+floor class=PointRead method=PointRow pooled=False logged=True size=1 bytes_median=42968 bytes_min=42968 calls=400
+floor class=PointRead method=PointEvent pooled=False logged=True size=1 bytes_median=44208 bytes_min=44208 calls=400
+floor class=RowPage method=TimeFirst pooled=False logged=True size=1 bytes_median=43568 bytes_min=43568 calls=400
+floor class=RowPage method=TimeNext pooled=False logged=True size=1 bytes_median=44128 bytes_min=44128 calls=400
+floor class=RowPage method=OperationFirst pooled=False logged=True size=1 bytes_median=43744 bytes_min=43744 calls=400
+floor class=RowPage method=OperationNext pooled=False logged=True size=1 bytes_median=44088 bytes_min=44088 calls=400
+floor class=RowPage method=TimeFirst pooled=False logged=True size=50 bytes_median=43568 bytes_min=43568 calls=400
+per_row class=RowPage method=TimeFirst pooled=False logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeNext pooled=False logged=True size=50 bytes_median=44128 bytes_min=44128 calls=400
+per_row class=RowPage method=TimeNext pooled=False logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationFirst pooled=False logged=True size=50 bytes_median=43744 bytes_min=43744 calls=400
+per_row class=RowPage method=OperationFirst pooled=False logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=OperationNext pooled=False logged=True size=50 bytes_median=44088 bytes_min=44088 calls=400
+per_row class=RowPage method=OperationNext pooled=False logged=True from=1 to=50 bytes_by_median=0.00
+floor class=RowPage method=TimeFirst pooled=False logged=True size=1000 bytes_median=44120 bytes_min=43568 calls=400
+per_row class=RowPage method=TimeFirst pooled=False logged=True from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=TimeNext pooled=False logged=True size=1000 bytes_median=44312 bytes_min=44128 calls=400
+per_row class=RowPage method=TimeNext pooled=False logged=True from=1 to=1000 bytes_by_median=0.18
+floor class=RowPage method=OperationFirst pooled=False logged=True size=1000 bytes_median=44296 bytes_min=43744 calls=400
+per_row class=RowPage method=OperationFirst pooled=False logged=True from=1 to=1000 bytes_by_median=0.55
+floor class=RowPage method=OperationNext pooled=False logged=True size=1000 bytes_median=44272 bytes_min=44088 calls=400
+per_row class=RowPage method=OperationNext pooled=False logged=True from=1 to=1000 bytes_by_median=0.18
+floor class=EventPage method=TimeFirst pooled=False logged=True size=1 bytes_median=44760 bytes_min=44760 calls=400
+floor class=EventPage method=TimeNext pooled=False logged=True size=1 bytes_median=45320 bytes_min=45320 calls=400
+floor class=EventPage method=OperationFirst pooled=False logged=True size=1 bytes_median=44928 bytes_min=44928 calls=400
+floor class=EventPage method=TimeFirst pooled=False logged=True size=50 bytes_median=98856 bytes_min=98856 calls=400
+per_row class=EventPage method=TimeFirst pooled=False logged=True from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=False logged=True size=50 bytes_median=99416 bytes_min=99416 calls=400
+per_row class=EventPage method=TimeNext pooled=False logged=True from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=False logged=True size=50 bytes_median=99024 bytes_min=99024 calls=400
+per_row class=EventPage method=OperationFirst pooled=False logged=True from=1 to=50 bytes_by_median=1104.00
+floor class=EventPage method=TimeFirst pooled=False logged=True size=200 bytes_median=264456 bytes_min=264456 calls=400
+per_row class=EventPage method=TimeFirst pooled=False logged=True from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=TimeNext pooled=False logged=True size=200 bytes_median=265016 bytes_min=265016 calls=400
+per_row class=EventPage method=TimeNext pooled=False logged=True from=1 to=200 bytes_by_median=1104.00
+floor class=EventPage method=OperationFirst pooled=False logged=True size=200 bytes_median=264624 bytes_min=264624 calls=400
+per_row class=EventPage method=OperationFirst pooled=False logged=True from=1 to=200 bytes_by_median=1104.00
+# load_after=4.03 4.66 4.72

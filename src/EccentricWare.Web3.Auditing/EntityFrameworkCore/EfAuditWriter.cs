@@ -22,9 +22,13 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <remarks>
 /// <para>
 /// <b>COMMITTED only when durability is established.</b> A successful save returns <see cref="AuditReceiptStatus.Committed"/> only when
-/// the writer has verified it or, where the writer makes no check, the host has asserted it. For SQLite it reads three PRAGMAs on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
+/// the writer has verified it or, where the writer makes no check, the host has asserted it. For SQLite it makes three reads on the connection it saves with: <c>synchronous</c> must be 2 (FULL)
 /// or 3 (EXTRA), <c>journal_mode</c> must be DELETE, TRUNCATE, PERSIST or WAL (MEMORY, OFF or any other value is not crash safe), and
-/// <c>database_list</c> must show the main database as a file (an in-memory database is never durable). For PostgreSQL (the provider
+/// the audit table that the model names must be in the main database, which must be a file (an in-memory database is never durable).
+/// A table only in an attached database, or shadowed by a TEMP table or view of the same name, is not in main. In DELETE mode, SQLite's
+/// default for a file that nothing has switched to another mode, <c>synchronous</c> must be 3 (EXTRA): the commit there is the
+/// removal of the rollback journal, and only EXTRA syncs the directory after it (on Windows SQLite syncs no directory at any level,
+/// so prefer WAL there). For PostgreSQL (the provider
 /// <c>Npgsql.EntityFrameworkCore.PostgreSQL</c>) with <see cref="EfAuditWriterOptions.StrictDurabilityCheck"/> set, it saves in an
 /// explicit transaction and first reads, in that transaction and at every write, three settings: <c>synchronous_commit</c> must be
 /// <c>on</c>, <c>local</c>, <c>remote_write</c> or <c>remote_apply</c>, and <c>fsync</c> and <c>full_page_writes</c> must be
@@ -32,24 +36,35 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// that option (the default), it verifies nothing and returns COMMITTED only when
 /// <see cref="EfAuditWriterOptions.AssertDurableCommit"/> is set, on the host's word alone. Otherwise it returns
 /// <see cref="AuditReceiptStatus.Accepted"/>. The writer does not check the file system, the disk's write cache or a network file
-/// system, and does not see a setting changed after it was read.
+/// system, and does not see a setting, or the table's place, changed after it was read.
 /// </para>
 /// <para>
 /// <b>Code of the host's on the context can make a receipt claim a row that is not there.</b> A save interceptor that suppresses
-/// the save or deletes the row after it, on any provider, or a command interceptor that suppresses the INSERT (seen on SQLite),
-/// leaves no row while the save still looks successful. With the strict PostgreSQL check, code that runs in the writer's
+/// the save and reports rows written, or deletes the row after it, on any provider, or a command interceptor that suppresses the
+/// INSERT (seen on SQLite), leaves no row while the save still looks successful. So does a <c>SaveChangesAsync</c> of the context's
+/// own, or a result changed by an interceptor, that reports a row it did not write. The number is EF Core's report and not the
+/// database's count of rows: a SQLite trigger that drops the INSERT without an error is not seen, nor is a PostgreSQL trigger or
+/// rule that does so when an interceptor suppresses EF Core's concurrency error. With the strict PostgreSQL check, code that runs in the writer's
 /// transaction and ends it and begins another, or rolls back to a savepoint of its own taken before the INSERT, does the same, as
 /// does a commit interceptor that suppresses the COMMIT or aborts the transaction quietly. The writer detects none of these:
 /// register no such interceptor on the audit context.
 /// </para>
 /// <para>
+/// <b>Nor are these seen.</b> A transaction that code of the host's begins in plain SQL on the connection and leaves open takes
+/// the row with it, and so does, on PostgreSQL, the rollback of a transaction that the ADO.NET connection was enlisted in without
+/// <c>Database.EnlistTransaction</c>; the strict PostgreSQL check refuses both. An interceptor that rewrites the row stores
+/// something other than the event, and a resolution read then compares with the rewritten record.
+/// </para>
+/// <para>
 /// <b>Uncertain saves are resolved once.</b> Any exception from the save or, with the strict PostgreSQL check, from its COMMIT (a
-/// primary key violation, a timeout, a lost connection, cancellation after the save began) is followed by one read of the row on a
+/// primary key violation, a timeout, a lost connection, cancellation after the save began), and a save that returns but reports no
+/// row written (a result below one from <c>SaveChangesAsync</c>: an interceptor suppressed it, or an override did not call the
+/// base), is followed by one read of the row on a
 /// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. That read ignores the model's query
-/// filters, so a filter cannot hide the stored row from it. A stored record equal to this event's canonical
-/// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
+/// filters, so a filter cannot hide the stored row from it. A stored record equal to the record of the row
+/// as it was saved (the event's canonical record, unless code of the host's rewrote it) is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
-/// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the failed save may have committed. Records are
+/// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the save may have committed. Records are
 /// compared, never fingerprints alone. A retry cannot create a second row: it resolves once the database answers, and while the cause
 /// persists it can be UNKNOWN again. A missing audit table is one such cause: the save fails, and so does the read, so every write is
 /// UNKNOWN until the host has created the schema with its own migrations. A host acts only on a COMMITTED receipt.
@@ -72,6 +87,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
 /// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
+/// context with changes that are not saved (<c>ChangeTracker.HasChanges()</c>: the audit save would write them too; tracked entities
+/// that are unchanged are not changes, and what an interceptor adds later is not looked at), a
 /// context that EF Core reports as enlisted in a <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>, looked at
 /// after the connection is opened and before the save), a
 /// context whose model lacks <see cref="Web3AuditRecord"/> and a context with no provider configured throw
@@ -116,7 +133,6 @@ public sealed class EfAuditWriter<
     private readonly IDbContextFactory<TContext> _factory;
     private readonly SemaphoreSlim _running;
     private readonly int _maxEventBytes;
-    private readonly int _maxInFlight;
     private readonly int _commandTimeoutSeconds;
     private readonly int _resolutionTimeoutSeconds;
     private readonly TimeSpan _resolutionTimeout;
@@ -129,7 +145,8 @@ public sealed class EfAuditWriter<
     // Null without a logger.
     private readonly EfWriterLog? _log;
 
-    private int _inFlight;
+    // The running writes and the waiting ones.
+    private AdmissionGate _admission;
 
     // The provider of the last context a durability check looked at, kept only for the log.
     private string? _provider;
@@ -166,7 +183,7 @@ public sealed class EfAuditWriter<
 
         _factory = contextFactory;
         _maxEventBytes = maxEventBytes;
-        _maxInFlight = (int)Math.Min((long)maxConcurrentWrites + maxWaitingWrites, int.MaxValue);
+        _admission = new AdmissionGate((int)Math.Min((long)maxConcurrentWrites + maxWaitingWrites, int.MaxValue));
         _running = new SemaphoreSlim(maxConcurrentWrites, maxConcurrentWrites);
         _commandTimeoutSeconds = WholeSeconds(commandTimeout);
         _resolutionTimeoutSeconds = WholeSeconds(resolutionTimeout);
@@ -192,7 +209,7 @@ public sealed class EfAuditWriter<
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
     // The number of writes admitted and not finished. Tests read it to know that every waiter has arrived.
-    internal int InFlightWrites => Volatile.Read(ref _inFlight);
+    internal int InFlightWrites => _admission.Inside;
 
     /// <summary>
     /// Stores the event as one row, unless an identical row is already stored, and returns one receipt. The receipt rules are on the
@@ -207,8 +224,8 @@ public sealed class EfAuditWriter<
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
-    /// task: the factory returned a context that already has a transaction, or is one that EF Core reports as enlisted in a
-    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, or the context has no provider configured. Nothing was stored.
+    /// task: the factory returned a context that already has a transaction, or has changes that are not saved, or is one that EF Core reports as enlisted in a
+    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, the context has no provider configured, or the host's <c>OnConfiguring</c> or <c>OnModelCreating</c> threw it. Nothing was stored.
     /// </exception>
     /// <exception cref="MissingMemberException">Through the returned task: the first use of the context raised it, as it can in a trimmed application with no compiled model. Nothing was stored.</exception>
     public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
@@ -238,7 +255,7 @@ public sealed class EfAuditWriter<
         }
 
         // Admission costs one compare-and-swap: a refused write builds nothing and touches no database.
-        if (!TryAdmit())
+        if (!_admission.TryEnter())
         {
             _log?.Saturated();
             return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, entry);
@@ -267,7 +284,7 @@ public sealed class EfAuditWriter<
         }
         finally
         {
-            Interlocked.Decrement(ref _inFlight);
+            _admission.Leave();
         }
 
         // Logged once the write has given its places back, so that a stuck sink holds up this caller and no other write. This
@@ -329,6 +346,13 @@ public sealed class EfAuditWriter<
                 {
                     throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
                 }
+
+                // The audit save writes whatever the context tracks as changed, so a factory's unsaved changes would be committed with
+                // the row. HasChanges detects changes first exactly when the save would; a context that only tracks unchanged entities passes.
+                if (context.ChangeTracker.HasChanges())
+                {
+                    throw new InvalidOperationException("The context from the factory has changes that are not saved, which the audit save would write with the audit row. An independent audit write needs a clean context: return a new or pooled one for every call.");
+                }
             }
             catch (Exception ex) when (ex is not (InvalidOperationException or MissingMemberException))
             {
@@ -343,6 +367,8 @@ public sealed class EfAuditWriter<
 
                 // A host's Always would put the one INSERT in a transaction, whose BEGIN (SQLite) and COMMIT (PostgreSQL) the command
                 // timeout does not reach. A pooled context gets the host's setting back when it is returned, as for the timeout.
+                // Not Never: code of the host's may add rows to this save, which must be stored with the audit row or not at all. EF Core
+                // then starts a transaction, which only the connection string's timeout bounds: a documented limit.
                 context.Database.AutoTransactionBehavior = AutoTransactionBehavior.WhenNeeded;
 
                 // Opened here and not by the save, so that a connection that cannot be had stored nothing. EF Core runs this call
@@ -385,17 +411,24 @@ public sealed class EfAuditWriter<
 
             try
             {
+                bool wrote;
                 if (postgres is null)
                 {
-                    await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                    wrote = await context.SaveChangesAsync(ct).ConfigureAwait(false) > 0;
                 }
                 else
                 {
                     await postgres.RunAsync(ct).ConfigureAwait(false);
                     durable = postgres.Durable;
+                    wrote = postgres.Wrote;
                 }
 
-                return Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, entry);
+                // A save can return having written nothing: an interceptor suppressed it, or the context's own SaveChangesAsync did
+                // not call the base. Its return is then no evidence of a row, and the read below decides.
+                if (wrote)
+                {
+                    return Receipt(durable ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, entry);
+                }
             }
             catch (Exception ex)
             {
@@ -419,15 +452,12 @@ public sealed class EfAuditWriter<
         }
         finally
         {
-            // The opening above is matched by a closing. EF Core counts openings, and a pooled context returned asynchronously keeps the
-            // count, so an unmatched one would keep that context's connection open after every later query. Closing a connection that
-            // was never opened does nothing.
-            await CloseConnectionQuietlyAsync(context).ConfigureAwait(false);
-            await DisposeQuietlyAsync(context).ConfigureAwait(false);
+            // The opening above is matched by a closing.
+            await AuditContextRelease.ReleaseQuietlyAsync(context, closeConnection: true).ConfigureAwait(false);
         }
 
-        // One portable rule resolves every exception from the save. The save's context and its connection are released by now, so the
-        // read does not need a second one.
+        // One portable rule resolves every exception from the save, and a save that reported no row written. The save's context and its
+        // connection are released by now, so the read does not need a second one.
         return await ResolveAsync(entry, unsettled, durable).ConfigureAwait(false);
     }
 
@@ -448,7 +478,8 @@ public sealed class EfAuditWriter<
             }
             finally
             {
-                await DisposeQuietlyAsync(read).ConfigureAwait(false);
+                // This context was never opened here: EF Core opens and closes it around the query.
+                await AuditContextRelease.ReleaseQuietlyAsync(read, closeConnection: false).ConfigureAwait(false);
             }
 
             if (stored is null)
@@ -483,7 +514,7 @@ public sealed class EfAuditWriter<
         using DbCommand command = connection.CreateCommand();
 
         // This command is raw ADO.NET, so Database.SetCommandTimeout does not reach it: without this line SQLite's own 30 second
-        // default would apply. The one command object carries all three PRAGMAs. A timeout here stored nothing, so it is FAILED.
+        // default would apply. The one command object carries all three reads. A timeout here stored nothing, so it is FAILED.
         command.CommandTimeout = _commandTimeoutSeconds;
         command.CommandText = "PRAGMA synchronous";
         object? level = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
@@ -495,23 +526,35 @@ public sealed class EfAuditWriter<
         // The journal mode is the second condition. synchronous=FULL protects nothing if the rollback journal is kept in memory or
         // switched off: a crash during a commit can corrupt the database. Only the modes that keep a recoverable journal count.
         command.CommandText = "PRAGMA journal_mode";
-        if (!IsCrashSafeJournalMode(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)))
+        object? mode = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        if (!IsCrashSafeJournalMode(mode))
         {
             return false;
         }
 
-        command.CommandText = "PRAGMA database_list";
-        using DbDataReader reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        // In delete mode the commit is the removal of the journal, and only EXTRA syncs the directory after it: with FULL a power
+        // loss just after the commit can bring the journal back, and the next opening rolls the transaction back. SQLite's Windows file
+        // layer syncs no directory at any level, so the rule adds nothing there.
+        if (level is not 3L && "delete".Equals(mode as string, StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(reader.GetString(1), "main", StringComparison.Ordinal))
-            {
-                return !reader.IsDBNull(2) && reader.GetString(2).Length > 0; // an in-memory database has no file
-            }
+            return false;
         }
 
-        return false;
+        // The third condition: the row goes to the main database, whose settings those are, and main is a file. EF Core's INSERT names
+        // the table without a schema, and SQLite looks such a name up in temp, then main, then each attached database.
+        DbParameter table = command.CreateParameter();
+        table.ParameterName = "$table";
+        table.Value = context.Model.FindEntityType(typeof(Web3AuditRecord))?.GetTableName() ?? string.Empty;
+        command.Parameters.Add(table);
+        command.CommandText = SqliteMainFileSql;
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is string { Length: > 0 }; // an in-memory database has no file
     }
+
+    // The main database's file, and no row unless the INSERT of $table goes there: main has a table or view of that name and temp,
+    // which is searched first, has none. SQLite's own lookup in one schema, so names compare as they do in the INSERT.
+    internal const string SqliteMainFileSql =
+        "SELECT file FROM pragma_database_list WHERE name = 'main' "
+        + "AND EXISTS (SELECT 1 FROM pragma_table_info($table, 'main')) AND NOT EXISTS (SELECT 1 FROM pragma_table_info($table, 'temp'))";
 
     // SQLite reports the mode in lower case. MEMORY, OFF and anything unrecognised (including no value) are not crash safe.
     internal static bool IsCrashSafeJournalMode(object? mode) =>
@@ -536,50 +579,7 @@ public sealed class EfAuditWriter<
     private AuditReceipt Receipt(AuditReceiptStatus status, AuditReceiptReason reason, Web3AuditEvent entry) =>
         AuditReceipt.ForValidated(status, reason, WriterId, entry);
 
-    // The receipt is already decided. A failure to close or dispose must not change it or escape.
-    private static async ValueTask CloseConnectionQuietlyAsync(TContext context)
-    {
-        try
-        {
-            await context.Database.CloseConnectionAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-    }
-
-    private static async ValueTask DisposeQuietlyAsync(TContext context)
-    {
-        try
-        {
-            await context.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-    }
-
-    // True when the write may proceed: at most _maxInFlight writes (the running ones plus the waiting ones) are inside at once.
-    private bool TryAdmit()
-    {
-        int current = Volatile.Read(ref _inFlight);
-        while (current < _maxInFlight)
-        {
-            int seen = Interlocked.CompareExchange(ref _inFlight, current + 1, current);
-            if (seen == current)
-            {
-                return true;
-            }
-
-            current = seen;
-        }
-
-        return false;
-    }
-
-    // A save that threw, for the resolution read and the log.
+    // A save that threw, for the resolution read and the log. One that returned and wrote nothing has no error: the row alone.
     private sealed record FailedSave(Web3AuditRecord Row, Exception Error);
 
     // EF Core truncates a TimeSpan to whole seconds, so 200 ms would become 0, which providers read as "no timeout" or "do not wait".

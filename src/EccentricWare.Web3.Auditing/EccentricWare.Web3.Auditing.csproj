@@ -7,7 +7,7 @@
     <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
   </PropertyGroup>
 
-  <!-- Package metadata. The version (0.1.0) comes from Directory.Build.props and is the only place it is set. -->
+  <!-- Package metadata. The version comes from Directory.Build.props and is the only place it is set. -->
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>EccentricWare.Web3.Auditing</PackageId>
@@ -26,7 +26,14 @@
     <RepositoryUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/EccentricBlock/EccentricWare.Web3.Auditing</PackageProjectUrl>
-    <!-- No EnablePackageValidation and no PackageValidationBaselineVersion: 0.1.0 is published, but setting it as the baseline is a release-checklist step that has not been done. -->
+    <!--
+      `dotnet pack` compares the public API with the package of this version on nuget.org, which restore downloads, and fails when a
+      member of it is gone or has another type or parameter name. A changed constant or default value passes. The global packages
+      folder is used when it already holds that version, so it must hold the published one.
+    -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>0.1.0</PackageValidationBaselineVersion>
+    <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>

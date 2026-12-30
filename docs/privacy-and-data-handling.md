@@ -2,7 +2,7 @@
 
 The package accepts owned, bounded, allowlisted data and nothing else. Validation runs when a `Web3AuditEvent` is constructed, before any writer sees it. A value that fails validation is never stored.
 
-**The sensitive-input checks are a typo guard and a backstop, not a security control.** The allowlist limits what can be typed, but about twenty fields of up to 64 characters each can still carry arbitrary alphanumeric data. Treat the host as responsible for what goes into an event.
+**The sensitive-input checks are a typo guard and a backstop, not a security control.** The allowlist limits what can be typed, but one event can still carry arbitrary alphanumeric data in up to 20 identifiers and references of up to 64 UTF-8 bytes each and up to 32 codes of up to 48 characters each. Treat the host as responsible for what goes into an event.
 
 ## What an event can hold
 
@@ -25,7 +25,7 @@ Every string is an identifier or a code. There is no free-text field. The exact 
 | URLs | The allowlist rejects `/`, `?`, `=`, `&`, `#` and `%`, so a URL with a path, query or `//` cannot be stored. This is a heuristic, not a URL parser: a bare host name (`example.test`) or a value such as `https:example.test` passes, because it is only letters, digits, `.` and `:`. |
 | Borrowed memory (`Span`, `Memory`, `ReadOnlySequence`, rented buffers) | The constructor takes spans only for the code lists and copies them before validating. No member of the event can refer to caller memory. |
 | A client JSON-RPC ID as the key | No such member exists. |
-| Control characters, bidirectional overrides, zero-width characters | Rejected by the allowlist, except four letters that render blank in most fonts (`U+115F`, `U+1160`, `U+3164`, `U+FFA0`), which identifiers and references accept: see the [known limit](event-reference.md#identifiers). |
+| Control characters, bidirectional overrides, zero-width characters | Rejected by the allowlist. So are the four Hangul fillers (`U+115F`, `U+1160`, `U+3164`, `U+FFA0`), which are letters but blank in most fonts ([identifiers](event-reference.md#identifiers); 0.1.0 accepts them). |
 | Secrets, keys, signatures, raw signed bytes | Partly caught by the backstop below. Not stored by design, but not guaranteed to be detected. |
 
 ## The sensitive-input backstop
@@ -43,7 +43,7 @@ Rejection messages name the parameter and the rule. They never echo the rejected
 
 The [JSONL writer](jsonl-writer.md) writes the canonical record of each event, which is exactly the allowlisted data above and nothing else: identity, enums, codes, references and one timestamp. It adds no field, no host name and no process information. A file therefore holds whatever the host put into its events, and the host is responsible for it.
 
-- **Access.** On Unix a file the writer creates has mode `0600` and a directory it creates `0700`. An existing directory is left as it is, so a world-readable directory stays so. On Windows the files inherit the directory's access control list and nothing is changed. Restrict the directory yourself where it matters.
+- **Access.** On Unix a file the writer creates has mode `0600` and a directory it creates `0700`. An existing directory is left as it is, so a world-readable directory stays so, except that from version 0.2.0 one that others may write to is refused, and one that its group may write to is refused unless `AllowGroupWritableDirectory` is set ([permissions](jsonl-writer.md#permissions), with what is not checked). The message of an exception that the constructor throws for a permission failure [holds the full path](jsonl-writer.md#what-a-refusal-says). On Windows the files inherit the directory's access control list and nothing is changed. Restrict the directory yourself where it matters.
 - **Not encrypted, not signed.** Anyone who can read the directory can read the evidence and anyone who can write to it can change a file. There is no tamper evidence.
 - **Retention is by expiry and quota.** Closed files older than `MaxFileAge`, and the oldest closed files beyond `MaxTotalBytes`, are deleted at a rotation. Deletion is counted and not silent. It is not secure erasure: the writer only deletes the files.
 - **Duplicates.** The same event can appear twice in the files. A reader collapses them by scope and event ID.

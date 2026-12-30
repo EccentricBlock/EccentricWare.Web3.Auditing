@@ -697,6 +697,40 @@ public sealed class EfAuditWriterPostgresDurabilityTests
         Assert.IsEmpty(await pg.RecordsAsync(Token));
     }
 
+    // A host's interceptor that adds a row makes EF Core put the save in a transaction. Without the strict check nothing of the
+    // writer's reaches its COMMIT, so the connection string's "Command Timeout" ends it: a documented limit and its remedy. With the
+    // strict check the writer times the COMMIT itself.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ACommitOfASaveAHostsInterceptorAddsARowTo_IsEndedByTheCommandTimeout_OnlyWithTheStrictCheck(bool strict)
+    {
+        await using PostgresScope pg = await OwnDatabaseAsync();
+        await pg.QueryAsync("CREATE TABLE business_rows (\"Id\" integer PRIMARY KEY, \"Name\" text NOT NULL)", Token);
+        await AtCommitAsync(pg, "PERFORM pg_catalog.pg_sleep(600)");
+        TransactionCounter transactions = new();
+        TestContextFactory factory = strict
+            ? WithoutAProviderTimeout(pg, transactions, new AddsABusinessRow())
+            : PostgresScope.NewFactory(
+                new NpgsqlConnectionStringBuilder(pg.ConnectionString) { CommandTimeout = 5 }.ConnectionString,
+                b => b.AddInterceptors(transactions, new AddsABusinessRow()));
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { StrictDurabilityCheck = strict, CommandTimeout = TimeSpan.FromSeconds(1) });
+        Stopwatch clock = Stopwatch.StartNew();
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token).AsTask().WaitAsync(Long, Token);
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), Of(receipt));
+        Assert.AreEqual(1, transactions.Started);
+        if (!strict)
+        {
+            Assert.IsGreaterThanOrEqualTo(4_500, clock.ElapsedMilliseconds, "CommandTimeout, one second, did not end the COMMIT");
+        }
+
+        Assert.IsLessThan(20_000, clock.ElapsedMilliseconds, "the connection string's timeout, or with the strict check the writer's, ended the COMMIT, not the provider's default of 30 seconds");
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
+    }
+
     // The timeout also feeds the settings read and the timer around the COMMIT, so the largest one the options accept is tried.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
@@ -942,28 +976,100 @@ public sealed class EfAuditWriterPostgresDurabilityTests
         Assert.AreNotEqual(nameof(DisposalFailed), Assert.ContainsSingle(log.Entries)["ExceptionType"]);
     }
 
-    // ---- a save that never reaches the server ----
+    // ---- a save that reports no row written ----
 
-    private sealed class SuppressesTheSave : SaveChangesInterceptor
+    // Suppresses the save whose number, counted from one, the test picks, and every save when it picks none.
+    private sealed class SuppressesTheSave(int? only = null) : SaveChangesInterceptor
     {
+        private int _saves;
+
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+            ValueTask.FromResult(only is null || ++_saves == only ? InterceptionResult<int>.SuppressWithResult(0) : result);
     }
 
-    // The documented blind spot, with and without the option: nothing tells the writer that no INSERT was sent.
+    // With and without the option: the save says it wrote nothing, and the read finds nothing.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
-    [DataRow(false, AuditReceiptStatus.Accepted)]
-    [DataRow(true, AuditReceiptStatus.Committed)]
-    public async Task ASaveInterceptorOfTheHosts_ThatSuppressesTheSave_IsNotSeen(bool strict, AuditReceiptStatus status)
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ASaveInterceptorOfTheHosts_ThatSuppressesTheSave_IsUnknown(bool strict)
     {
         await using PostgresScope pg = await ScopeAsync();
         EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(new SuppressesTheSave())), new EfAuditWriterOptions { StrictDurabilityCheck = strict });
 
         AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
 
-        Assert.AreEqual((status, AuditReceiptReason.Retained), Of(receipt));
-        Assert.IsEmpty(await pg.RecordsAsync(Token), "nothing was stored: the page says so");
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), Of(receipt));
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
+    }
+
+    // The strict check still commits its transaction, so a row that the context stored while reporting none is there to be read.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    public async Task WithTheStrictCheck_ARowStoredByASaveThatReportsNone_IsCommittedAndFound()
+    {
+        await using PostgresScope pg = await ScopeAsync();
+        ReportsNoRowFactory factory = new(new DbContextOptionsBuilder<ReportsNoRowContext>().UseNpgsql(pg.ConnectionString).Options, stores: true);
+        EfAuditWriter<ReportsNoRowContext> writer = new(factory, Strict());
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.DuplicateRetry), Of(receipt));
+        Assert.ContainsSingle(await pg.RecordsAsync(Token));
+    }
+
+    // The attempt that ends the block says what was written, and no earlier one does.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow(1, AuditReceiptStatus.Committed, AuditReceiptReason.Retained, 1)]
+    [DataRow(2, AuditReceiptStatus.Unknown, AuditReceiptReason.None, 0)]
+    public async Task WithARetryingStrategy_TheLastAttemptSaysWhetherARowWasWritten(int suppressed, AuditReceiptStatus status, AuditReceiptReason reason, int rows)
+    {
+        await using PostgresScope pg = await ScopeAsync();
+        TransactionSteps steps = new() { Committing = Once(_ => Throw(new TimeoutException("injected"))) };
+        EfAuditWriter<AuditTestContext> writer = new(Retrying(pg, new SuppressesTheSave(suppressed), steps), Strict());
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
+
+        Assert.AreEqual((status, reason), Of(receipt));
+        Assert.AreEqual(2, steps.Begun, "the strategy did run the block again");
+        Assert.HasCount(rows, await pg.RecordsAsync(Token));
+    }
+
+    private sealed class SwallowsTheConcurrencyError : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult> ThrowingConcurrencyExceptionAsync(ConcurrencyExceptionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(InterceptionResult.Suppress());
+    }
+
+    // EF Core sees that PostgreSQL inserted no row and raises a concurrency error, so the write is resolved by the read. An
+    // interceptor of the host's that suppresses the error leaves a save that reports the row written: the blind spot on the EF page.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow("a trigger", false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow("a trigger", true, AuditReceiptStatus.Committed, AuditReceiptReason.Retained)]
+    [DataRow("a rule", false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow("a rule", true, AuditReceiptStatus.Committed, AuditReceiptReason.Retained)]
+    public async Task ADroppedInsert_IsUnknown_UnlessAnInterceptorSuppressesTheConcurrencyError(string what, bool suppressed, AuditReceiptStatus status, AuditReceiptReason reason)
+    {
+        await using PostgresScope pg = await OwnDatabaseAsync();
+        if (what == "a rule")
+        {
+            await pg.QueryAsync("CREATE RULE drop_row AS ON INSERT TO web3_audit_events DO INSTEAD NOTHING", Token);
+        }
+        else
+        {
+            await pg.QueryAsync("CREATE FUNCTION drop_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$", Token);
+            await pg.QueryAsync("CREATE TRIGGER drop_row BEFORE INSERT ON web3_audit_events FOR EACH ROW EXECUTE FUNCTION drop_row()", Token);
+        }
+
+        IInterceptor[] host = suppressed ? [new SwallowsTheConcurrencyError()] : [];
+        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(host)), Strict());
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
+
+        Assert.AreEqual((status, reason), Of(receipt));
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
     }
 
     // The provider reads its own reader type to see what an INSERT did, so a suppressed command is not taken for a stored row here.

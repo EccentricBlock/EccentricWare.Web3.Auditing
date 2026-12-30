@@ -201,6 +201,7 @@ public sealed class LogSignalTests
         faults.CloseFailed.Add(error);
         faults.RetentionFailed.Add(error);
         faults.StorageUnavailable.Add(error);
+        faults.QuotaDeleted.Add(null);
         (string Name, Action<int> Call)[] calls =
         [
             ("saturated", _ => writer.Saturated()),

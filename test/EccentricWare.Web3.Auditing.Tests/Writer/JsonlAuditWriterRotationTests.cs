@@ -299,26 +299,6 @@ public sealed class JsonlAuditWriterRotationTests
     }
 
     [TestMethod]
-    public async Task AnOpenFileDeletedUnderTheWriter_IsNotDetected_UntilTheNextRotation_AKnownLimit()
-    {
-        // shortcut: a deleted open file or directory is noticed at the next rotation, not on each write; upgrade if a host needs the
-        // check (it costs a stat per write). This test records what happens so the documentation stays true.
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Windows will not delete a file that is open for writing.");
-        }
-
-        using JsonlHarness harness = JsonlHarness.Create(Limits(3L * Line, 100L * Line));
-        await WriteNumberedAsync(harness.Writer, 0, 1);
-        File.Delete(harness.Files().Single().Path);
-
-        AuditReceipt receipt = await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
-
-        Assert.AreEqual(AuditReceiptStatus.Accepted, receipt.Status, "the write went into the unlinked file");
-        Assert.IsEmpty(harness.Files(), "and there is no file for a reader to find");
-    }
-
-    [TestMethod]
     public async Task AFailedDeletion_IsCounted_SetsDegraded_AndNeverFailsTheAppend()
     {
         using FaultInjector faults = new();

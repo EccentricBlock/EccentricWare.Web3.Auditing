@@ -75,9 +75,8 @@ public sealed class EfAuditReadCursorTests
         using AuditRowPage rows = await reader.ReadRowsByTimeAsync("tenant-a", ReadEvents.At(0), ReadEvents.At(1), 1, cursor, CancellationToken.None);
         AuditEventPage events = await reader.ReadEventsByTimeAsync("tenant-a", ReadEvents.At(0), ReadEvents.At(1), 1, cursor, CancellationToken.None);
 
-        Assert.AreEqual(AuditReadStatus.InvalidCursor, rows.Status, what);
-        Assert.AreEqual(AuditReadStatus.InvalidCursor, events.Status, what);
-        Assert.IsNull(rows.NextCursor);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, rows, what);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, events, what);
         Assert.AreEqual(0, factory.Creates);
     }
 

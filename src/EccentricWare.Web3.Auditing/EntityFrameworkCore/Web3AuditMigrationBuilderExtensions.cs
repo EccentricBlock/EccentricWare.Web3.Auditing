@@ -25,10 +25,14 @@ public static class Web3AuditMigrationBuilderExtensions
     private const int MaxSchemaLength = 63;
 
     /// <summary>
-    /// Adds the operations that create <c>web3_audit_events</c> with its primary key and its two indexes. They describe the table the
-    /// model describes. On PostgreSQL the columns <c>scope</c>, <c>event_id</c> and <c>operation_id</c> are also given
-    /// <c>COLLATE "C"</c>, which the model does not carry. This is the baseline definition of version 0.1.0. A migration that a host has
-    /// applied must not change with the package, so a later change of the table is meant to come as a separate step.
+    /// Adds the operations that create <c>web3_audit_events</c> with its primary key and its two indexes. They describe the table that
+    /// <see cref="Web3AuditModelBuilderExtensions.AddWeb3Auditing"/> maps. The table, column, key and index names are fixed, so a naming
+    /// rule that a host applies to its whole model does not reach them. No column type is stated: EF Core takes each column's type from
+    /// the model of the migration where the table and column names match, so a conversion or column type that a host sets for its whole
+    /// model changes the table. Check the SQL that the migration generates. On PostgreSQL the columns <c>scope</c>, <c>event_id</c> and
+    /// <c>operation_id</c> are also given <c>COLLATE "C"</c>, which the model does not carry. This is the baseline definition of version
+    /// 0.1.0. A migration that a host has applied must not change with the package, so a later change of the table is meant to come as a
+    /// separate step.
     /// </summary>
     /// <param name="migrationBuilder">The builder of the host's migration.</param>
     /// <param name="schema">

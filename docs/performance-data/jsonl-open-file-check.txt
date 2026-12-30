@@ -1,0 +1,471 @@
+The JSONL open file check: JsonlWriterBenchmarks and jsonl-rotation 200000, without the check (A: commit 957b66f) and with it (B), alternated A then B in each of three rounds (30 December 2026).
+Both trees built in Release; the benchmark directory is on ext4 on the virtual machine's LVM volume (AUDITING_BENCH_DIRECTORY), and both trees used the same BenchDirectory, which creates it with mode 0700.
+Machine: Intel Core Ultra 9 185H as a VMware guest, 16 virtual CPUs, 51,104 MB, Ubuntu 26.04.1 LTS, Linux 7.0.0-56-generic, SDK 10.0.116, runtime 10.0.16. Shared with other users and NOT quiet: load and idle are recorded for each run.
+BenchmarkDotNet blocks keep the benchmark, tally, WorkloadActual and WorkloadResult lines, the summary table, warnings and hints of each console log; the rotation blocks are the scenario's whole output.
+
+== A bdn round 1 ==
+start: 2026-12-30T11:05:41Z  11:05:41 up 1 day,  2:00,  6 users,  load average: 5.99, 7.79, 8.22
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 262144 op, 478951893.00 ns, 1.8271 us/op
+WorkloadActual   2: 262144 op, 464946850.00 ns, 1.7736 us/op
+WorkloadActual   3: 262144 op, 474619810.00 ns, 1.8105 us/op
+WorkloadActual   4: 262144 op, 475462562.00 ns, 1.8137 us/op
+WorkloadActual   5: 262144 op, 501410527.00 ns, 1.9127 us/op
+WorkloadActual   6: 262144 op, 528204772.00 ns, 2.0149 us/op
+WorkloadActual   7: 262144 op, 503783878.00 ns, 1.9218 us/op
+WorkloadActual   8: 262144 op, 480076546.00 ns, 1.8313 us/op
+WorkloadActual   9: 262144 op, 488923824.00 ns, 1.8651 us/op
+WorkloadActual  10: 262144 op, 504004655.00 ns, 1.9226 us/op
+WorkloadActual  11: 262144 op, 528225432.00 ns, 2.0150 us/op
+WorkloadActual  12: 262144 op, 493974227.00 ns, 1.8844 us/op
+WorkloadActual  13: 262144 op, 497548950.00 ns, 1.8980 us/op
+WorkloadActual  14: 262144 op, 497290033.00 ns, 1.8970 us/op
+WorkloadActual  15: 262144 op, 485429358.00 ns, 1.8518 us/op
+WorkloadResult   1: 262144 op, 477976711.50 ns, 1.8233 us/op
+WorkloadResult   2: 262144 op, 463971668.50 ns, 1.7699 us/op
+WorkloadResult   3: 262144 op, 473644628.50 ns, 1.8068 us/op
+WorkloadResult   4: 262144 op, 474487380.50 ns, 1.8100 us/op
+WorkloadResult   5: 262144 op, 500435345.50 ns, 1.9090 us/op
+WorkloadResult   6: 262144 op, 527229590.50 ns, 2.0112 us/op
+WorkloadResult   7: 262144 op, 502808696.50 ns, 1.9181 us/op
+WorkloadResult   8: 262144 op, 479101364.50 ns, 1.8276 us/op
+WorkloadResult   9: 262144 op, 487948642.50 ns, 1.8614 us/op
+WorkloadResult  10: 262144 op, 503029473.50 ns, 1.9189 us/op
+WorkloadResult  11: 262144 op, 527250250.50 ns, 2.0113 us/op
+WorkloadResult  12: 262144 op, 492999045.50 ns, 1.8806 us/op
+WorkloadResult  13: 262144 op, 496573768.50 ns, 1.8943 us/op
+WorkloadResult  14: 262144 op, 496314851.50 ns, 1.8933 us/op
+WorkloadResult  15: 262144 op, 484454176.50 ns, 1.8480 us/op
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Gen0   | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|-------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 1.879 us | 0.0747 us | 0.0699 us | 0.0038 |      81 B |
+
+// JSONL tally: appended 6,029,314, duplicate retries 0, files created 203, quota-deleted files 187, degraded False, receipts other than ACCEPTED/Retained 0
+end: 2026-12-30T11:06:10Z  11:06:10 up 1 day,  2:00,  6 users,  load average: 5.26, 7.44, 8.09
+vmstat: mean CPU idle 70 per cent over 6 samples
+
+== B bdn round 1 ==
+start: 2026-12-30T11:06:17Z  11:06:17 up 1 day,  2:01,  6 users,  load average: 5.07, 7.33, 8.04
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 131072 op, 573586424.00 ns, 4.3761 us/op
+WorkloadActual   2: 131072 op, 557861909.00 ns, 4.2561 us/op
+WorkloadActual   3: 131072 op, 577153787.00 ns, 4.4033 us/op
+WorkloadActual   4: 131072 op, 646273756.00 ns, 4.9307 us/op
+WorkloadActual   5: 131072 op, 582739681.00 ns, 4.4460 us/op
+WorkloadActual   6: 131072 op, 603157935.00 ns, 4.6017 us/op
+WorkloadActual   7: 131072 op, 658397746.00 ns, 5.0232 us/op
+WorkloadActual   8: 131072 op, 668555360.00 ns, 5.1007 us/op
+WorkloadActual   9: 131072 op, 656900747.00 ns, 5.0118 us/op
+WorkloadActual  10: 131072 op, 670555713.00 ns, 5.1159 us/op
+WorkloadActual  11: 131072 op, 639493154.00 ns, 4.8789 us/op
+WorkloadActual  12: 131072 op, 639443390.00 ns, 4.8786 us/op
+WorkloadActual  13: 131072 op, 738447980.00 ns, 5.6339 us/op
+WorkloadActual  14: 131072 op, 781269166.00 ns, 5.9606 us/op
+WorkloadActual  15: 131072 op, 677861502.00 ns, 5.1717 us/op
+WorkloadResult   1: 131072 op, 573127008.00 ns, 4.3726 us/op
+WorkloadResult   2: 131072 op, 557402493.00 ns, 4.2526 us/op
+WorkloadResult   3: 131072 op, 576694371.00 ns, 4.3998 us/op
+WorkloadResult   4: 131072 op, 645814340.00 ns, 4.9272 us/op
+WorkloadResult   5: 131072 op, 582280265.00 ns, 4.4424 us/op
+WorkloadResult   6: 131072 op, 602698519.00 ns, 4.5982 us/op
+WorkloadResult   7: 131072 op, 657938330.00 ns, 5.0197 us/op
+WorkloadResult   8: 131072 op, 668095944.00 ns, 5.0972 us/op
+WorkloadResult   9: 131072 op, 656441331.00 ns, 5.0082 us/op
+WorkloadResult  10: 131072 op, 670096297.00 ns, 5.1124 us/op
+WorkloadResult  11: 131072 op, 639033738.00 ns, 4.8754 us/op
+WorkloadResult  12: 131072 op, 638983974.00 ns, 4.8751 us/op
+WorkloadResult  13: 131072 op, 737988564.00 ns, 5.6304 us/op
+WorkloadResult  14: 131072 op, 780809750.00 ns, 5.9571 us/op
+WorkloadResult  15: 131072 op, 677402086.00 ns, 5.1682 us/op
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 4.916 us | 0.5013 us | 0.4690 us |      81 B |
+
+// JSONL tally: appended 3,014,658, duplicate retries 0, files created 102, quota-deleted files 86, degraded False, receipts other than ACCEPTED/Retained 0
+end: 2026-12-30T11:06:49Z  11:06:49 up 1 day,  2:01,  6 users,  load average: 8.00, 7.87, 8.20
+vmstat: mean CPU idle 72 per cent over 7 samples
+
+== A rotation round 1 ==
+start: 2026-12-30T11:06:10Z  11:06:10 up 1 day,  2:00,  6 users,  load average: 5.26, 7.44, 8.09
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 2571.8 ns
+  allocated per append: 186.4 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 2, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True
+end: 2026-12-30T11:06:17Z  11:06:17 up 1 day,  2:01,  6 users,  load average: 5.07, 7.33, 8.04
+vmstat: mean CPU idle 78 per cent over 2 samples
+
+== B rotation round 1 ==
+start: 2026-12-30T11:06:49Z  11:06:49 up 1 day,  2:01,  6 users,  load average: 8.00, 7.87, 8.20
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 5613.8 ns
+  allocated per append: 188.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 3, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True
+end: 2026-12-30T11:06:57Z  11:06:57 up 1 day,  2:01,  6 users,  load average: 7.78, 7.83, 8.19
+vmstat: mean CPU idle 77 per cent over 2 samples
+
+== A bdn round 2 ==
+start: 2026-12-30T11:09:11Z  11:09:11 up 1 day,  2:03,  6 users,  load average: 5.17, 7.09, 7.89
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 262144 op, 568998468.00 ns, 2.1706 us/op
+WorkloadActual   2: 262144 op, 538177294.00 ns, 2.0530 us/op
+WorkloadActual   3: 262144 op, 501539255.00 ns, 1.9132 us/op
+WorkloadActual   4: 262144 op, 506101623.00 ns, 1.9306 us/op
+WorkloadActual   5: 262144 op, 493211391.00 ns, 1.8815 us/op
+WorkloadActual   6: 262144 op, 513215667.00 ns, 1.9578 us/op
+WorkloadActual   7: 262144 op, 500575182.00 ns, 1.9095 us/op
+WorkloadActual   8: 262144 op, 508726775.00 ns, 1.9406 us/op
+WorkloadActual   9: 262144 op, 498445623.00 ns, 1.9014 us/op
+WorkloadActual  10: 262144 op, 500235249.00 ns, 1.9082 us/op
+WorkloadActual  11: 262144 op, 519921588.00 ns, 1.9833 us/op
+WorkloadActual  12: 262144 op, 516430475.00 ns, 1.9700 us/op
+WorkloadActual  13: 262144 op, 475894456.00 ns, 1.8154 us/op
+WorkloadActual  14: 262144 op, 452387626.00 ns, 1.7257 us/op
+WorkloadActual  15: 262144 op, 452166122.00 ns, 1.7249 us/op
+WorkloadResult   1: 262144 op, 537143660.50 ns, 2.0490 us/op
+WorkloadResult   2: 262144 op, 500505621.50 ns, 1.9093 us/op
+WorkloadResult   3: 262144 op, 505067989.50 ns, 1.9267 us/op
+WorkloadResult   4: 262144 op, 492177757.50 ns, 1.8775 us/op
+WorkloadResult   5: 262144 op, 512182033.50 ns, 1.9538 us/op
+WorkloadResult   6: 262144 op, 499541548.50 ns, 1.9056 us/op
+WorkloadResult   7: 262144 op, 507693141.50 ns, 1.9367 us/op
+WorkloadResult   8: 262144 op, 497411989.50 ns, 1.8975 us/op
+WorkloadResult   9: 262144 op, 499201615.50 ns, 1.9043 us/op
+WorkloadResult  10: 262144 op, 518887954.50 ns, 1.9794 us/op
+WorkloadResult  11: 262144 op, 515396841.50 ns, 1.9661 us/op
+WorkloadResult  12: 262144 op, 474860822.50 ns, 1.8115 us/op
+WorkloadResult  13: 262144 op, 451353992.50 ns, 1.7218 us/op
+WorkloadResult  14: 262144 op, 451132488.50 ns, 1.7209 us/op
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Gen0   | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|-------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 1.897 us | 0.1038 us | 0.0920 us | 0.0038 |      81 B |
+
+// * Hints *
+Outliers
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 1 outlier  was  removed, 3 outliers were detected (1.72 us, 1.73 us, 2.17 us)
+
+// JSONL tally: appended 6,029,314, duplicate retries 0, files created 203, quota-deleted files 187, degraded False, receipts other than ACCEPTED/Retained 0
+end: 2026-12-30T11:09:42Z  11:09:42 up 1 day,  2:04,  6 users,  load average: 4.78, 6.79, 7.76
+vmstat: mean CPU idle 67 per cent over 7 samples
+
+== B bdn round 2 ==
+start: 2026-12-30T11:09:48Z  11:09:48 up 1 day,  2:04,  6 users,  load average: 4.80, 6.76, 7.74
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 131072 op, 617367311.00 ns, 4.7101 us/op
+WorkloadActual   2: 131072 op, 539227523.00 ns, 4.1140 us/op
+WorkloadActual   3: 131072 op, 529008401.00 ns, 4.0360 us/op
+WorkloadActual   4: 131072 op, 534752683.00 ns, 4.0798 us/op
+WorkloadActual   5: 131072 op, 531113791.00 ns, 4.0521 us/op
+WorkloadActual   6: 131072 op, 532487365.00 ns, 4.0626 us/op
+WorkloadActual   7: 131072 op, 581536790.00 ns, 4.4368 us/op
+WorkloadActual   8: 131072 op, 555134646.00 ns, 4.2353 us/op
+WorkloadActual   9: 131072 op, 564113235.00 ns, 4.3038 us/op
+WorkloadActual  10: 131072 op, 563417886.00 ns, 4.2985 us/op
+WorkloadActual  11: 131072 op, 591372405.00 ns, 4.5118 us/op
+WorkloadActual  12: 131072 op, 575567140.00 ns, 4.3912 us/op
+WorkloadActual  13: 131072 op, 610319320.00 ns, 4.6564 us/op
+WorkloadActual  14: 131072 op, 594539823.00 ns, 4.5360 us/op
+WorkloadActual  15: 131072 op, 577417958.00 ns, 4.4053 us/op
+WorkloadResult   1: 131072 op, 616939162.50 ns, 4.7069 us/op
+WorkloadResult   2: 131072 op, 538799374.50 ns, 4.1107 us/op
+WorkloadResult   3: 131072 op, 528580252.50 ns, 4.0327 us/op
+WorkloadResult   4: 131072 op, 534324534.50 ns, 4.0766 us/op
+WorkloadResult   5: 131072 op, 530685642.50 ns, 4.0488 us/op
+WorkloadResult   6: 131072 op, 532059216.50 ns, 4.0593 us/op
+WorkloadResult   7: 131072 op, 581108641.50 ns, 4.4335 us/op
+WorkloadResult   8: 131072 op, 554706497.50 ns, 4.2321 us/op
+WorkloadResult   9: 131072 op, 563685086.50 ns, 4.3006 us/op
+WorkloadResult  10: 131072 op, 562989737.50 ns, 4.2953 us/op
+WorkloadResult  11: 131072 op, 590944256.50 ns, 4.5085 us/op
+WorkloadResult  12: 131072 op, 575138991.50 ns, 4.3880 us/op
+WorkloadResult  13: 131072 op, 609891171.50 ns, 4.6531 us/op
+WorkloadResult  14: 131072 op, 594111674.50 ns, 4.5327 us/op
+WorkloadResult  15: 131072 op, 576989809.50 ns, 4.4021 us/op
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 4.319 us | 0.2393 us | 0.2238 us |      81 B |
+
+// JSONL tally: appended 3,014,658, duplicate retries 0, files created 102, quota-deleted files 86, degraded False, receipts other than ACCEPTED/Retained 0
+end: 2026-12-30T11:10:19Z  11:10:19 up 1 day,  2:05,  6 users,  load average: 4.37, 6.48, 7.62
+vmstat: mean CPU idle 71 per cent over 7 samples
+
+== A rotation round 2 ==
+start: 2026-12-30T11:09:42Z  11:09:42 up 1 day,  2:04,  6 users,  load average: 4.78, 6.79, 7.76
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 2547.8 ns
+  allocated per append: 186.4 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 2, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True
+end: 2026-12-30T11:09:48Z  11:09:48 up 1 day,  2:04,  6 users,  load average: 4.80, 6.76, 7.74
+vmstat: mean CPU idle 76 per cent over 2 samples
+
+== B rotation round 2 ==
+start: 2026-12-30T11:10:19Z  11:10:19 up 1 day,  2:05,  6 users,  load average: 4.37, 6.48, 7.62
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 4985.0 ns
+  allocated per append: 188.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 3, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True
+end: 2026-12-30T11:10:27Z  11:10:27 up 1 day,  2:05,  6 users,  load average: 4.09, 6.35, 7.56
+vmstat: mean CPU idle 79 per cent over 2 samples
+
+== A bdn round 3 ==
+start: 2026-12-30T11:10:27Z  11:10:27 up 1 day,  2:05,  6 users,  load average: 4.09, 6.35, 7.56
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 524288 op, 1147075883.00 ns, 2.1879 us/op
+WorkloadActual   2: 524288 op, 930469544.00 ns, 1.7747 us/op
+WorkloadActual   3: 524288 op, 906031592.00 ns, 1.7281 us/op
+WorkloadActual   4: 524288 op, 912680507.00 ns, 1.7408 us/op
+WorkloadActual   5: 524288 op, 899654634.00 ns, 1.7160 us/op
+WorkloadActual   6: 524288 op, 1100926633.00 ns, 2.0999 us/op
+WorkloadActual   7: 524288 op, 963286917.00 ns, 1.8373 us/op
+WorkloadActual   8: 524288 op, 901922155.00 ns, 1.7203 us/op
+WorkloadActual   9: 524288 op, 921888178.00 ns, 1.7584 us/op
+WorkloadActual  10: 524288 op, 897352350.00 ns, 1.7116 us/op
+WorkloadActual  11: 524288 op, 902138870.00 ns, 1.7207 us/op
+WorkloadActual  12: 524288 op, 908347767.00 ns, 1.7325 us/op
+WorkloadActual  13: 524288 op, 906902645.00 ns, 1.7298 us/op
+WorkloadActual  14: 524288 op, 870395057.00 ns, 1.6601 us/op
+WorkloadActual  15: 524288 op, 881711819.00 ns, 1.6817 us/op
+WorkloadResult   1: 524288 op, 928859886.00 ns, 1.7717 us/op
+WorkloadResult   2: 524288 op, 904421934.00 ns, 1.7250 us/op
+WorkloadResult   3: 524288 op, 911070849.00 ns, 1.7377 us/op
+WorkloadResult   4: 524288 op, 898044976.00 ns, 1.7129 us/op
+WorkloadResult   5: 524288 op, 961677259.00 ns, 1.8343 us/op
+WorkloadResult   6: 524288 op, 900312497.00 ns, 1.7172 us/op
+WorkloadResult   7: 524288 op, 920278520.00 ns, 1.7553 us/op
+WorkloadResult   8: 524288 op, 895742692.00 ns, 1.7085 us/op
+WorkloadResult   9: 524288 op, 900529212.00 ns, 1.7176 us/op
+WorkloadResult  10: 524288 op, 906738109.00 ns, 1.7295 us/op
+WorkloadResult  11: 524288 op, 905292987.00 ns, 1.7267 us/op
+WorkloadResult  12: 524288 op, 868785399.00 ns, 1.6571 us/op
+WorkloadResult  13: 524288 op, 880102161.00 ns, 1.6787 us/op
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Gen0   | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|-------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 1.729 us | 0.0517 us | 0.0431 us | 0.0057 |      81 B |
+
+// * Hints *
+Outliers
+  JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend -> 2 outliers were removed (2.10 us, 2.19 us)
+
+// JSONL tally: appended 12,058,626, duplicate retries 0, files created 405, quota-deleted files 389, degraded False, receipts other than ACCEPTED/Retained 0
+end: 2026-12-30T11:11:04Z  11:11:04 up 1 day,  2:05,  6 users,  load average: 3.45, 5.94, 7.38
+vmstat: mean CPU idle 79 per cent over 8 samples
+
+== B bdn round 3 ==
+start: 2026-12-30T11:11:10Z  11:11:10 up 1 day,  2:05,  6 users,  load average: 3.42, 5.90, 7.36
+// Benchmark: JsonlWriterBenchmarks.'JSONL append, warmed, default options (ACCEPTED, Retained)': JsonlWarmAppend(IterationCount=15, LaunchCount=1, RunStrategy=Throughput, WarmupCount=5)
+WorkloadActual   1: 131072 op, 595948105.00 ns, 4.5467 us/op
+WorkloadActual   2: 131072 op, 588773754.00 ns, 4.4920 us/op
+WorkloadActual   3: 131072 op, 579915472.00 ns, 4.4244 us/op
+WorkloadActual   4: 131072 op, 571408373.00 ns, 4.3595 us/op
+WorkloadActual   5: 131072 op, 574680458.00 ns, 4.3845 us/op
+WorkloadActual   6: 131072 op, 607969565.00 ns, 4.6384 us/op
+WorkloadActual   7: 131072 op, 602558439.00 ns, 4.5972 us/op
+WorkloadActual   8: 131072 op, 611086310.00 ns, 4.6622 us/op
+WorkloadActual   9: 131072 op, 602590186.00 ns, 4.5974 us/op
+WorkloadActual  10: 131072 op, 576004828.00 ns, 4.3946 us/op
+WorkloadActual  11: 131072 op, 582594911.00 ns, 4.4448 us/op
+WorkloadActual  12: 131072 op, 576515016.00 ns, 4.3985 us/op
+WorkloadActual  13: 131072 op, 566907342.00 ns, 4.3252 us/op
+WorkloadActual  14: 131072 op, 578313646.00 ns, 4.4122 us/op
+WorkloadActual  15: 131072 op, 579056785.00 ns, 4.4179 us/op
+WorkloadResult   1: 131072 op, 595537840.00 ns, 4.5436 us/op
+WorkloadResult   2: 131072 op, 588363489.00 ns, 4.4889 us/op
+WorkloadResult   3: 131072 op, 579505207.00 ns, 4.4213 us/op
+WorkloadResult   4: 131072 op, 570998108.00 ns, 4.3564 us/op
+WorkloadResult   5: 131072 op, 574270193.00 ns, 4.3813 us/op
+WorkloadResult   6: 131072 op, 607559300.00 ns, 4.6353 us/op
+WorkloadResult   7: 131072 op, 602148174.00 ns, 4.5940 us/op
+WorkloadResult   8: 131072 op, 610676045.00 ns, 4.6591 us/op
+WorkloadResult   9: 131072 op, 602179921.00 ns, 4.5943 us/op
+WorkloadResult  10: 131072 op, 575594563.00 ns, 4.3914 us/op
+WorkloadResult  11: 131072 op, 582184646.00 ns, 4.4417 us/op
+WorkloadResult  12: 131072 op, 576104751.00 ns, 4.3953 us/op
+WorkloadResult  13: 131072 op, 566497077.00 ns, 4.3220 us/op
+WorkloadResult  14: 131072 op, 577903381.00 ns, 4.4091 us/op
+WorkloadResult  15: 131072 op, 578646520.00 ns, 4.4147 us/op
+// * Summary *
+
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Core Ultra 9 185H 3.07GHz, 4 CPU, 16 logical and 16 physical cores
+.NET SDK 10.0.116
+  [Host]          : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  JsonlWarmAppend : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+
+Job=JsonlWarmAppend  IterationCount=15  LaunchCount=1  
+RunStrategy=Throughput  WarmupCount=5  
+
+| Method                                                       | Mean     | Error     | StdDev    | Allocated |
+|------------------------------------------------------------- |---------:|----------:|----------:|----------:|
+| 'JSONL append, warmed, default options (ACCEPTED, Retained)' | 4.470 us | 0.1157 us | 0.1082 us |      81 B |
+
+// JSONL tally: appended 3,014,658, duplicate retries 0, files created 102, quota-deleted files 86, degraded False, receipts other than ACCEPTED/Retained 0
+end: 2026-12-30T11:11:40Z  11:11:40 up 1 day,  2:06,  6 users,  load average: 3.87, 5.78, 7.27
+vmstat: mean CPU idle 74 per cent over 7 samples
+
+== A rotation round 3 ==
+start: 2026-12-30T11:11:04Z  11:11:04 up 1 day,  2:05,  6 users,  load average: 3.45, 5.94, 7.38
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 2303.2 ns
+  allocated per append: 186.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 2, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True
+end: 2026-12-30T11:11:10Z  11:11:10 up 1 day,  2:05,  6 users,  load average: 3.42, 5.90, 7.36
+vmstat: mean CPU idle 79 per cent over 2 samples
+
+== B rotation round 3 ==
+start: 2026-12-30T11:11:40Z  11:11:40 up 1 day,  2:06,  6 users,  load average: 3.87, 5.78, 7.27
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Writes per pass: 200,000; event record 562 bytes (a line is 563); MaxFileBytes 65,536; MaxTotalBytes 262,144; default MaxFileAge (30 days)
+
+Pass 1: timed writes (nothing else in the loop)
+  mean time per append, rotation and deletion included: 5203.9 ns
+  allocated per append: 188.5 B (GC.GetAllocatedBytesForCurrentThread, single thread)
+  garbage collections during the pass: gen0 3, gen1 0, gen2 0
+  appended: 200,000 events, 112,600,000 bytes; receipts other than ACCEPTED: 0
+  files created: 1,725; rotations: 1,724
+  quota deletions: 1,721 files, 112,395,068 bytes; age expiries: 0 files, 0 bytes; deletion failures: 0; degraded: False
+  at the end: 4 audit files holding 204,932 bytes on disk (statistics: 204,932); quota 262,144; within quota: True
+  balance of the writer's own counters (not independent evidence: pass 2 is the check): appended bytes 112,600,000 = deleted 112,395,068 + on disk 204,932: True
+
+Pass 2: the directory listed after every write (not timed)
+  writes checked: 200,000; files created 1,725; quota deletions 1,721 files
+  largest total of audit files seen on disk: 261,232 bytes (quota 262,144); most files at once: 4
+  writes after which the quota was exceeded: 0
+  retained bytes stayed within the quota: True
+end: 2026-12-30T11:11:47Z  11:11:47 up 1 day,  2:06,  6 users,  load average: 3.81, 5.70, 7.23
+vmstat: mean CPU idle 79 per cent over 2 samples

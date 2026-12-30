@@ -5,7 +5,7 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <summary>
 /// Settings and limits for an <see cref="EfAuditReader{TContext}"/>. All settings have defaults. The reader reads, validates and
 /// copies them when it is created, so later changes to an instance have no effect. The constants also bound the arguments of each read:
-/// a value outside its bound is refused with <see cref="ArgumentOutOfRangeException"/> and never adjusted.
+/// a number or time range outside its bound is refused with <see cref="ArgumentOutOfRangeException"/> and never adjusted.
 /// </summary>
 public sealed class EfAuditReaderOptions
 {
@@ -53,15 +53,16 @@ public sealed class EfAuditReaderOptions
 
     /// <summary>
     /// The time one read may take, waiting included: positive and at most <see cref="LargestTimeoutSeconds"/> seconds. It is the
-    /// read's cancellation timer and, rounded up to whole seconds, its command timeout. On SQLite it does not interrupt a command
-    /// that has started.
+    /// read's cancellation timer and, rounded up to whole seconds, its command timeout. On SQLite it does not interrupt a statement
+    /// that is running: the timer is looked at again before each row.
     /// </summary>
     public TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 
     /// <summary>
-    /// Where the reader logs its warnings, or <see langword="null"/> (the default) for no logging. It warns for a refused read, an
-    /// integrity violation and a read over one second, never with anything of a request, a row, SQL text or an exception message.
-    /// Create it under the category <c>EccentricWare.Web3.Auditing</c> to filter the package's warnings together.
+    /// Where the reader logs its warnings, or <see langword="null"/> (the default) for no logging. It warns for a refused read (not
+    /// one the caller cancelled), an integrity violation and a read over one second, never with anything of a request, a row, SQL
+    /// text or an exception message. Create it under the category <c>EccentricWare.Web3.Auditing</c> to filter the package's warnings
+    /// together.
     /// </summary>
     public ILogger? Logger { get; init; }
 

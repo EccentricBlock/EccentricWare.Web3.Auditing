@@ -75,6 +75,15 @@ public sealed class EfAuditReaderBehaviourTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public void ReadsThatArriveTogether_AreNeverAdmittedBeyondTheLimit() =>
+        AdmissionBurst.AssertOneCallOfEveryBurstIsAdmitted(factory =>
+        {
+            EfAuditReader<AuditTestContext> reader = ReadHost.Reader(factory, new EfAuditReaderOptions { MaxConcurrentReads = 1, MaxWaitingReads = 0 });
+            return async () => (await reader.ReadEventAsync("tenant-a", "evt-000000", CancellationToken.None)).Status == AuditReadStatus.Saturated;
+        });
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task AReadBeyondBothLimits_IsSaturated_AndCreatesNoContext()
     {
         await using SqliteReadHost host = await SeededAsync(Token);
@@ -92,8 +101,7 @@ public sealed class EfAuditReaderBehaviourTests
 
             Assert.AreEqual(AuditReadStatus.Saturated, await StatusAsync(reader, Token));
             AuditEventPage validated = await reader.ReadEventAsync("tenant-a", "evt-000000", Token);
-            Assert.AreEqual(AuditReadStatus.Saturated, validated.Status);
-            Assert.IsEmpty(validated.Events);
+            PageAssert.Refused(AuditReadStatus.Saturated, validated);
             using AuditRowPage page = await reader.ReadRowsByTimeAsync("tenant-a", From, To, cancellationToken: Token);
             Assert.AreEqual(AuditReadStatus.Saturated, page.Status);
             Assert.AreEqual(2, factory.Creates, "a refused read creates no context");
@@ -218,8 +226,7 @@ public sealed class EfAuditReaderBehaviourTests
         await host.ExecuteAsync("ALTER TABLE web3_audit_events RENAME TO elsewhere", Token);
         using (AuditRowPage rows = await reader.ReadRowsByTimeAsync("tenant-a", From, To, cancellationToken: Token))
         {
-            Assert.AreEqual(AuditReadStatus.StorageUnavailable, rows.Status);
-            Assert.AreEqual(0, rows.Count);
+            PageAssert.Refused(AuditReadStatus.StorageUnavailable, rows);
         }
 
         Assert.AreEqual(AuditReadStatus.StorageUnavailable, (await reader.ReadEventAsync("tenant-a", "evt-000000", Token)).Status);

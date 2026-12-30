@@ -252,7 +252,7 @@ public sealed class EfAuditReaderArgumentTests
     public async Task AConversionDeclaredByItsProviderTypeAlone_IsRejectedToo()
     {
         await using SqliteReadHost host = new();
-        MappedFactory<ScopeAsBytes> scopeAsBytes = new(b => b.UseSqlite(host.ConnectionString));
+        MappedFactory<ScopeAsBytes> scopeAsBytes = new(b => b.UseSqlite(host.ConnectionString).AddInterceptors(new PragmaInterceptor("synchronous=EXTRA")));
         EfAuditWriter<MappedContext<ScopeAsBytes>> writer = new(scopeAsBytes, new EfAuditWriterOptions());
         Assert.AreEqual(AuditReceiptStatus.Committed, (await writer.WriteAsync(ReadEvents.Decision("tenant-a", Canary), Token)).Status);
 

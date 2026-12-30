@@ -28,14 +28,21 @@ internal readonly record struct AuditReadFilter(string Scope)
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Check <see cref="Status"/> first.</b> A refused read, one with any status but <see cref="AuditReadStatus.Success"/>, returns a
+/// page that says nothing about what is stored: <see cref="Count"/>, the indexer, <see cref="HasMore"/> and <see cref="NextCursor"/>
+/// throw <see cref="InvalidOperationException"/>, so that it cannot be taken for an empty result. A serialiser or a logger that reads
+/// every property of a refused page meets that exception too. <see cref="Dispose"/> works on every page.
+/// </para>
+/// <para>
 /// Reading a row after <see cref="Dispose"/> throws <see cref="ObjectDisposedException"/>. A span taken from a row before that is not
 /// revoked: never use one after the page is disposed, because the buffer then holds other data, possibly another scope's. Do not
 /// dispose a page while another thread reads it.
 /// </para>
 /// <para>
 /// The scope, and the event ID or operation ID that the query asked for, are compared with each stored row. <b>Every other value is
-/// stored text that nothing has validated</b>: whoever can update the table chooses it. A value that no row of this package can hold
-/// (a name outside its vocabulary, a number out of range, an identifier over 64 bytes) fails the read instead.
+/// stored text that nothing has validated</b>: whoever can update the table chooses it. Only its shape is checked: a name outside
+/// its vocabulary, a number out of range or an identifier that is empty or over 64 bytes, for example, fails the read instead. Which
+/// characters an identifier holds, and whether the values of a row go together, are not checked.
 /// </para>
 /// </remarks>
 public sealed class AuditRowPage : IDisposable, IAuditReadOutcome
@@ -76,6 +83,7 @@ public sealed class AuditRowPage : IDisposable, IAuditReadOutcome
     private Row[]? _rows;
     private int _used;
     private int _count;
+    private string? _nextCursor;
 
     // A refused read: no buffer.
     private AuditRowPage(AuditReadStatus status)
@@ -98,26 +106,45 @@ public sealed class AuditRowPage : IDisposable, IAuditReadOutcome
         Status = AuditReadStatus.Success;
     }
 
-    /// <summary>How the read ended. Check it before reading rows: a failed read has none.</summary>
+    /// <summary>How the read ended. Check it before anything else: what a refused page has to say of rows throws.</summary>
     public AuditReadStatus Status { get; }
 
-    /// <summary>The number of rows.</summary>
-    public int Count => _count;
+    /// <summary>The number of rows, 0 when no row matched.</summary>
+    /// <exception cref="InvalidOperationException">The read was refused: <see cref="Status"/> is not <see cref="AuditReadStatus.Success"/>.</exception>
+    public int Count
+    {
+        get
+        {
+            AuditReadRefusal.ThrowIfRefused(Status);
+            return _count;
+        }
+    }
 
     /// <summary>Whether more rows matched than the page holds.</summary>
+    /// <exception cref="InvalidOperationException">The read was refused: <see cref="Status"/> is not <see cref="AuditReadStatus.Success"/>.</exception>
     public bool HasMore => NextCursor is not null;
 
     /// <summary>The cursor for the next page, or <see langword="null"/> when <see cref="HasMore"/> is <see langword="false"/>.</summary>
-    public string? NextCursor { get; private set; }
+    /// <exception cref="InvalidOperationException">The read was refused: <see cref="Status"/> is not <see cref="AuditReadStatus.Success"/>.</exception>
+    public string? NextCursor
+    {
+        get
+        {
+            AuditReadRefusal.ThrowIfRefused(Status);
+            return _nextCursor;
+        }
+    }
 
     /// <summary>One row, valid until the page is disposed.</summary>
     /// <param name="index">The zero-based position of the row in the page.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative or not below <see cref="Count"/>.</exception>
     /// <exception cref="ObjectDisposedException">The page was disposed.</exception>
+    /// <exception cref="InvalidOperationException">The read was refused: <see cref="Status"/> is not <see cref="AuditReadStatus.Success"/>.</exception>
     public AuditRow this[int index]
     {
         get
         {
+            AuditReadRefusal.ThrowIfRefused(Status);
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _count);
             ObjectDisposedException.ThrowIf(_rows is null, this);
@@ -175,8 +202,8 @@ public sealed class AuditRowPage : IDisposable, IAuditReadOutcome
     {
         ref readonly Row row = ref RowAt(_count - 1);
         long position = order == AuditReadOrder.Time ? row.ObservedAt : row.ItemOrdinal;
-        NextCursor = AuditReadCursor.TryWrite(order, position, Encoding.UTF8.GetString(EventId(row)));
-        return NextCursor is not null;
+        _nextCursor = AuditReadCursor.TryWrite(order, position, Encoding.UTF8.GetString(EventId(row)));
+        return _nextCursor is not null;
     }
 
     // Whether every column of the row equals the member of the event, so the columns and the record tell one story.

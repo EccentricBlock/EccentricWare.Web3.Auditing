@@ -54,10 +54,9 @@ internal static class WriteSpike
     private static SpikeFactory Fresh(DbContextOptions<SpikeContext> options) => new(options);
 
     // The writer as it is, on a factory that builds its options once, over one database.
-    public static async Task BaselineAsync(Output output, string label, IDbContextFactory<SpikeContext> factory, bool sqlite)
+    public static async Task BaselineAsync(Output output, string label, IDbContextFactory<SpikeContext> factory, AuditReceiptStatus expected)
     {
         EfAuditWriter<SpikeContext> writer = new(factory, new EfAuditWriterOptions { WriterId = "ef:spike" });
-        AuditReceiptStatus expected = sqlite ? AuditReceiptStatus.Committed : AuditReceiptStatus.Accepted;
         Web3AuditEvent[] events = Events(1, 2000, label + "-w");
         Sample write = await Harness.MeasureAsync(async i =>
         {

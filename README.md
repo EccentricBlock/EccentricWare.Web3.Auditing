@@ -15,14 +15,14 @@ The package is the shared audit contract that the Chaindall host and the Securit
 - **Bounded memory writer.** Volatile, with counted eviction, for tests and routes that accept losing evidence.
 - **Log mirror.** A copy of each event to `ILogger` at a content level you choose, beside the writer that holds the evidence. Never COMMITTED, and its ACCEPTED means only that the logger call returned ([Logging](docs/logging.md)).
 - **Warnings, if you give a logger.** The JSONL writer, the EF Core writer and the reader warn about their own trouble, at most once a minute for each condition, with nothing of an event in the entry ([Logging](docs/logging.md#warnings-from-the-writers-and-the-reader)).
-- **Honest durability.** A writer claims the weakest level it can keep. Where the writer checks the settings that make a commit durable, only a passing check gives COMMITTED; where it makes no check (PostgreSQL by default, and any provider other than SQLite and PostgreSQL), COMMITTED rests on the host's assertion (`AssertDurableCommit`). Where the EF Core writer checks, it does so at every write. On SQLite: `synchronous` is FULL or EXTRA on its own connection, the journal mode is `delete`, `truncate`, `persist` or `wal`, and the database is a file. On PostgreSQL the check is opt-in (`StrictDurabilityCheck`, off by default): `synchronous_commit` is not `off` and `fsync` and `full_page_writes` are on, which says nothing about a replica. It cannot check the file system or the disk cache.
+- **Honest durability.** A writer claims the weakest level it can keep. Where the writer checks the settings that make a commit durable, only a passing check gives COMMITTED; where it makes no check (PostgreSQL by default, and any provider other than SQLite and PostgreSQL), COMMITTED rests on the host's assertion (`AssertDurableCommit`). Where the EF Core writer checks, it does so at every write. On SQLite: `synchronous` is FULL or EXTRA on its own connection (with a `delete` journal only EXTRA), the journal mode is `delete`, `truncate`, `persist` or `wal`, the database is a file, and the audit table is in that main database (not an attached one, and not shadowed by a `TEMP` table). On PostgreSQL the check is opt-in (`StrictDurabilityCheck`, off by default): `synchronous_commit` is not `off` and `fsync` and `full_page_writes` are on, which says nothing about a replica. It cannot check the file system or the disk cache.
 
 ## The writers at a glance
 
 | Writer | `Durability` | May return COMMITTED | Use it when |
 | --- | --- | --- | --- |
 | `JsonlAuditWriter` | `BestEffortPersistent` | No: ACCEPTED once the line is flushed to the operating system (not `fsync`ed) | You want evidence that outlives the process without a database. Start here. |
-| `EfAuditWriter<TContext>` | `Durable` | Yes, when its durability checks pass (SQLite: `synchronous` FULL or EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal`, a file database; PostgreSQL with `StrictDurabilityCheck`: `synchronous_commit` not `off`, `fsync` and `full_page_writes` on; it cannot check the file system or the disk cache), or, where it makes no check (PostgreSQL without that option, another provider), on the host's `AssertDurableCommit` alone; otherwise ACCEPTED | A route must not act without durable evidence. |
+| `EfAuditWriter<TContext>` | `Durable` | Yes, when its durability checks pass (SQLite: `synchronous` FULL or EXTRA, with a `delete` journal only EXTRA, a journal mode of `delete`, `truncate`, `persist` or `wal`, a main database that is a file and holds the audit table; PostgreSQL with `StrictDurabilityCheck`: `synchronous_commit` not `off`, `fsync` and `full_page_writes` on; it cannot check the file system or the disk cache), or, where it makes no check (PostgreSQL without that option, another provider), on the host's `AssertDurableCommit` alone; otherwise ACCEPTED | A route must not act without durable evidence. |
 | `MemoryAuditWriter` | `Volatile` | No | Tests, local inspection, or a route that accepts losing evidence. |
 | `LogMirrorAuditWriter` | `Volatile` | No: ACCEPTED once the logger call returned, which does not mean stored | You also want events in your logs. Never instead of one of the writers above. |
 
@@ -34,13 +34,13 @@ The EF Core table has [a reader](docs/reads.md); there is no read API for the JS
 
 ## Install
 
-Version 0.1.0 is published on nuget.org:
+Install the newest version on nuget.org:
 
 ```bash
-dotnet add package EccentricWare.Web3.Auditing --version 0.1.0
+dotnet add package EccentricWare.Web3.Auditing
 ```
 
-The source in this repository has [changes that are not in 0.1.0](docs/compatibility-and-versioning.md#after-010-not-in-the-published-package). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
+These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](docs/compatibility-and-versioning.md#in-020), and before you upgrade from it, [what a host must do](CHANGELOG.md#what-a-host-must-do). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
 
 ```bash
 dotnet add reference path/to/EccentricWare.Web3.Auditing/src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj
@@ -102,7 +102,7 @@ The receipt is ACCEPTED with reason `Retained`: the line is in the file, but the
 
 - **Gate every action on `IsCommittedFor`.** A route that must not act without durable evidence proceeds only when `receipt.IsCommittedFor(authoritativeWriterId, entry)` is true: a COMMITTED receipt, under the writer identity you configured, for exactly this event. ACCEPTED, FAILED, UNKNOWN and a missing receipt all withhold the action. `WriterId` and `Durability` are claims that catch misconfiguration, not proof. Take receipts only from the writer instance you hold. See [Requiring durable evidence](docs/durable-evidence.md) and [Concepts](docs/concepts.md#receipts).
 - **Keep the event and retry the same object.** A retry must be the same event. One rebuilt with a fresh `ObservedAt` is different content and comes back as a conflict. The audit key is the scope plus a host-minted event ID, never a client JSON-RPC ID.
-- **Invalid events throw, writes do not.** The `Web3AuditEvent` constructor rejects any field that breaks a rule. A writer reports what happened to one append through the receipt. See [Errors and outcomes](docs/errors-and-outcomes.md).
+- **Invalid events throw; run-time failures of a write are receipts.** The `Web3AuditEvent` constructor rejects any field that breaks a rule. A writer reports what happened to one append through the receipt, but a writer used wrongly still throws: a disposed JSONL writer, or an EF Core write inside a `TransactionScope` or through a context that has a transaction or unsaved changes or is enlisted in a `System.Transactions` transaction. See [Errors and outcomes](docs/errors-and-outcomes.md).
 - **Stored data is deliberately thin.** Identifiers pass an allowlist and a backstop that catches long hexadecimal runs and credential-like markers. The backstop is a typo guard, not a security control. Do not put personal data in identifiers. See [Privacy and data handling](docs/privacy-and-data-handling.md).
 - **Know each writer's limits.** The memory writer evicts the oldest events at its limits and counts them. The JSONL writer expires old files by age and quota and can hold the same event twice. The EF Core writer needs the host's own context, factory and migrations. Each page states what its writer can and cannot claim.
 
@@ -126,6 +126,8 @@ The [documentation index](docs/README.md) lists every page. The ones you will wa
 | [Troubleshooting](docs/troubleshooting.md) | Why an event was rejected or a write conflicted |
 | [Implementing a writer](docs/implementing-a-writer.md) | Writing your own writer against the contract |
 | [Package README](src/EccentricWare.Web3.Auditing/README.md) | The short consumer contract |
+| [Changelog](CHANGELOG.md) | What each version changes, and what a host must do |
+| [Security policy](SECURITY.md) | How to report a vulnerability, and which versions are supported |
 
 ## Build and test
 
@@ -150,7 +152,7 @@ Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use r
 
 ## Status and compatibility
 
-Version 0.1.0, set once in `Directory.Build.props`, targeting `net10.0`. 0.1.0 was released on 28 December 2026 and is on nuget.org; the source has changed since, under the same version number. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0. Tagging, publishing, releasing and the number of the next version are the maintainer's decision. [Compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes, those after 0.1.0 among them.
+Version 0.2.0, set once in `Directory.Build.props`, targeting `net10.0`. The first release, 0.1.0, was published on 28 December 2026, and nuget.org lists the versions that are published. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0. Tagging, publishing, releasing and version numbers are the maintainer's decision. The [changelog](CHANGELOG.md) records what each version changes, and [compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes in full.
 
 ## Contributing
 

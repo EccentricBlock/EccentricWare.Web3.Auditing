@@ -1,6 +1,6 @@
 # EccentricWare.Web3.Auditing documentation
 
-Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. Version 0.1.0 is published on nuget.org. These pages describe the source in this repository, which has [changes that are not in 0.1.0](compatibility-and-versioning.md#after-010-not-in-the-published-package).
+Documentation for `EccentricWare.Web3.Auditing`: an immutable, validated audit event, a receipt bound to the exact event, an `IAuditWriter`, a JSONL file writer, an EF Core writer and reader, a bounded in-memory writer and a log mirror writer. The package depends on `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` and `Microsoft.Extensions.Logging.Abstractions`. These pages describe version 0.2.0; [what it changes](compatibility-and-versioning.md#in-020) from 0.1.0, the first release, is in one section, and the [changelog](../CHANGELOG.md) says what a host must do. nuget.org lists the versions that are published. To report a vulnerability, see the [security policy](../SECURITY.md).
 
 Naming: prose writes receipt statuses in capitals (COMMITTED, ACCEPTED, FAILED, UNKNOWN) and code uses the enum names (`Committed`, `Accepted`, `Failed`, `Unknown`).
 
@@ -44,7 +44,7 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 
 ## What the tests check in these pages
 
-`DocumentationTests` (in several files), `DocSampleTests` and `WriterSwitchingTests` check exactly this, and nothing else about the prose.
+`DocumentationTests` (in several files), `DocSampleTests`, `EfMigrationSampleTests`, `DocumentedLimitTests`, `DocumentedPostgresLimitTests` and `WriterSwitchingTests` check exactly this, and nothing else about the prose.
 
 **Samples and fences**
 
@@ -55,7 +55,8 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 
 **Links and structure**
 
-- Every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main` resolves to a local file and, where it names one, to a heading in it. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path.
+- Every relative link resolves to a file and, where it names one, to a heading. An absolute link into this repository's `blob/main`, or into its files at the tag of the project version (`blob/v<version>`), resolves to a local file and, where it names one, to a heading in it. No link may point into a git-ignored local folder (`deps/`, `docs/specs`, `scratchpad/`), tested on the repository-relative path.
+- Every link from the package README into this repository names the tag of the project version (`ThePackageReadmesRepositoryLinks_AllNameTheTagOfTheProjectVersion`), and the changelog has a section for that version (`TheChangelog_HasASectionForTheProjectVersion`).
 - Every page under `docs/` is linked from this index (found by glob, except `docs/performance-data/`).
 - A fixed set of expected pages exists (`TheExpectedDocumentationSet_Exists`), and the roadmap exists, is linked from the entry document and the decision log and keeps its R-1 item.
 - No page contains a local path (a Unix home, user, temporary or mounted path, a tilde path, a Windows drive or user path, a file URL), an attribution or generated-by statement (a co-author trailer, a statement that a tool produced the text, a model or vendor name) or an emoji (`Documents_ContainNoLocalPathsOrAttributionOrEmoji`, with its patterns listed in the test).
@@ -75,7 +76,9 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 - Every numbered or named pair of SQLite `synchronous` levels in any page is the pair that gives COMMITTED or the pair that gives ACCEPTED when the EF Core writer is run on a file at each level (`TheSynchronousLevelsThePagesName_AreExactlyTheOnesThatGiveCommitted_AndTheOthersGiveAccepted`).
 - The EF Core writer page's durability table names exactly the journal modes the writer treats as crash safe (`TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe`), and exactly the settings and values it treats as durable on PostgreSQL (`TheEfDurabilityTable_NamesExactlyTheSettingsTheWriterTreatsAsDurableOnPostgreSql`).
 - The credential markers listed in the privacy page are exactly the ones in code, and each is rejected in an identifier and accepted in a code (`TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode`).
-- The blank-looking letters that the event reference lists as a known limit are accepted today (`TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`), so a change to the rule also forces the page to change.
+- The blank-looking characters that the event reference names, the four Hangul filler letters among them, are rejected (`TheBlankLookingCharacters_TheEventReferenceNames_AreRejected`).
+- The package README's list of public types names exactly the types the library exports (`ThePackageReadmesPublicTypeList_NamesExactlyTheExportedTypes`), and the counts of identifiers and codes one event can carry in the privacy page are the ones the constructor and the constants give (`ThePrivacyPagesFreeDataCounts_AreTheOnesTheConstructorAndTheConstantsGive`).
+- `DocumentedLimitTests` and `DocumentedPostgresLimitTests` run some of the known limits that the writer, reader and migration pages state, against the real writers, reader and migration helper. They do not read the pages.
 - The order-of-checks table in [Switching writers](concepts.md#switching-writers) and the rules in [Combining the JSONL and EF Core writers](durable-evidence.md#combining-the-jsonl-and-ef-core-writers) describe behaviour that `WriterSwitchingTests` runs against the real writers; the table text itself is not read by a test. A context with no provider throws `InvalidOperationException` through the returned task, as the errors page says.
 - Every raw data file the [performance](performance.md) page names exists in `docs/performance-data/`, and a name with a star matches at least one file (`EveryRawDataFile_ThePerformancePageNames_ExistsInThePerformanceDataFolder`). The figures themselves are not checked.
 
