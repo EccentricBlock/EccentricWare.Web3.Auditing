@@ -1,1 +1,3 @@
 #nullable enable
+EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.IntegrityViolations.get -> long
+EccentricWare.Web3.Auditing.LogMirrorAuditWriter.LoggingFailures.get -> long

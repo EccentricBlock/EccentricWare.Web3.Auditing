@@ -60,7 +60,7 @@ Set `Logger` in its options ([Logging](logging.md#warnings-from-the-writers-and-
 
 ## Why does the log mirror answer UNKNOWN?
 
-The logger or one of its providers threw, so the writer cannot tell whether the entry was emitted. The exception does not reach the caller: look for the failure in the provider's own diagnostics.
+The logger or one of its providers threw, so the writer cannot tell whether the entry was emitted. The exception does not reach the caller: look for the failure in the provider's own diagnostics. From version 0.2.0 `LogMirrorAuditWriter.LoggingFailures` counts these writes ([Logging](logging.md#receipts)).
 
 ## Why does my log show a type name instead of the finding codes?
 
@@ -162,7 +162,7 @@ It is a misconfiguration, and the message says which: an ambient `TransactionSco
 
 ### Why `IntegrityViolation`?
 
-The database returned a row that does not match the request byte for byte. The usual cause is a column of the table with a case-insensitive or non-deterministic collation, which equates two scopes or two IDs. Nothing of the page is returned. Give `scope`, `event_id` and `operation_id` a collation that compares ordinally ([isolation](reads.md#scope-isolation)).
+The database returned a row that does not match the request byte for byte. The usual cause is a column of the table with a case-insensitive or non-deterministic collation, which equates two scopes or two IDs. Nothing of the page is returned. Give `scope`, `event_id` and `operation_id` a collation that compares ordinally ([isolation](reads.md#scope-isolation)). From version 0.2.0 the reader's `IntegrityViolations` property says how many reads have met such a row.
 
 ### Why `CorruptRecord` for a row the writer stored?
 

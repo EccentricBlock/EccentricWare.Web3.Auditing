@@ -310,7 +310,7 @@ public sealed partial class DocumentationTests
     public void TheReadsPage_NamesEveryQueryTheReaderHas_AndNoOther()
     {
         string[] documented = [.. TableRows("docs/reads.md", "| Query | Rows | Validated events | Order |").SelectMany(r => new[] { r[1].Trim('`'), r[2].Trim('`') }).Order(StringComparer.Ordinal)];
-        string[] actual = [.. typeof(EfAuditReader<>).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).Order(StringComparer.Ordinal)];
+        string[] actual = [.. typeof(EfAuditReader<>).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(m => !m.IsSpecialName).Select(m => m.Name).Order(StringComparer.Ordinal)];
 
         CollectionAssert.AreEqual(actual, documented);
     }

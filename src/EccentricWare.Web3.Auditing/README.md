@@ -123,7 +123,7 @@ The table is checked against the constants in code. The writer defaults are tria
 
 ## Deferred
 
-Integrity checkpoints and signing, the Security engine and its projection, RPC adapters, host integration, EF Core statistics, a durability check for providers other than SQLite and PostgreSQL, a package-owned `DbContext` or applied migration, and a read API for the JSONL files are not in this package. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/v0.2.0/docs/deferred-and-compatibility.md).
+Integrity checkpoints and signing, the Security engine and its projection, RPC adapters, host integration, EF Core statistics (the reader only counts integrity violations, in `IntegrityViolations`), a durability check for providers other than SQLite and PostgreSQL, a package-owned `DbContext` or applied migration, and a read API for the JSONL files are not in this package. See [deferred features](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/v0.2.0/docs/deferred-and-compatibility.md).
 
 ## More documentation
 

@@ -93,6 +93,57 @@ public sealed class EfAuditReaderIsolationTests
         PageAssert.Refused(AuditReadStatus.IntegrityViolation, validated);
     }
 
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task IntegrityViolations_CountsEveryReadThatMetAForeignRow_AndNoOtherOutcome()
+    {
+        await using SqliteReadHost host = new(script => script.Replace("\"scope\" TEXT NOT NULL", "\"scope\" TEXT NOT NULL COLLATE NOCASE", StringComparison.Ordinal));
+        await host.SeedAsync([ReadEvents.Decision("acme", "evt-1", at: 1, operationId: "op-1")], Token);
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        EfAuditReader<AuditTestContext> other = host.Reader();
+        DateTimeOffset from = ReadEvents.At(0);
+        DateTimeOffset to = ReadEvents.At(100);
+
+        // A row that matches, no row at all, a refused cursor and a cancelled read are no violation.
+        using (AuditRowPage own = await reader.ReadRowAsync("acme", "evt-1", Token))
+        {
+            Assert.AreEqual(1, own.Count);
+        }
+
+        Assert.IsEmpty((await reader.ReadEventAsync("acme", "evt-none", Token)).Events);
+        Assert.AreEqual(AuditReadStatus.InvalidCursor, (await reader.ReadEventsByTimeAsync("acme", from, to, cursor: "no", cancellationToken: Token)).Status);
+        Assert.AreEqual(AuditReadStatus.Cancelled, (await reader.ReadEventAsync("acme", "evt-1", new CancellationToken(canceled: true))).Status);
+        Assert.AreEqual(0L, reader.IntegrityViolations);
+
+        // The database gives the other spelling the row, in each of the six queries: one violation a read.
+        using (AuditRowPage point = await reader.ReadRowAsync("Acme", "evt-1", Token))
+        {
+            PageAssert.Refused(AuditReadStatus.IntegrityViolation, point);
+        }
+
+        Assert.AreEqual(1L, reader.IntegrityViolations);
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, await reader.ReadEventAsync("Acme", "evt-1", Token));
+        using (AuditRowPage rows = await reader.ReadRowsByOperationAsync("Acme", "op-1", cancellationToken: Token))
+        {
+            PageAssert.Refused(AuditReadStatus.IntegrityViolation, rows);
+        }
+
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, await reader.ReadEventsByOperationAsync("Acme", "op-1", cancellationToken: Token));
+        using (AuditRowPage rows = await reader.ReadRowsByTimeAsync("Acme", from, to, cancellationToken: Token))
+        {
+            PageAssert.Refused(AuditReadStatus.IntegrityViolation, rows);
+        }
+
+        PageAssert.Refused(AuditReadStatus.IntegrityViolation, await reader.ReadEventsByTimeAsync("Acme", from, to, cancellationToken: Token));
+        Assert.AreEqual(6L, reader.IntegrityViolations);
+
+        // Another refusal that a stored row causes is not counted, and each reader counts its own.
+        Assert.AreEqual(1, await host.ExecuteAsync("UPDATE web3_audit_events SET schema_version = 2", Token));
+        Assert.AreEqual(AuditReadStatus.UnsupportedSchemaVersion, (await reader.ReadEventAsync("acme", "evt-1", Token)).Status);
+        Assert.AreEqual(6L, reader.IntegrityViolations);
+        Assert.AreEqual(0L, other.IntegrityViolations);
+    }
+
     // Returns the other strings of the pairs that the database equates.
     private async Task<List<string>> IsolationAsync(ReadHost host, Func<string, string, Task<bool>> equates)
     {

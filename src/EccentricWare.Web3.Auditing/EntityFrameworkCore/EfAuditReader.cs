@@ -59,7 +59,7 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// a minute for each. The logger runs on the calling thread, after the read has given back its admission place and its connection,
 /// so a stuck one holds up its own caller, with the page it is about to receive, and no other read. A failing logger changes no
 /// outcome. No entry holds anything of a request, a row or an exception message. Only a read that starts while warnings are enabled
-/// is timed and logged.
+/// is timed and logged. Integrity violations are also counted, with or without a logger (<see cref="IntegrityViolations"/>).
 /// </para>
 /// </remarks>
 /// <typeparam name="TContext">The host's context type. Its model must include <see cref="Web3AuditRecord"/>.</typeparam>
@@ -121,10 +121,17 @@ public sealed class EfAuditReader<
         _log = logger is null ? null : new EfReaderLog(logger, options.TimeProvider);
     }
 
-    // For tests: the reads admitted and not finished, and the rows refused because the database matched them and the bytes did not.
-    internal int InFlightReads => _admission.Inside;
+    /// <summary>
+    /// The reads in which the database returned a row that does not match the request exactly, since this reader was created. Each
+    /// such read is refused as <see cref="AuditReadStatus.IntegrityViolation"/>. A value above zero means that a column's collation
+    /// equates strings that differ, or that something changed a stored row: look into it. It is counted with or without
+    /// <see cref="EfAuditReaderOptions.Logger"/>, every time and not once a minute as the warning is. No other refusal is counted.
+    /// The count belongs to this instance, only grows, and may be read from any thread.
+    /// </summary>
+    public long IntegrityViolations => Interlocked.Read(ref _integrityViolations);
 
-    internal long IntegrityViolations => Interlocked.Read(ref _integrityViolations);
+    // For tests: the reads admitted and not finished.
+    internal int InFlightReads => _admission.Inside;
 
     /// <summary>Reads one event as a row, by scope and event ID.</summary>
     /// <param name="scope">The trusted scope. It must satisfy the identifier rule of <see cref="Web3AuditEvent"/>.</param>

@@ -319,6 +319,32 @@ public sealed class LogMirrorAuditWriterTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public async Task LoggingFailures_CountsEveryWriteTheLoggerThrewIn_AndNoOtherOutcome()
+    {
+        CapturingLogger log = new() { MinimumLevel = LogLevel.Warning };
+        LogMirrorAuditWriter writer = Mirror(log);
+        LogMirrorAuditWriter other = Mirror(log);
+        Web3AuditEvent entry = TestEvents.Decision("evt-1");
+
+        // A category that is not enabled, a cancelled token and a write that succeeds are no failure of the logger.
+        Assert.AreEqual(AuditReceiptReason.StorageUnavailable, (await writer.WriteAsync(entry, CancellationToken.None)).Reason);
+        Assert.AreEqual(AuditReceiptReason.Cancelled, (await writer.WriteAsync(entry, new CancellationToken(canceled: true))).Reason);
+        log.MinimumLevel = LogLevel.Information;
+        Assert.AreEqual(AuditReceiptStatus.Accepted, (await writer.WriteAsync(entry, CancellationToken.None)).Status);
+        Assert.AreEqual(0L, writer.LoggingFailures);
+
+        log.ThrowOnLog = new InvalidOperationException("sink failed");
+        for (int i = 1; i <= 3; i++)
+        {
+            Assert.AreEqual(AuditReceiptStatus.Unknown, (await writer.WriteAsync(entry, CancellationToken.None)).Status);
+            Assert.AreEqual(i, writer.LoggingFailures);
+        }
+
+        Assert.AreEqual(0L, other.LoggingFailures, "each writer counts its own");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task AProviderThatThrows_UnderARealLoggerFactory_IsUnknown()
     {
         foreach (bool fromIsEnabled in new[] { false, true })

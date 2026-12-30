@@ -27,7 +27,8 @@ namespace EccentricWare.Web3.Auditing;
 /// </para>
 /// <para>
 /// A write is synchronous: the logger runs on the caller's thread and the returned value task is already complete. A provider that
-/// blocks, blocks the caller. There is no queue, timer or thread of the writer's own, and no log scope is opened.
+/// blocks, blocks the caller. There is no queue, timer or thread of the writer's own, and no log scope is opened. A logger that
+/// throws gives an UNKNOWN receipt and is counted (<see cref="LoggingFailures"/>).
 /// </para>
 /// <para>
 /// What an entry holds is fixed by <see cref="LogMirrorContent"/>. The message templates are constants and every value is a
@@ -80,8 +81,14 @@ public sealed partial class LogMirrorAuditWriter : IAuditWriter
     /// </summary>
     public AuditWriterDurability Durability => AuditWriterDurability.Volatile;
 
-    // The writes in which the logger or a provider threw. Tests read it; nothing public counts it.
-    internal long LoggingFailures => Interlocked.Read(ref _loggingFailures);
+    /// <summary>
+    /// The writes in which the logger or a provider threw, since this writer was created. Each was answered
+    /// <see cref="AuditReceiptStatus.Unknown"/>, so the entry may be missing from the log. The writer logs nothing about them, so
+    /// this count and those receipts are how a host finds a failing sink. It does not count an entry that the pipeline filtered,
+    /// sampled or dropped without throwing, nor a write refused because <see cref="LogLevel.Information"/> is not enabled. The
+    /// count belongs to this instance, only grows, and may be read from any thread.
+    /// </summary>
+    public long LoggingFailures => Interlocked.Read(ref _loggingFailures);
 
     /// <summary>
     /// Hands the event to the logger and returns one receipt. The call is synchronous and returns a completed

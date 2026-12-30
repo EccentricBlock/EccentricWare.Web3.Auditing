@@ -833,6 +833,17 @@ The three copies of the admission counter are now `AdmissionGate`, and the write
 
 The last three ran the EF Core and diagnostics tests that need no container.
 
+### The two public counts, for 0.2.0
+
+The two public-surface tests failed while the properties were internal. Checked on 30 December 2026 on Linux, one edit at a time, with the two counting tests. The atomicity of the two increments (`Interlocked`) is held by review.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the reader counts every refusal that a row causes | `IntegrityViolations_CountsEveryReadThatMetAForeignRow_AndNoOtherOutcome` |
+| a violation in a page of rows, or of events, not counted (two edits) | the same |
+| a logging failure not counted | `LoggingFailures_CountsEveryWriteTheLoggerThrewIn_AndNoOtherOutcome` |
+| a write refused for a disabled level counted | the same |
+
 ### Diagnostics mutations, after review
 
 The review found that the reader and the EF writer logged while they held a place, that the exception of a failed save was kept while warnings were disabled, and that the allocation test could not fail for logging. Checked in the same way on the fixed code, with the filter `Diagnostics` and `LogSignal`; all 18 were killed. The edits of the table above were then run again on the fixed code, moved to where the code now is.
@@ -1124,7 +1135,9 @@ Checked on 30 December 2026 on Linux, one edit at a time in a scratch copy, rebu
 
 `dotnet pack` compares the public API of the packed library with the 0.1.0 package from nuget.org, which restore downloads. NuGet takes it from the global packages folder when that already holds version 0.1.0, and a package of that number built before the release is not the published one, so use an empty folder (`NUGET_PACKAGES`) where one may exist. A CI runner starts with none.
 
-Checked by hand on 29 December 2026, SDK 10.0.116, in a throwaway clone with an empty packages folder, in the order of `ci.yml`: `dotnet restore` downloaded the signed 0.1.0 package (commit `de2fc20`), `dotnet build --no-restore` had no warning, and `dotnet pack --no-build` reported that no breaking change was found. With `-p:EnableStrictModeForBaselineValidation=true`, which also reports additions, the one finding was the assembly version (CP0003), so the public API is that of 0.1.0.
+Checked by hand on 29 December 2026, SDK 10.0.116, in a throwaway clone with an empty packages folder, in the order of `ci.yml`: `dotnet restore` downloaded the signed 0.1.0 package (commit `de2fc20`), `dotnet build --no-restore` had no warning, and `dotnet pack --no-build` reported that no breaking change was found. With `-p:EnableStrictModeForBaselineValidation=true`, which also reports additions, the one finding was the assembly version (CP0003), so the public API was then that of 0.1.0.
+
+Checked again on 30 December 2026 in the same way (empty packages folder, a copy of the tree, the library project only), after 0.2.0 gained the properties `EfAuditReader<TContext>.IntegrityViolations` and `LogMirrorAuditWriter.LoggingFailures`: the pack passed, and in strict mode the findings were those two additions (CP0002, on the packed library and not on the baseline) and the assembly version (CP0003). So the public API is that of 0.1.0 and the two properties.
 
 Each mutation below changed the code and the `PublicAPI.Shipped.txt` line together, built with no warning and was then packed. The parameter-name rule (`ApiCompatEnableRuleCannotChangeParameterName`) is off unless set.
 

@@ -4,7 +4,7 @@ What each version of `EccentricWare.Web3.Auditing` changes, newest first. nuget.
 
 ## 0.2.0
 
-The public API, the canonical record, the schema version and the audit table are those of 0.1.0, so upgrading is a new package reference, with no migration. What changes is behaviour, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
+The canonical record, the schema version and the audit table are those of 0.1.0, and the public API only gains two read-only properties, so upgrading is a new package reference, with no migration. What else changes is behaviour, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
 
 ### What a host must do
 
@@ -21,6 +21,11 @@ The public API, the canonical record, the schema version and the audit table are
 - **Make sure the process can read an existing JSONL lock file.** The JSONL writer now opens `.audit.lock` for reading and writing, and its constructor throws `UnauthorizedAccessException` for one that the process may not read.
 - **Expect a new warning if you alert on warnings.** With a `Logger` set, the JSONL writer logs `JsonlQuotaDeleted` (2003) when its quota deletes a file, which is routine where the quota is the retention policy ([Logging](docs/logging.md#quota-deletion)).
 - **Check log sinks that read a list field of the log mirror.** At the `Full` level the three list fields are no longer `ImmutableArray<string>`.
+
+### Added
+
+- `EfAuditReader<TContext>.IntegrityViolations`: how many reads the database answered with a row that does not match the request ([scope isolation](docs/reads.md#scope-isolation)).
+- `LogMirrorAuditWriter.LoggingFailures`: how many writes the logger or a provider threw in, each answered UNKNOWN ([Logging](docs/logging.md#receipts)).
 
 ### Changed
 
