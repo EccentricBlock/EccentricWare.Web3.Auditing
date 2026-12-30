@@ -1002,6 +1002,42 @@ public sealed class EfAuditWriterPostgresDurabilityTests
         Assert.HasCount(rows, await pg.RecordsAsync(Token));
     }
 
+    private sealed class SwallowsTheConcurrencyError : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult> ThrowingConcurrencyExceptionAsync(ConcurrencyExceptionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(InterceptionResult.Suppress());
+    }
+
+    // EF Core sees that PostgreSQL inserted no row and raises a concurrency error, so the write is resolved by the read. An
+    // interceptor of the host's that suppresses the error leaves a save that reports the row written: the blind spot on the EF page.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow("a trigger", false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow("a trigger", true, AuditReceiptStatus.Committed, AuditReceiptReason.Retained)]
+    [DataRow("a rule", false, AuditReceiptStatus.Unknown, AuditReceiptReason.None)]
+    [DataRow("a rule", true, AuditReceiptStatus.Committed, AuditReceiptReason.Retained)]
+    public async Task ADroppedInsert_IsUnknown_UnlessAnInterceptorSuppressesTheConcurrencyError(string what, bool suppressed, AuditReceiptStatus status, AuditReceiptReason reason)
+    {
+        await using PostgresScope pg = await OwnDatabaseAsync();
+        if (what == "a rule")
+        {
+            await pg.QueryAsync("CREATE RULE drop_row AS ON INSERT TO web3_audit_events DO INSTEAD NOTHING", Token);
+        }
+        else
+        {
+            await pg.QueryAsync("CREATE FUNCTION drop_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$", Token);
+            await pg.QueryAsync("CREATE TRIGGER drop_row BEFORE INSERT ON web3_audit_events FOR EACH ROW EXECUTE FUNCTION drop_row()", Token);
+        }
+
+        IInterceptor[] host = suppressed ? [new SwallowsTheConcurrencyError()] : [];
+        EfAuditWriter<AuditTestContext> writer = new(pg.NewFactory(b => b.AddInterceptors(host)), Strict());
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token);
+
+        Assert.AreEqual((status, reason), Of(receipt));
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
+    }
+
     // The provider reads its own reader type to see what an INSERT did, so a suppressed command is not taken for a stored row here.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]

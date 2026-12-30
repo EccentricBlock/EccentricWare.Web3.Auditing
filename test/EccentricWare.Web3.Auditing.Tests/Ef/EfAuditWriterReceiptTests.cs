@@ -845,6 +845,36 @@ public sealed class EfAuditWriterReceiptTests
         AssertOnlyTheKeptBusinessRow(file);
     }
 
+    // The check runs change detection, which runs code of the host's. What that throws is treated like the rest of the context's
+    // first use: an InvalidOperationException stays loud, anything else stored nothing and is a receipt.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AChangeDetectionThatThrows_StoresNothing(bool misconfiguration)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        TestContextFactory factory = file.NewFactory();
+        factory.OnCreated = context => context.ChangeTracker.DetectingAllChanges += (_, _) =>
+            throw (misconfiguration ? new InvalidOperationException("injected") : new TimeoutException("injected"));
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+
+        Task<AuditReceipt> write = writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask();
+
+        if (misconfiguration)
+        {
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => write);
+        }
+        else
+        {
+            AuditReceipt receipt = await write;
+            Assert.AreEqual((AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable), (receipt.Status, receipt.Reason));
+        }
+
+        Assert.AreEqual(1, factory.Creates, "no resolution read: nothing was sent");
+        Assert.AreEqual(0, file.RowCount());
+    }
+
     private sealed class AddsABusinessRow : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)

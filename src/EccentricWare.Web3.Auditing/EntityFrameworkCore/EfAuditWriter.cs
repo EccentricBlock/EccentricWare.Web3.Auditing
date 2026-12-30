@@ -42,7 +42,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <b>Code of the host's on the context can make a receipt claim a row that is not there.</b> A save interceptor that suppresses
 /// the save and reports rows written, or deletes the row after it, on any provider, or a command interceptor that suppresses the
 /// INSERT (seen on SQLite), leaves no row while the save still looks successful. So does a <c>SaveChangesAsync</c> of the context's
-/// own, or a result changed by an interceptor, that reports a row it did not write. With the strict PostgreSQL check, code that runs in the writer's
+/// own, or a result changed by an interceptor, that reports a row it did not write. The number is EF Core's report and not the
+/// database's count of rows: a SQLite trigger that drops the INSERT without an error is not seen, nor is a PostgreSQL trigger or
+/// rule that does so when an interceptor suppresses EF Core's concurrency error. With the strict PostgreSQL check, code that runs in the writer's
 /// transaction and ends it and begins another, or rolls back to a savepoint of its own taken before the INSERT, does the same, as
 /// does a commit interceptor that suppresses the COMMIT or aborts the transaction quietly. The writer detects none of these:
 /// register no such interceptor on the audit context.

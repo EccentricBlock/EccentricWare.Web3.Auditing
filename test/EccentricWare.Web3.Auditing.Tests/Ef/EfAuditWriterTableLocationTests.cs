@@ -171,6 +171,21 @@ public sealed class EfAuditWriterTableLocationTests
         Assert.AreEqual((0L, 1L), (main.RowCount(), aux.RowCount()));
     }
 
+    // A blind spot, stated on the EF page: SQLite drops the row without an error, and EF Core's INSERT reports it written.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ATriggerOfTheHosts_ThatDropsTheInsertWithoutAnError_IsNotSeen()
+    {
+        using SqliteFile main = new SqliteFile().CreateSchema();
+
+        await AssertReceipts(
+            AuditReceiptStatus.Committed,
+            NewWriter(Factory(main, $"CREATE TEMP TRIGGER drop_row BEFORE INSERT ON main.{Table} BEGIN SELECT RAISE(IGNORE); END")),
+            retry: false);
+
+        Assert.AreEqual(0, main.RowCount());
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     [DataRow(false, AuditReceiptStatus.Committed)]

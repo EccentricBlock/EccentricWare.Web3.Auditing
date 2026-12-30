@@ -332,7 +332,7 @@ Checked on 29 December 2026, one edit to the writer at a time, against `EfAuditW
 
 ### Unsaved changes on the factory's context
 
-Checked on 29 December 2026. On the writer without the check, the four rows of `AContextWithChangesThatAreNotSaved_IsDisposedAndRejected_BeforeAnythingIsStored` (added, modified, not yet detected, deleted) failed: no exception, and the change was committed. The two rows of `AContextThatOnlyTracksWhatTheSaveWouldNotWrite_IsUsed` hold behaviour that does not change: both failed with `ChangeTracker.Entries().Any()` in place of `HasChanges()`, and the second with a `DetectChanges()` call before it.
+Checked on 29 December 2026. On the writer without the check, the four rows of `AContextWithChangesThatAreNotSaved_IsDisposedAndRejected_BeforeAnythingIsStored` (added, modified, not yet detected, deleted) failed: no exception, and the change was committed. The two rows of `AContextThatOnlyTracksWhatTheSaveWouldNotWrite_IsUsed` hold behaviour that does not change: both failed with `ChangeTracker.Entries().Any()` in place of `HasChanges()`, and the second with a `DetectChanges()` call before it. Both rows of `AChangeDetectionThatThrows_StoresNothing` failed without the check. `ATriggerOfTheHosts_ThatDropsTheInsertWithoutAnError_IsNotSeen` and `ADroppedInsert_IsUnknown_UnlessAnInterceptorSuppressesTheConcurrencyError` pin limits of the zero-row rule and hold behaviour that does not change.
 
 ### A save that reports no row written
 

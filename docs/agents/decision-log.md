@@ -927,17 +927,17 @@ Choices made within that decision, awaiting confirmation: the third of the write
 
 ## Decided by the maintainer: a context with unsaved changes is refused
 
-Binding. Provenance: the maintainer's instruction of 29 December 2026, which asked for this improvement to be implemented.
+Binding. Provenance: the maintainer's instruction of 29 December 2026, "Also implement the best improvements and bump the version to v0.2.0"; this was one of the improvements chosen.
 
 | Decision | Reason and consequence |
 | --- | --- |
 | **The EF Core writer refuses, with `InvalidOperationException`, a factory context that has changes that are not saved,** before anything is added to it. Unchanged tracked entities are accepted. | The audit save writes everything the context tracks, so a pending change of the host's was committed with the audit row, outside the host's own save and whatever the host later decided. A clean context was already required, and was checked for transactions only. A misconfiguration, so it throws and is not a receipt, like the transaction cases. |
 
-Choices made within that instruction, awaiting confirmation: the test is `ChangeTracker.HasChanges()`, which detects changes first exactly when `SaveChanges` would (`AutoDetectChangesEnabled`), so it refuses what the save would write and no more; counting entries would also refuse harmless unchanged entities. It is made with the transaction and model checks, at the writer's first use of the context, and not again after the connection is opened or after an interceptor has run: an interceptor that adds an outbox row during the save is a use that works today and keeps working. Cost, measured once on 29 December 2026 over 500 SQLite writes in each of three rounds: 31,024 to 31,048 bytes allocated per write with a pooled factory and 69,395 to 69,419 with a factory that makes each context anew.
+Choices made within that instruction, awaiting confirmation: the test is `ChangeTracker.HasChanges()`, which detects changes first exactly when `SaveChanges` would (`AutoDetectChangesEnabled`), so it refuses what the save would write and no more (a change that code of the host's detects only during the save, with detection off, is not refused); counting entries would also refuse harmless unchanged entities. It is made with the transaction and model checks, at the writer's first use of the context, and not again after the connection is opened or after an interceptor has run: an interceptor that adds an outbox row during the save is a use that works today and keeps working. Cost, measured once on 29 December 2026 over 500 SQLite writes in each of three rounds: 31,024 to 31,048 bytes allocated per write with a pooled factory and 69,395 to 69,419 with a factory that makes each context anew.
 
 ## Decided by the maintainer: a save that reports no row written is not COMMITTED
 
-Binding. Provenance: the maintainer's instruction of 29 December 2026, which asked for this improvement to be implemented.
+Binding. Provenance: the maintainer's instruction of 29 December 2026, "Also implement the best improvements and bump the version to v0.2.0"; this was one of the improvements chosen.
 
 | Decision | Reason and consequence |
 | --- | --- |
