@@ -50,13 +50,19 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// register no such interceptor on the audit context.
 /// </para>
 /// <para>
+/// <b>Nor are these seen.</b> A transaction that code of the host's begins in plain SQL on the connection and leaves open takes
+/// the row with it, and so does, on PostgreSQL, the rollback of a transaction that the ADO.NET connection was enlisted in without
+/// <c>Database.EnlistTransaction</c>; the strict PostgreSQL check refuses both. An interceptor that rewrites the row stores
+/// something other than the event, and a resolution read then compares with the rewritten record.
+/// </para>
+/// <para>
 /// <b>Uncertain saves are resolved once.</b> Any exception from the save or, with the strict PostgreSQL check, from its COMMIT (a
 /// primary key violation, a timeout, a lost connection, cancellation after the save began), and a save that returns but reports no
 /// row written (a result below one from <c>SaveChangesAsync</c>: an interceptor suppressed it, or an override did not call the
 /// base), is followed by one read of the row on a
 /// fresh context, bounded by <see cref="EfAuditWriterOptions.ResolutionTimeout"/> and never by the caller's token. That read ignores the model's query
-/// filters, so a filter cannot hide the stored row from it. A stored record equal to this event's canonical
-/// record is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
+/// filters, so a filter cannot hide the stored row from it. A stored record equal to the record of the row
+/// as it was saved (the event's canonical record, unless code of the host's rewrote it) is <see cref="AuditReceiptReason.DuplicateRetry"/> (COMMITTED or ACCEPTED as above); a different stored record is
 /// <see cref="AuditReceiptStatus.Failed"/> with <see cref="AuditReceiptReason.Conflict"/>; no row, or a read that fails, is
 /// <see cref="AuditReceiptStatus.Unknown"/>. An absent row is never FAILED, because the save may have committed. Records are
 /// compared, never fingerprints alone. A retry cannot create a second row: it resolves once the database answers, and while the cause

@@ -122,6 +122,8 @@ A cursor holds a position only: a version, the kind of query and the last row's 
 
 A stored event ID that is not a valid identifier cannot be put in a cursor: the page that would need one is `CorruptRecord`. A cursor is for reading on, not for keeping: a later release may answer an older one with `InvalidCursor`.
 
+**A process that reads the table needs the writer's globalisation mode.** A process in .NET invariant globalization mode admits [no non-ASCII identifier](event-reference.md#identifiers). A row with such an event ID, written by a process with globalisation support, is returned in a page of rows, but no cursor can be made from it, so a page that would have to end on it is `CorruptRecord` and a walk cannot pass it at that page size. A validated read of the row is `CorruptRecord` too, and a request that names a non-ASCII scope or ID throws `ArgumentException`. The row is not damaged: read it with globalisation support.
+
 ## Limits and settings
 
 | Limit | Value | Constant |
@@ -185,7 +187,7 @@ Every value goes to the database as a parameter. A command's text is built from 
 - **Use a pooled context factory**, such as `PooledDbContextFactory<TContext>` or the pooled registration of EF Core's dependency injection extensions. A new context costs tens of kilobytes on every read. The reader leaves nothing on a context: no tracked entity, no command timeout, no open connection (tested).
 - **Give reads their own factory** (its own connection pool or data source, or a replica), and keep `MaxConcurrentReads` plus the writer's `MaxConcurrentWrites` below the connection pool's size (Npgsql's `Maximum Pool Size` is 100 by default). Each limit belongs to one instance, so where several readers or writers share a pool, add all their limits up. A read flood that exhausts a shared pool makes writes fail with `StorageUnavailable`.
 - **Rate-limit per scope.** The admission limit is per reader, so one tenant can fill every slot.
-- **What the package does not set:** it holds no connection-string option. Npgsql's `Max Auto Prepare` is the host's choice.
+- **What the package does not set:** it holds no connection-string option. Npgsql's `Max Auto Prepare` is the host's choice; behind a transaction-mode pooler it needed [`No Reset On Close=true`](ef-writer.md#a-transaction-mode-pooler) too in the setup tried.
 - **What EF Core does not see.** Every read, of rows or of validated events, is the reader's own command on the context's connection. EF Core's command interceptors, command logging and execution-strategy retries do not apply to it; connection interceptors do.
 - **No statistics or tracing** of reads is built. With a `Logger` set, refused reads, integrity violations and slow reads are [logged as warnings](logging.md#warnings-from-the-writers-and-the-reader); a successful read is not.
 

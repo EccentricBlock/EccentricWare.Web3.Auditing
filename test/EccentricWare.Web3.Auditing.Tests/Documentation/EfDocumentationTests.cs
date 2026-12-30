@@ -65,6 +65,42 @@ public sealed partial class DocumentationTests
         }
     }
 
+    // The newest provider on nuget.org can be for a later .NET, so the page gives the version that the tests run.
+    [TestMethod]
+    public void TheSqliteProviderVersionTheEfPageGives_IsTheOneTheTestsUse()
+    {
+        string pinned = Regex.Match(
+            File.ReadAllText(Path.Combine(Root, "Directory.Packages.props")),
+            "Include=\"Microsoft\\.EntityFrameworkCore\\.Sqlite\" Version=\"(?<version>[^\"]+)\"").Groups["version"].Value;
+
+        Assert.AreNotEqual(string.Empty, pinned);
+        Assert.Contains($"dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version {pinned}\n", File.ReadAllText(Path.Combine(Root, "docs", "ef-writer.md")).ReplaceLineEndings("\n"));
+    }
+
+    // The two sets of figures on the performance page are recomputed from the raw files: bytes a row above the primary key alone.
+    [TestMethod]
+    [DataRow("read-path-index-cost.txt", "457 B and 274 B")]
+    [DataRow("read-path-index-cost-long-ids.txt", "704 B of WAL and 393 B of index a row")]
+    public void TheIndexWriteCosts_ThePerformancePageStates_AreTheOnesInTheRawFiles(string file, string stated)
+    {
+        string raw = File.ReadAllText(Path.Combine(Root, "docs", "performance-data", file));
+        double Median(string set, string field)
+        {
+            double[] values = [.. Regex.Matches(raw, $@"set={set} .*?{field}=(\d+)").Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Order()];
+            Assert.HasCount(3, values, $"{file}: three rounds of {set}");
+            return values[1];
+        }
+
+        long wal = (long)Math.Round((Median("schema", "wal_bytes") - Median("pk_only", "wal_bytes")) / 500_000);
+        long index = (long)Math.Round((Median("schema", "index_bytes") - Median("pk_only", "index_bytes")) / 500_000);
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "performance.md"));
+
+        Assert.Contains(stated, page);
+        CollectionAssert.AreEqual(
+            new[] { wal, index },
+            Regex.Matches(stated, @"\d+(?= B)").Select(m => long.Parse(m.Value, CultureInfo.InvariantCulture)).ToArray());
+    }
+
     [TestMethod]
     public void TheEfSettingsTable_ListsEveryOptionWithItsTypeAndDefault()
     {

@@ -270,15 +270,16 @@ public sealed class DocSampleTests
         byte[] cLine = JsonlHarness.ExpectedLine(c);
         File.WriteAllBytes(path, [.. JsonlHarness.ExpectedLine(a), .. JsonlHarness.ExpectedLine(b), .. JsonlHarness.ExpectedLine(a), .. cLine[..(cLine.Length / 2)]]);
 
-        List<(string Scope, string EventId)> keys = DocSamples.ReadAuditKeys(path);
+        (List<(string Scope, string EventId)> keys, List<int> unreadable) = DocSamples.ReadAuditKeys(path);
 
         CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, keys, "the duplicate of a is collapsed and the half line of c is skipped");
+        Assert.IsEmpty(unreadable);
 
         // The same reader over a file the writer is still holding open.
         using JsonlHarness harness = JsonlHarness.Create();
         await harness.Writer.WriteAsync(a, CancellationToken.None);
         await harness.Writer.WriteAsync(b, CancellationToken.None);
-        CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, DocSamples.ReadAuditKeys(harness.Files().Single().Path));
+        CollectionAssert.AreEqual(new[] { (a.Scope, a.EventId), (b.Scope, b.EventId) }, DocSamples.ReadAuditKeys(harness.Files().Single().Path).Keys);
     }
 
     [TestMethod]

@@ -82,6 +82,10 @@ A failure during or after the write call (a full disk, a lost file handle). The 
 
 An incomplete last line is left by a write that failed part way. The writer never repairs it and never writes after it, and a reader skips it: bytes after the last newline are not a record. See [Incomplete tail](jsonl-writer.md#incomplete-tail) and [Reading the files](jsonl-writer.md#reading-the-files).
 
+### Why does a line start with NUL bytes, or not parse?
+
+Another program truncated the file while the writer had it open, as logrotate's `copytruncate` does. The writer goes on writing at its own position, so a run of NUL bytes comes before the next line, and what was in the file before is gone from it. Stop the tool from touching these files ([known limits](jsonl-writer.md#known-limits)); the [reader sample](jsonl-writer.md#reading-the-files) reports such a line and reads on.
+
 ### Why does the file hold the same event twice?
 
 Deduplication covers only the last `RecentKeyWindow` keys and ends at a restart, and a retry of an `Unknown` write is written again. A reader collapses duplicates by scope and event ID. See [Deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits).
@@ -100,7 +104,7 @@ Something deleted the open file or its directory. The writer does not notice unt
 
 ### Why did constructing a second JSONL writer throw `IOException`?
 
-One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose the first writer, or use a directory of its own. See [Ownership](jsonl-writer.md#ownership). An `IOException` that names a file that cannot be sought is something else: a [named pipe in the directory](jsonl-writer.md#pipes-and-other-special-files), which another program put there.
+One writer owns a directory, through an exclusive lock on `.audit.lock`. Dispose the first writer, or use a directory of its own. **Do not delete `.audit.lock` to get past the error**: the lock is on the file itself, so a second writer then starts beside the first and each deletes the other's files. See [Ownership](jsonl-writer.md#ownership). An `IOException` that names a file that cannot be sought is something else: a [named pipe in the directory](jsonl-writer.md#pipes-and-other-special-files), which another program put there.
 
 ### Where did my old files go?
 
@@ -146,11 +150,11 @@ The database returned a row that does not match the request byte for byte. The u
 
 ### Why `CorruptRecord` for a row the writer stored?
 
-A validated read requires the record and every column to be exactly what the package writes; a row changed by hand, or a column converted or truncated by the database, fails. A process in .NET invariant globalization mode cannot validate a record with non-ASCII identifiers. A record from a later release with a new enum value and the same schema version also reads as corrupt.
+A validated read requires the record and every column to be exactly what the package writes; a row changed by hand, or a column converted or truncated by the database, fails. A process in .NET invariant globalization mode cannot validate a record with non-ASCII identifiers, and a page of rows that would have to end on a non-ASCII event ID is `CorruptRecord` too: [read with the writer's globalisation mode](reads.md#paging). A record from a later release with a new enum value and the same schema version also reads as corrupt.
 
 ### Why does the reader throw, or the writer fail, in a trimmed or Native AOT application?
 
-EF Core needs a compiled model there. Without one every read throws (`InvalidOperationException` under Native AOT, `MissingMethodException` in a trimmed application), and either kind of compiled model is enough for reads. The writer needs more under Native AOT: with a model generated for Native AOT its resolution read fails, because it needs EF Core's precompiled queries, so a retry is UNKNOWN; with a default compiled model a write is FAILED / `StorageUnavailable` before the save ([compatibility](compatibility-and-versioning.md#trimming-and-native-aot)). The reader [refuses a converted column](reads.md#outcomes-and-errors) with either kind of model, except for a conversion that EF Core adds for a column type, which a default compiled model does not store. Under Native AOT the reader then accepts the model. Trimmed, building the mapping can fail (seen on PostgreSQL with `bigint` for the item ordinal) and every read is `StorageUnavailable`. In both cases keep your own column types off `Web3AuditRecord`, or write the model with `--nativeaot` so that the reader can look.
+EF Core needs a compiled model there. Without one every read throws (`InvalidOperationException` under Native AOT, `MissingMethodException` in a trimmed application), and either kind of compiled model is enough for reads. The writer needs more under Native AOT: with a model generated for Native AOT its resolution read fails, because it needs EF Core's precompiled queries, so a retry is UNKNOWN; with a default compiled model a write is FAILED / `StorageUnavailable` before the save, and `StageWeb3Audit` followed by your own `SaveChanges` throws `InvalidOperationException` ([compatibility](compatibility-and-versioning.md#trimming-and-native-aot)). The reader [refuses a converted column](reads.md#outcomes-and-errors) with either kind of model, except for a conversion that EF Core adds for a column type, which a default compiled model does not store. Under Native AOT the reader then accepts the model. Trimmed, building the mapping can fail (seen on PostgreSQL with `bigint` for the item ordinal) and every read is `StorageUnavailable`. In both cases keep your own column types off `Web3AuditRecord`, or write the model with `--nativeaot` so that the reader can look.
 
 ## Why is `a == b` false for two equal events?
 

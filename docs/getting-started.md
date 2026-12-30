@@ -66,11 +66,11 @@ What happens:
 
 ## Read it back
 
-The files are plain text, one record per line, so any reader can open them. This sample needs `using System.Text.Json;`. It follows the two rules for reading: skip an incomplete last line, and collapse duplicates by scope and event ID ([Reading the files](jsonl-writer.md#reading-the-files)).
+The files are plain text, one record per line, so any reader can open them. This sample needs `using System.Text.Json;`. It follows the three rules for reading: skip an incomplete last line, collapse duplicates by scope and event ID, and report a line that does not parse ([Reading the files](jsonl-writer.md#reading-the-files)). It returns the keys and the numbers of the lines it could not use.
 
 <!-- sample: jsonl-read -->
 ```csharp
-public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+public static (List<(string Scope, string EventId)> Keys, List<int> UnreadableLines) ReadAuditKeys(string path)
 {
     // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
     using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -80,7 +80,9 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
 
     HashSet<(string, string)> seen = [];
     List<(string Scope, string EventId)> keys = [];
+    List<int> unreadable = [];
     int start = 0;
+    int lineNumber = 0;
     while (true)
     {
         int length = bytes.Span[start..].IndexOf((byte)'\n');
@@ -90,20 +92,35 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
             break;
         }
 
-        using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
-        string scope = line.RootElement.GetProperty("scope").GetString()!;
-        string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+        ReadOnlyMemory<byte> text = bytes.Slice(start, length);
         start += length + 1;
+        lineNumber++;
 
-        // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
-        // Collapse by scope and event ID, and keep the first.
-        if (seen.Add((scope, eventId)))
+        try
         {
-            keys.Add((scope, eventId));
+            using JsonDocument line = JsonDocument.Parse(text);
+            string? scope = line.RootElement.GetProperty("scope").GetString();
+            string? eventId = line.RootElement.GetProperty("eventId").GetString();
+
+            // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+            // Collapse by scope and event ID, and keep the first.
+            if (scope is null || eventId is null)
+            {
+                unreadable.Add(lineNumber);
+            }
+            else if (seen.Add((scope, eventId)))
+            {
+                keys.Add((scope, eventId));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            // The writer does not write such a line: something else changed the file. Report it and read on.
+            unreadable.Add(lineNumber);
         }
     }
 
-    return keys;
+    return (keys, unreadable);
 }
 ```
 

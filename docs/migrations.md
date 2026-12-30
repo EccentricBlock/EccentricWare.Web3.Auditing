@@ -37,9 +37,27 @@ The sample needs `using EccentricWare.Web3.Auditing.EntityFrameworkCore;`, `usin
 
 Tests apply this class with `Database.Migrate()` to a real SQLite file, and the same two calls to PostgreSQL 18, then check that `HasPendingModelChanges()` is false, that adding an index to the model makes it true, and that migrating down drops the table. The snapshots they use are written by EF Core's design-time code generator, the one `dotnet ef` uses; the `dotnet ef` command line itself was not run.
 
-**What the helper does.** `CreateWeb3AuditTable` creates the table the model describes, with its primary key and its two indexes. On PostgreSQL it also gives `scope`, `event_id` and `operation_id` the collation `"C"`, which the model does not carry ([collation](#collation-on-postgresql)). It recognises the provider by its exact name, `Microsoft.EntityFrameworkCore.Sqlite` or `Npgsql.EntityFrameworkCore.PostgreSQL`, and throws `NotSupportedException` for any other, or none, before adding anything. **For another provider keep the scaffolded operations.** Nothing is created conditionally (no `IF NOT EXISTS` for the table), so a table that already exists makes the migration fail instead of being taken for the right one.
+**What the helper does.** `CreateWeb3AuditTable` creates the table that `AddWeb3Auditing` maps, with its primary key and its two indexes. The table, column, key and index names are the package's own; the column types come from the migration's model ([what the helper does not follow](#what-the-helper-does-not-follow)). On PostgreSQL it also gives `scope`, `event_id` and `operation_id` the collation `"C"`, which the model does not carry ([collation](#collation-on-postgresql)). It recognises the provider by its exact name, `Microsoft.EntityFrameworkCore.Sqlite` or `Npgsql.EntityFrameworkCore.PostgreSQL`, and throws `NotSupportedException` for any other, or none, before adding anything. **For another provider keep the scaffolded operations.** Nothing is created conditionally (no `IF NOT EXISTS` for the table), so a table that already exists makes the migration fail instead of being taken for the right one.
 
 **Trimming.** EF Core reads the column names of a `CreateTable` by reflection, so `CreateWeb3AuditTable` carries `RequiresUnreferencedCode` and `RequiresDynamicCode`. A migrations project built with the trim or AOT analysers gets IL2026 and IL3050 at the call. Apply migrations from a build that is neither trimmed nor compiled ahead of time ([compatibility](compatibility-and-versioning.md#trimming-and-native-aot)).
+
+### What the helper does not follow
+
+Configuration that you apply to the whole model also reaches `Web3AuditRecord`: a naming loop that runs after `AddWeb3Auditing`, or a conversion or column type set for every property of a CLR type in `ConfigureConventions`. The two routes differ in how much of it they follow:
+
+- **The [SQL scripts](#with-a-sql-script) follow nothing in your model.** They create the names and types listed in [the schema](ef-writer.md#the-schema).
+- **The helper fixes the table, column, key and index names, but not the column types.** It states no type, so EF Core takes each column's type from the model of the migration (the one its `.Designer.cs` file records) where the table and column names match.
+
+Nothing reports a difference: `HasPendingModelChanges()` is false, because the snapshot comes from the model too.
+
+| Model-wide configuration | What happens |
+| --- | --- |
+| A naming loop, with either route | The table keeps the package's names. Where it lacks a name that EF Core sends, the save fails and so does the read that follows: every write is UNKNOWN and nothing is stored (tested on SQLite). |
+| `Properties<bool>().HaveConversion<int>()`, with a script's table | `action_withheld` is `boolean` on PostgreSQL, which refuses an integer: every write is UNKNOWN and nothing is stored (tested). |
+| The same conversion, with the helper's table | `action_withheld` is `integer`, so writes succeed and nothing shows until a read: the reader refuses a model with a value converter and throws `InvalidOperationException` (from version 0.2.0; 0.1.0 accepts the model and its reads can fail) (tested on PostgreSQL). |
+| `Properties<string>().HaveColumnType("varchar(200)")`, with the helper's table | Every string column is `varchar(200)`, `record` included. On PostgreSQL a write whose record is longer than that is UNKNOWN and nothing is stored (tested). |
+
+**The audit entity must reach the database with the listed names and types.** Run a naming loop before `AddWeb3Auditing` or skip `Web3AuditRecord` in it, or keep the audit table in a context of its own without the convention and generate its migration from that context. Before you apply a migration, check the SQL it generates (`dotnet ef migrations script` prints it) against [the schema](ef-writer.md#the-schema). After it, write one event under a scope that you keep for tests, check that the receipt is COMMITTED or ACCEPTED, and read the event back.
 
 ## A PostgreSQL schema other than the default
 

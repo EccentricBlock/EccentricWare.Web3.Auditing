@@ -934,6 +934,17 @@ The maintainer's instruction of 29 December 2026, after a review of the publishe
 
 Choices made within that instruction, awaiting confirmation: only the newest version on nuget.org is supported ([security policy](../../SECURITY.md)); the pinned links are set in the change that sets the version, so the package README's links resolve only once the tag exists; and the changelog carries no date for 0.2.0, which is not known before a release.
 
+## Decided by the maintainer: limits stated, behaviour kept
+
+Provenance: the maintainer's instruction of 29 December 2026, "I agree with all of your recommendations". Each of these was recommended as a statement on the user pages with no change of behaviour.
+
+| Decision | Reason and consequence |
+| --- | --- |
+| The EF Core writer keeps comparing a stored record with the row as this write saved it, after any interceptor of the host's, and not with the event's own canonical record. An interceptor that rewrites the row is a known limit. | Under a host that rewrites every record, the retry of an event stays `DuplicateRetry`; comparing with the event would report it as `Conflict`. The statements that said the event's canonical record is compared are corrected. |
+| The index write budgets are for identifiers of the measured shape, stated beside them ([performance](../performance.md#client-cpu-throughput-cold-reads-and-index-cost)). No schema change. | GUID-like scopes and operation IDs cost about 40% more WAL and 30% more index than the budgets. This qualifies the index write cost line under [the approved budgets](#proposed-indexes-and-write-cost). |
+| An enlistment made on the ADO.NET connection, and not through `Database.EnlistTransaction`, is a known limit. | ADO.NET offers no way to ask a connection for its enlistment. |
+| Model-wide conventions that reach the audit entity are a documented limit. The SQL scripts follow nothing in the host's model. The migration helper fixes the table, column, key and index names and states no column type, so EF Core takes the types from the migration's model. | Stating the types in the helper would change the table that an existing migration creates on a new database, for a host whose model converts or retypes a column. |
+
 ## Decided by the maintainer: the `delete` journal mode
 
 Binding. Provenance: the maintainer's instruction of 29 December 2026, which accepted the recommendation to tighten when COMMITTED is returned on SQLite.

@@ -45,7 +45,9 @@ The public API, the canonical record, the schema version and the audit table are
 
 ### Documentation and package
 
-- Statements that did not match the code are corrected, among them the meanings of `DuplicateRetry`, ACCEPTED and `StorageUnavailable`, what a changed paging cursor does and what the in-memory EF Core provider does.
+- The JSONL reading sample skips and reports a line that it cannot parse, where it threw.
+- Limits that hold for 0.1.0 and 0.2.0 alike are now stated: do not [delete the JSONL lock file](docs/jsonl-writer.md#ownership) or [truncate its files](docs/jsonl-writer.md#known-limits); a [rewriting interceptor, a transaction left open in plain SQL, an enlistment on the ADO.NET connection and EF Core proxies](docs/ef-writer.md#known-limits); [model-wide conventions](docs/migrations.md#what-the-helper-does-not-follow) (the SQL scripts follow none of them, while the migration helper's table takes its column types, though not its names, from the host's model); [`Max Auto Prepare` behind a transaction-mode pooler](docs/ef-writer.md#a-transaction-mode-pooler); the [globalisation mode of a reading process](docs/reads.md#paging); and the [identifier shape the index budgets assume](docs/performance.md#client-cpu-throughput-cold-reads-and-index-cost).
+- Statements that did not match the code are corrected, among them which record a resolution read compares with, the meanings of `DuplicateRetry`, ACCEPTED and `StorageUnavailable`, what a changed paging cursor does and what the in-memory EF Core provider does.
 - The package README links to the files of this version's tag.
 - `CHANGELOG.md` and `SECURITY.md` are new.
 - Each pack is checked for public API compatibility with the published 0.1.0 package.

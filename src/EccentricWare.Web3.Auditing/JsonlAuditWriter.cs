@@ -19,7 +19,8 @@ namespace EccentricWare.Web3.Auditing;
 /// <para>
 /// One writer owns a directory. The constructor takes an exclusive lock on a lock file in it, and the lock is released by
 /// <see cref="Dispose"/>, so a second writer on the same directory fails with an <see cref="IOException"/>. The lock is advisory
-/// on Unix and does not stop other programs from writing to the files.
+/// on Unix and does not stop other programs from writing to the files. Never delete the lock file: it is never stale, and on Unix,
+/// once it is gone, a second writer starts on the same directory and the two writers' retention deletes each other's files.
 /// </para>
 /// <para>
 /// A write is synchronous. It takes one lock, writes one line and returns an already completed <see cref="ValueTask{TResult}"/>. There is no queue, no
@@ -38,6 +39,8 @@ namespace EccentricWare.Web3.Auditing;
 /// The file is never modified once written. A reader skips an incomplete last line and collapses duplicate lines by scope and
 /// event ID, because deduplication covers only a bounded window of recent keys and ends at a restart. A key leaves the window when
 /// retention deletes the file that holds its line, so a retry of an event whose only copy was deleted is a new write.
+/// Never truncate a file (as logrotate's <c>copytruncate</c> does): the writer writes at its own position, so the next line lands
+/// behind a run of NUL bytes and does not parse.
 /// </para>
 /// <para>
 /// With <see cref="JsonlAuditWriterOptions.Logger"/> set, it logs a warning when a write or a close fails or it starts over an

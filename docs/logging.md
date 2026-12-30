@@ -16,6 +16,9 @@ Give the writer your `ILoggerFactory`. It creates its one logger under the categ
 
 <!-- sample: log-mirror -->
 ```csharp
+using EccentricWare.Web3.Auditing;
+using Microsoft.Extensions.Logging;
+
 public static async Task<bool> RecordAndMirrorAsync(
     IAuditWriter authoritative, string authoritativeWriterId, LogMirrorAuditWriter mirror, Web3AuditEvent decision, CancellationToken cancellationToken)
 {
@@ -86,6 +89,9 @@ The JSONL writer, the EF Core writer and the reader can warn when something need
 
 <!-- sample: log-warnings -->
 ```csharp
+using EccentricWare.Web3.Auditing;
+using Microsoft.Extensions.Logging;
+
 public static JsonlAuditWriter CreateWriterThatWarns(string directory, ILoggerFactory loggerFactory) => new(new JsonlAuditWriterOptions
 {
     DirectoryPath = directory,

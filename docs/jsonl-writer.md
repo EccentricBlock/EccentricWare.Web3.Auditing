@@ -159,6 +159,7 @@ One writer owns a directory. The constructor opens `.audit.lock` in it with no s
 - In one process, a second writer on the same directory failed with `IOException` ("being used by another process"), and succeeded once the first had been disposed. A test holds this.
 - Across processes, a second process failed in the same way while the first held the lock, and succeeded after the first exited. The lock is a `flock` advisory lock: the `flock` command run against `.audit.lock` was refused while a writer held it, and a writer was refused while the `flock` command held it. This was observed by hand and is not part of the automated suite.
 - The lock is **advisory**. It stops other writers that take the lock. It does not stop another program from writing to the files, and `DOTNET_SYSTEM_IO_DISABLEFILELOCKING=1` turns the .NET file locking off: with it set, a second process constructed a writer on a directory that was already owned. A file system that does not support `flock`, or does not honour it between hosts (reasoning about network file systems such as NFS and SMB: not tested here), gives no ownership either, and the second writer **silently shares the directory**.
+- **Never delete `.audit.lock`.** The lock is on that file itself, not on its name. If a clean-up of "stale lock files" removes it while a writer runs, a second writer starts on the same directory, the two delete each other's files, and the first can go on answering `DuplicateRetry` for a line that is in no file (tested on Linux). The writer leaves the file in place when it is disposed, and it is never stale: the operating system releases the lock when the process ends.
 - **Two writers on one directory delete each other's files.** Each writer treats every file of its own name shape except the one it has open as a closed file for retention. The other writer's live file is such a file to it. On Unix a deletion of an open file succeeds, so retention can delete a file that another writer is writing to, and that writer goes on writing into a file with no name (a test makes this happen with a file held open by a second handle, and is skipped on Windows). On Windows an open data file (`FileShare.Read`) cannot be deleted, so the deletion fails and is counted in `DeletionFailures` (not tested). Either way the evidence of both writers is at risk, so never run two writers on one directory by turning the locking off or sharing a volume that does not enforce it.
 - The writer opens `.audit.lock` for reading and writing, so an existing one must allow both (0.1.0 needs only write access).
 - On Windows the same open is a mandatory sharing mode. That was not tested. The data file is opened with `FileShare.Read`, so a reader must allow sharing for writes (`FileShare.ReadWrite`), as the [reader sample](#reading-the-files) does.
@@ -281,21 +282,23 @@ These are limits of the design, not defects, and each is stated so that a host c
 - **"Oldest first" is by the writer's own file name, that is by the clock when the file was created.** If the system clock steps backwards (an NTP correction, a restored virtual machine, a boot without a real-time clock), the quota can delete a newer file before an older one, and the newest file by name, the one the start-up tail check inspects, may not be the last one written. Retention also relies on file modification times for age. Keep the clock monotonic where the evidence matters. `shortcut: ordering and age rely on the system clock, upgrade to a persisted sequence number if a host cannot guarantee a forward-moving clock`.
 - **`GetStatistics` and `Dispose` wait behind a write in progress.** A write that hangs on a stuck disk or a network file system holds the lock, so a health probe that calls `GetStatistics` stalls with it, and so does shutdown. Read the counters on a thread you can afford to lose, or from a copy you refresh on a schedule, and do not call them from a request path. `shortcut: statistics are read under the write lock, upgrade to a lock-free snapshot if a host needs a probe that cannot block`.
 - **Deleting the open file, or its directory, is not noticed until the next rotation.** On Unix (observed on Linux) a write after that returns `Accepted` into a file that no longer has a name, and no reader can find it. On Windows the data file is opened with `FileShare.Read`, so an open file cannot be deleted while the writer holds it and this does not arise that way (the Windows behaviour was not tested, and the test that records the Linux behaviour is skipped there). The writer does not check the file on each write (a stat per write was not added: a cost decision for the maintainer). A test records the Linux behaviour. The recent-key window does not notice either: a key whose file was deleted by someone else still answers a retry. `shortcut: the open file is not re-checked per write, upgrade to a periodic or per-write check if a host's directory can be cleaned under the writer`.
+- **Never truncate these files.** The writer writes at its own position in the file, not in append mode. After another program truncates the open file (logrotate's `copytruncate`, a common setting for `*.jsonl`), what was in the file is gone from it, and the next line lands at the old position behind a run of NUL bytes: the receipt is ACCEPTED, but that line does not parse (tested on Linux). The writer rotates and expires its files itself: leave `audit-*.jsonl` out of every rotation and clean-up tool, and to ship the files elsewhere copy them and change nothing. `shortcut: the file's length is not checked before a write (a stat per write), upgrade when a host cannot keep other programs off the directory`.
 - **Not every special file is recognised.** .NET has no way to ask what kind a file is, or to open one without waiting, so the writer [recognises a pipe](#pipes-and-other-special-files) only by what it does. A device that accepts a seek, such as `/dev/null` behind a link, is used as if it were a file (behind `.audit.lock` it then locks the device and not the directory); a device that makes its opener wait can still block the constructor; and so can a file that another program swaps for a pipe while the constructor is between looking at it and opening it. All of these need write access to the directory, which the writer does not check on a directory that exists ([Permissions](#permissions)). `shortcut: special files are found by opening them, upgrade when .NET can tell a file's kind or open without waiting`.
 - **A `MaxTotalBytes` equal to `MaxFileBytes` deletes the file just closed at every rotation**, because the quota reserves room for the new file to fill and leaves none for a closed one. Only the current file survives. That is the smallest quota the writer accepts and it keeps one file of evidence: size the quota for several files.
 
 ## Reading the files
 
-A reader of these files follows two rules, because the writer is allowed to leave an incomplete line and to write an event twice:
+A reader of these files follows three rules. The writer is allowed to leave an incomplete line and to write an event twice, and another program can damage a file:
 
 1. **Skip an incomplete last line.** A file whose last byte is not a newline ends in a partial line: ignore the bytes after the last newline. Only a line ended by a newline is a record.
 2. **Collapse duplicates by scope and event ID.** Keep the first. Two lines with the same key and different content should not occur within the window; if they do (after a restart or outside the window), that is a conflict for the host to look at.
+3. **Report a line that does not parse, and read on.** The writer does not write one, so something changed the file. After [a truncation](#known-limits) the line can hold a whole record behind its NUL bytes.
 
 Read the files in name order, which is creation order: the timestamp, then the sequence as a number (a plain text sort agrees unless many files share one millisecond, where a sequence passes 999999). Open them with sharing, because the writer may still hold the current one.
 
 <!-- sample: jsonl-read -->
 ```csharp
-public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
+public static (List<(string Scope, string EventId)> Keys, List<int> UnreadableLines) ReadAuditKeys(string path)
 {
     // Open with sharing: the writer may still hold the file, and on Windows a reader must allow it to.
     using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -305,7 +308,9 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
 
     HashSet<(string, string)> seen = [];
     List<(string Scope, string EventId)> keys = [];
+    List<int> unreadable = [];
     int start = 0;
+    int lineNumber = 0;
     while (true)
     {
         int length = bytes.Span[start..].IndexOf((byte)'\n');
@@ -315,24 +320,39 @@ public static List<(string Scope, string EventId)> ReadAuditKeys(string path)
             break;
         }
 
-        using JsonDocument line = JsonDocument.Parse(bytes.Slice(start, length));
-        string scope = line.RootElement.GetProperty("scope").GetString()!;
-        string eventId = line.RootElement.GetProperty("eventId").GetString()!;
+        ReadOnlyMemory<byte> text = bytes.Slice(start, length);
         start += length + 1;
+        lineNumber++;
 
-        // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
-        // Collapse by scope and event ID, and keep the first.
-        if (seen.Add((scope, eventId)))
+        try
         {
-            keys.Add((scope, eventId));
+            using JsonDocument line = JsonDocument.Parse(text);
+            string? scope = line.RootElement.GetProperty("scope").GetString();
+            string? eventId = line.RootElement.GetProperty("eventId").GetString();
+
+            // The same event can appear more than once (a retry outside the writer's recent-key window, or after a restart).
+            // Collapse by scope and event ID, and keep the first.
+            if (scope is null || eventId is null)
+            {
+                unreadable.Add(lineNumber);
+            }
+            else if (seen.Add((scope, eventId)))
+            {
+                keys.Add((scope, eventId));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            // The writer does not write such a line: something else changed the file. Report it and read on.
+            unreadable.Add(lineNumber);
         }
     }
 
-    return keys;
+    return (keys, unreadable);
 }
 ```
 
-The sample needs `using System.Text.Json;`. This package has no read API for these files: a host reads them itself.
+It returns the keys and the numbers, from 1, of the lines it could not use. The sample needs `using System.Text.Json;`. This package has no read API for these files: a host reads them itself.
 
 ## Counters
 
