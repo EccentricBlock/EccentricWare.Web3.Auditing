@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace EccentricWare.Web3.Auditing.Tests.Events;
 
 /// <summary>
-/// The internal encoder writes the canonical record that every durable-ish writer stores. It is a second implementation of the
-/// model that <c>AuditEncodedSize</c> measures, so these tests tie the two together and tie both to the independent
+/// The internal encoder writes the canonical record that every durable-ish writer stores. It shares its walker with the pass
+/// <c>AuditEncodedSize</c> measures, so agreement between the two proves only the sinks: these tests tie both to the independent
 /// <see cref="ReferenceEncoder"/>: the bytes equal the reference text, their count equals the cached size, and their FNV-1a
 /// equals the cached fingerprint, over fixed cases, every enum value, the largest events and thousands of random ones.
 /// </summary>

@@ -1066,6 +1066,21 @@ Checked on 30 December 2026, one edit at a time, rebuilt with `--no-incremental`
 
 The last test holds the writer's private lock and waits for the writing thread to block on it or to end, so it does not depend on two increments colliding.
 
+### One-walker mutations
+
+The canonical record has one walker (`AuditEncodedSize.Walk`), so the size pass and the byte encoder can no longer catch a fault in it by disagreeing with each other. The independent encoder in the tests has to. One edit at a time over the `Events` tests (182), then restored:
+
+| Mutation | Tests failed |
+| --- | --- |
+| the walker drops `packRef` | 17 |
+| the walker writes `factsRef` before `policyRef` | 10 |
+| no comma between the first two list elements | 13 |
+| numbers lose their leading digit | 18 |
+| the fingerprint sink counts a value without hashing it | 7 |
+| the byte sink writes a value without advancing | 11 |
+
+Before the two earlier walkers were removed, a temporary test compared them with the new one over 3,306,584 events (seed 20261230): every combination of the enum values, the withheld flag and the presence of each optional member that the constructor accepts, every list length on the largest events, the digit boundaries of both numbers and three million random events. Size, fingerprint and bytes were identical, and each record parsed back to an equal event. With two members swapped on purpose it failed at the first event. That test held a copy of the removed code and is not kept.
+
 ## Package validation against 0.1.0
 
 `dotnet pack` compares the public API of the packed library with the 0.1.0 package from nuget.org, which restore downloads. NuGet takes it from the global packages folder when that already holds version 0.1.0, and a package of that number built before the release is not the published one, so use an empty folder (`NUGET_PACKAGES`) where one may exist. A CI runner starts with none.

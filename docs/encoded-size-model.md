@@ -135,4 +135,4 @@ The model measures an encoding, an accounting figure that the writer can compute
 
 ## Changing the model
 
-The model and the fingerprint are part of the contract. If a field, a name, the order or an encoding changes, sizes, fingerprints and any file written by a matching writer change. Change `AuditEncodedSize`, `AuditCanonicalEncoder` (the internal encoder the writers use to produce the bytes), the independent encoder in the tests, this page and the schema version together. See the [change checklist](agents/change-checklist.md).
+The model and the fingerprint are part of the contract. If a field, a name, the order or an encoding changes, sizes, fingerprints and any file written by a matching writer change. Change the walker in `AuditEncodedSize` (the size pass and the internal encoder the writers use to produce the bytes both run it), the internal parser that reads records back, the independent encoder in the tests, this page and the schema version together. See the [change checklist](agents/change-checklist.md).
