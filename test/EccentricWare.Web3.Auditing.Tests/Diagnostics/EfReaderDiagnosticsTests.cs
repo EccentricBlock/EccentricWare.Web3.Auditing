@@ -550,8 +550,9 @@ public sealed class EfReaderDiagnosticsTests
         EfAuditReader<AuditTestContext> silent = Reader(new Yielding(pooled), null);
         EfAuditReader<AuditTestContext> logged = Reader(new Yielding(pooled), new DiscardingLogger(enabled: true));
 
-        // The smallest difference of the process-wide counter across one call: other work can only add to a difference.
-        long[] smallest = [long.MaxValue, long.MaxValue];
+        // The process-wide counter across one call, and the median of each reader's calls: a read's allocation has two levels a few
+        // hundred bytes apart, so the smallest call of one reader can be on the lower level when none of the other's is.
+        long[][] samples = [new long[150], new long[150]];
         for (int i = 0; i < 400; i++)
         {
             int which = i % 2;
@@ -561,12 +562,14 @@ public sealed class EfReaderDiagnosticsTests
             Assert.AreEqual(AuditReadStatus.Success, status);
             if (i >= 100)
             {
-                smallest[which] = Math.Min(smallest[which], bytes);
+                samples[which][(i - 100) / 2] = bytes;
             }
         }
 
-        TestContext.WriteLine($"{smallest[0]} B without a logger, {smallest[1]} B with one");
-        Assert.IsLessThanOrEqualTo(smallest[0] + 96, smallest[1]);
+        long without = AllocationSamples.Summarise(samples[0]).Median;
+        long withOne = AllocationSamples.Summarise(samples[1]).Median;
+        TestContext.WriteLine($"{without} B without a logger, {withOne} B with one");
+        Assert.IsLessThanOrEqualTo(without + 96, withOne);
     }
 
     // Every read that logs and the ones beside them, as what the caller got.

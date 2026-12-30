@@ -123,7 +123,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     /// <exception cref="ArgumentOutOfRangeException">A limit is out of range: <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> below <see cref="MemoryAuditWriterOptions.MinimumEventBytes"/>, <see cref="JsonlAuditWriterOptions.MaxFileBytes"/> below <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> plus one, <see cref="JsonlAuditWriterOptions.MaxTotalBytes"/> below <see cref="JsonlAuditWriterOptions.MaxFileBytes"/>, a non-positive <see cref="JsonlAuditWriterOptions.MaxFileAge"/> or <see cref="JsonlAuditWriterOptions.RecentKeyWindow"/>, or a negative <see cref="JsonlAuditWriterOptions.MaxWaitingWrites"/>.</exception>
     /// <exception cref="ArgumentException"><see cref="JsonlAuditWriterOptions.DirectoryPath"/> is empty or white space, or <see cref="JsonlAuditWriterOptions.WriterId"/> violates the identifier allowlist.</exception>
     /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read, or the lock file, or a link under the newest audit name, is or leads to a named pipe or another file that cannot be sought.</exception>
-    /// <exception cref="UnauthorizedAccessException">The process may not use the directory.</exception>
+    /// <exception cref="UnauthorizedAccessException">The process may not use the directory, or may not both read and write an existing lock file, or a named pipe or a link to one at its name.</exception>
     public JsonlAuditWriter(JsonlAuditWriterOptions options)
         : this(options, TimeProvider.System, null, null)
     {

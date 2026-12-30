@@ -19,8 +19,8 @@
 #   - the XML documentation documents types of the library;
 #   - the DLL's informational version is <expected-version>+<expected-commit>;
 #   - the pdb is the DLL's: the DLL's debug directory holds its id and its SHA-256 checksum.
-# Any other result prints what differs to stderr and exits 1. Needs bash, unzip, sed, grep, wc, diff, cmp, od, tr, cut,
-# mktemp and sha256sum, on a little-endian machine.
+# Any other result prints what differs to stderr and exits 1. Needs bash, unzip, sed, grep, sort, wc, diff, cmp, od, tr,
+# cut, head, tail, basename, dirname, mktemp, rm and sha256sum, on a little-endian machine.
 set -euo pipefail
 
 die() {
