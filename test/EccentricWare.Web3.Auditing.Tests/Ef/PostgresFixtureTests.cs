@@ -1,3 +1,5 @@
+using DotNet.Testcontainers.Containers;
+
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
 
 /// <summary>
@@ -29,6 +31,22 @@ public sealed class PostgresFixtureTests
         {
             TestContext.WriteLine($"{name}={value}");
         }
+    }
+
+    // The reaper is given the Docker socket, so it runs from an image pinned by digest, like the server's.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    public async Task TheReaper_RunsFromTheImagePinnedByDigest()
+    {
+        _ = await PostgresFixture.Fast.ServerAsync(TestContext!.CancellationToken);
+
+        // This run's own reaper, by name: other runs on the machine have theirs.
+        string reaper = $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}";
+        (int exit, string output, string error) = await TestProcess.RunAsync("docker", ["inspect", "--format", "{{.Config.Image}}", reaper]);
+
+        Assert.AreEqual(0, exit, error);
+        Assert.Contains("@sha256:", PostgresServer.ReaperImage);
+        Assert.AreEqual(PostgresServer.ReaperImage, output.Trim());
     }
 
     [TestMethod]

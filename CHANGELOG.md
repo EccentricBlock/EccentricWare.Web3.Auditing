@@ -49,6 +49,7 @@ The public API, the canonical record, the schema version and the audit table are
 - The package README links to the files of this version's tag.
 - `CHANGELOG.md` and `SECURITY.md` are new.
 - Each pack is checked for public API compatibility with the published 0.1.0 package.
+- The release workflow packs in a job that runs no test code, runs the large PostgreSQL tests before publishing, and checks the package's commit, documentation, assembly version and symbols.
 - More of the writers', the reader's and the release checks' safeguards are held by tests.
 
 ## 0.1.0

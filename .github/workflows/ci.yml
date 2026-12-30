@@ -96,7 +96,7 @@ jobs:
         run: |
           dotnet pack src/EccentricWare.Web3.Auditing -c Release --no-build -o "$RUNNER_TEMP/packages" /p:RepositoryCommit="$GITHUB_SHA"
           version="$(dotnet msbuild src/EccentricWare.Web3.Auditing -getProperty:Version)"
-          bash scripts/check-package.sh "$RUNNER_TEMP/packages" "$version"
+          bash scripts/check-package.sh "$RUNNER_TEMP/packages" "$version" "$GITHUB_SHA"
 
       - name: Upload test results
         if: always()
@@ -107,8 +107,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # The large PostgreSQL tests, apart from the job above so that they delay no other gate. The light PostgreSQL tests are part of
-  # the whole suite that job and release.yml run. Budget: the large tests, the two 90 second soak runs
+  # The large PostgreSQL tests, apart from the job above so that they delay no other gate (release.yml runs them among its own).
+  # The light PostgreSQL tests are part of the whole suite that job and release.yml run. Budget: the large tests, the two 90 second soak runs
   # among them, took four and a half minutes on a busy 16-CPU machine; the hosted runner is smaller and its speed is not guaranteed,
   # so the job has 20 minutes. Its containers come from Docker Hub, unauthenticated.
   postgres-heavy:
@@ -142,6 +142,7 @@ jobs:
       - name: Build
         run: dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-restore
 
+      # A test that skips itself counts as failed here, and so does a run that selects no test: dotnet test would otherwise pass both.
       - name: Test the large PostgreSQL tier
         env:
           AUDITING_PG_HEAVY: "1"
@@ -149,6 +150,7 @@ jobs:
           dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 17m
           --filter "TestCategory=PostgresHeavy"
           --logger "trx;LogFileName=test-results-postgres-heavy.trx" --results-directory TestResults
+          -- RunConfiguration.TreatNoTestsAsError=true MSTest.MapInconclusiveToFailed=true
 
       - name: Upload test results
         if: always()

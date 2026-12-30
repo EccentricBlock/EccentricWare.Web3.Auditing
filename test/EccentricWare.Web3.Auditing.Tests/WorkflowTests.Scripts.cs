@@ -2,8 +2,8 @@ using System.Globalization;
 
 namespace EccentricWare.Web3.Auditing.Tests;
 
-// The expected text of every run: script, and the behaviour of two scripts in release.yml, which are security checks that text rules cannot judge: the step that resolves the version
-// (the tag must equal the props Version) and the step that checks the release commit. Each test takes the run: block of the real step,
+// The behaviour of the scripts in release.yml that are security checks, which a comparison of text cannot judge: the step that resolves the
+// version (the tag must be v and the props Version) and the two steps that check the release commit. Each test takes the run: block of the real step,
 // runs it under `bash -eo pipefail` as GitHub's bash shell does, and asserts exit codes, outputs and files. The version step runs with
 // a fake dotnet that prints a chosen props version; the guard step runs in a scratch git repository. Tag texts that look like shell
 // commands must neither run nor be accepted. Where bash (or git) is missing these tests skip on a developer machine and fail on GitHub Actions.
@@ -11,125 +11,11 @@ public sealed partial class WorkflowTests
 {
     private const string VersionStepId = "id: version";
 
-    // ---- Every run: script of the two workflows, as ScriptProblems compares them. A change to a script is made here too, on purpose. ----
-
-    private const string InstallFolderScript = "echo \"DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet\" >> \"$GITHUB_ENV\"";
-
-    private const string SdkBandScript = """
-        |
-        dotnet --list-sdks
-        sdk="$(dotnet --version)"
-        echo "SDK $sdk from $(command -v dotnet), DOTNET_ROOT=$DOTNET_ROOT"
-        [[ "$sdk" == 10.0.1* ]]
-        [[ "$(command -v dotnet)" == "$DOTNET_INSTALL_DIR/dotnet" ]]
-        [[ "$DOTNET_ROOT" == "$DOTNET_INSTALL_DIR" ]]
-        """;
-
-    private const string RestoreScript = "dotnet restore EccentricWare.Web3.Auditing.slnx";
-
-    private const string BuildScript = "dotnet build EccentricWare.Web3.Auditing.slnx -c Release --no-restore";
-
-    private const string VulnerableScript = """
-        |
-        dotnet list EccentricWare.Web3.Auditing.slnx package --vulnerable --include-transitive | tee "$RUNNER_TEMP/vulnerable.log"
-        if grep -q "has the following vulnerable packages" "$RUNNER_TEMP/vulnerable.log"; then
-          echo "A project resolves a vulnerable package (see above)." >&2
-          exit 1
-        fi
-        """;
-
-    private const string ReleaseGuardScript = """
-        |
-        if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
-          echo "The checked-out commit is not the release commit $GITHUB_SHA (was the tag moved?)." >&2
-          exit 1
-        fi
-        if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-          echo "Commit $GITHUB_SHA is not reachable from origin/main. Merge it first, then publish the release." >&2
-          exit 1
-        fi
-        """;
-
-    private const string VersionScript = """
-        |
-        semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?$'
-        props_version="$(dotnet msbuild src/EccentricWare.Web3.Auditing -getProperty:Version)"
-        if [[ ! "$props_version" =~ $semver ]]; then
-          printf 'The Version in Directory.Build.props is not a SemVer version: %s\n' "$props_version" >&2
-          exit 1
-        fi
-        echo "package-version=$props_version" >> "$GITHUB_OUTPUT"
-
-        if [[ "$GITHUB_EVENT_NAME" != release ]]; then
-          printf 'Not a release event: the gates run for version %s and publishing is skipped.\n' "$props_version"
-          echo "release-version=" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-        tag_version="${TAG_NAME#v}"
-        if [[ ! "$tag_version" =~ $semver ]]; then
-          printf 'The release tag %s is not a SemVer version (v1.2.3 or 1.2.3).\n' "$TAG_NAME" >&2
-          exit 1
-        fi
-        if [[ "$tag_version" != "$props_version" ]]; then
-          printf 'The release tag %s does not equal the Version in Directory.Build.props (%s). Nothing is published.\n' "$TAG_NAME" "$props_version" >&2
-          exit 1
-        fi
-        echo "release-version=$props_version" >> "$GITHUB_OUTPUT"
-        """;
-
-    private const string ReleaseTestScript = "dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 10m";
-
-    private const string PackScript = "dotnet pack src/EccentricWare.Web3.Auditing -c Release --no-build -o artifacts/packages /p:RepositoryCommit=\"$GITHUB_SHA\"";
-
-    private const string CheckPackageScript = "bash scripts/check-package.sh artifacts/packages \"$PACKAGE_VERSION\"";
-
-    private const string RecordScript = """
-        |
-        cd artifacts/packages
-        sha256sum -- *.nupkg *.snupkg > package-hashes.sha256
-        cat package-hashes.sha256
-        echo "sha256=$(sha256sum package-hashes.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-        """;
-
-    private const string CiTestScript = """
-        >
-        dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 10m
-        --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
-        """;
-
-    private const string CiInvariantTestScript = """
-        >
-        dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 10m
-        --logger "trx;LogFileName=test-results-invariant.trx" --results-directory TestResults
-        """;
-
-    private const string CiPackAndCheckScript = """
-        |
-        dotnet pack src/EccentricWare.Web3.Auditing -c Release --no-build -o "$RUNNER_TEMP/packages" /p:RepositoryCommit="$GITHUB_SHA"
-        version="$(dotnet msbuild src/EccentricWare.Web3.Auditing -getProperty:Version)"
-        bash scripts/check-package.sh "$RUNNER_TEMP/packages" "$version"
-        """;
-
-    private const string HeavyTestScript = """
-        >
-        dotnet test EccentricWare.Web3.Auditing.slnx -c Release --no-build --blame-hang-timeout 17m
-        --filter "TestCategory=PostgresHeavy"
-        --logger "trx;LogFileName=test-results-postgres-heavy.trx" --results-directory TestResults
-        """;
-
-    private static string[] CiSetUpScripts => [InstallFolderScript, SdkBandScript, RestoreScript, BuildScript];
-
-    private static string[] CiScripts => [.. CiSetUpScripts, CiTestScript, CiInvariantTestScript, VulnerableScript, CiPackAndCheckScript, .. CiSetUpScripts, HeavyTestScript];
-
-    // The publish job's scripts are those of PublishSteps.
-    private static string[] ReleaseScripts =>
-        [ReleaseGuardScript, InstallFolderScript, SdkBandScript, VersionScript, RestoreScript, BuildScript, ReleaseTestScript, ReleaseTestScript, VulnerableScript, PackScript, CheckPackageScript, RecordScript, .. PublishSteps.SelectMany(Scripts)];
-
     // The step is found by one exact code line; its run: block is returned dedented, ready to run as a script.
-    private static string StepScript(string marker)
+    private static string StepScript(string marker, string job = "package")
     {
         string[] lines = Lines(Read("release.yml"));
-        Step step = Steps(lines, JobRange(lines, "gates")).Single(s => s.Text.Split('\n').Any(l => l.Trim() == marker));
+        Step step = Steps(lines, JobRange(lines, job)).Single(s => s.Text.Split('\n').Any(l => l.Trim() == marker));
         string[] block = RunBlocks(lines[step.Start..step.End]).Single().Split('\n');
         int indent = block.Where(l => l.Trim().Length > 0).Min(Indent);
         return string.Join('\n', block.Select(l => l.Length >= indent ? l[indent..] : l.TrimStart())) + "\n";
@@ -155,10 +41,10 @@ public sealed partial class WorkflowTests
 
     [TestMethod]
     [DataRow("release", "v0.1.0", "0.1.0", 0, "package-version=0.1.0|release-version=0.1.0", "")]
-    [DataRow("release", "0.1.0", "0.1.0", 0, "package-version=0.1.0|release-version=0.1.0", "")]
+    [DataRow("release", "0.1.0", "0.1.0", 1, null, "is not a SemVer version with a leading v")]
     [DataRow("workflow_dispatch", "", "0.1.0", 0, "package-version=0.1.0|release-version=", "Not a release event")]
     [DataRow("release", "v0.1.1", "0.1.0", 1, null, "does not equal the Version in Directory.Build.props (0.1.0)")]
-    [DataRow("release", "0.1.0-rc.1", "0.1.0", 1, null, "does not equal the Version in Directory.Build.props (0.1.0)")]
+    [DataRow("release", "v0.1.0-rc.1", "0.1.0", 1, null, "does not equal the Version in Directory.Build.props (0.1.0)")]
     [DataRow("release", "v0.1", "0.1.0", 1, null, "is not a SemVer version")]
     [DataRow("release", "vv0.1.0", "0.1.0", 1, null, "is not a SemVer version")]
     [DataRow("release", "V0.1.0", "0.1.0", 1, null, "is not a SemVer version")]
@@ -216,13 +102,16 @@ public sealed partial class WorkflowTests
     [DataRow("TheTagMovedToAnUnmergedCommit", 1, "is not the release commit")]
     [DataRow("TheTagMovedToAnOlderCommit", 1, "is not the release commit")]
     [DataRow("NoOriginMain", 1, "is not reachable from origin/main")]
-    public async Task TheMainGuardStep_AcceptsOnlyTheCheckedOutReleaseCommitThatIsOnMain(string scenario, int expectedExit, string expectedMessage)
+    [DataRow("TheTipOfMain", 0, "", "gates")]
+    [DataRow("TheTagMovedToAnUnmergedCommit", 1, "is not the release commit", "gates")]
+    [DataRow("TheTagMovedToAnOlderCommit", 1, "is not the release commit", "gates")]
+    public async Task TheMainGuardStep_AcceptsOnlyTheCheckedOutReleaseCommitThatIsOnMain(string scenario, int expectedExit, string expectedMessage, string job = "package")
     {
         RequireTools("bash", "git");
         using TempDirectory area = new();
         string repository = Directory.CreateDirectory(area.Combine("repository")).FullName;
         string script = area.Combine("step.sh");
-        File.WriteAllText(script, StepScript(GuardStepName));
+        File.WriteAllText(script, StepScript(job == "package" ? GuardStepName : "- name: Check the tested commit is the release commit", job));
 
         // A (older, on main), B (tip of main, origin/main), C (on a branch only).
         await Git(repository, "init", "-q", "-b", "main");
