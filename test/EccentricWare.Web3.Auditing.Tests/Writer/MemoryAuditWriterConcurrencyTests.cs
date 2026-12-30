@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace EccentricWare.Web3.Auditing.Tests.Writer;
 
 [TestClass]
@@ -179,5 +181,29 @@ public sealed class MemoryAuditWriterConcurrencyTests
         Assert.IsLessThanOrEqualTo(size * 16L, s.RetainedEncodedBytes);
         Assert.AreEqual(s.AppendedEvents - s.EvictedEvents, s.RetainedEvents);
         Assert.AreEqual(s.AppendedEncodedBytes - s.EvictedEncodedBytes, s.RetainedEncodedBytes);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void ACancelledWrite_IsCountedUnderTheLockTheStatisticsAreReadUnder()
+    {
+        // A lost update needs two increments to collide, which traffic shows only by chance. Holding the writer's own lock shows it
+        // every time: a write that takes the lock waits, and one that counts outside it finishes.
+        MemoryAuditWriter writer = new();
+        Lock gate = (Lock)typeof(MemoryAuditWriter).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(writer)!;
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        Thread cancelled = new(() => writer.WriteAsync(entry, new CancellationToken(true)).ResultBlocking()) { IsBackground = true };
+
+        lock (gate)
+        {
+            cancelled.Start();
+            Assert.IsTrue(
+                SpinWait.SpinUntil(() => !cancelled.IsAlive || (cancelled.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, BarrierTimeout),
+                "the cancelled write neither waited nor finished");
+            Assert.IsTrue(cancelled.IsAlive, "the cancelled write finished while another thread held the lock");
+        }
+
+        Assert.IsTrue(cancelled.Join(BarrierTimeout), "the cancelled write did not finish once the lock was free");
+        Assert.AreEqual(1, writer.GetStatistics().CancelledWrites);
     }
 }

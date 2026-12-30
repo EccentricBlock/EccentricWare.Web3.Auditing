@@ -51,8 +51,9 @@ internal static class OutcomeBattery
 
     /// <summary>
     /// Runs the battery and asserts the <c>only-durable-writers-commit</c> invariant for a writer that is not
-    /// <see cref="AuditWriterDurability.Durable"/>: no receipt is COMMITTED, none passes <c>IsCommittedFor</c>, every receipt
-    /// carries the writer's own reported identity, and the battery was not vacuous (the writer accepted something).
+    /// <see cref="AuditWriterDurability.Durable"/>: no receipt is COMMITTED (so none passes <c>IsCommittedFor</c>), every receipt
+    /// carries the writer's own reported identity and is bound to the event that was written, and the battery was not vacuous (the
+    /// writer accepted something).
     /// </summary>
     public static async Task AssertNeverCommittedAsync(IAuditWriter writer)
     {
@@ -62,8 +63,8 @@ internal static class OutcomeBattery
         {
             string what = $"{writer.GetType().Name} ({writer.Durability}) / {step.Name}: {step.Receipt.Status}/{step.Receipt.Reason}";
             Assert.AreNotEqual(AuditReceiptStatus.Committed, step.Receipt.Status, what);
-            Assert.IsFalse(step.Receipt.IsCommittedFor(step.Receipt.WriterId, step.Event), what);
             Assert.AreEqual(writer.WriterId, step.Receipt.WriterId, what + ": the receipt carries the identity the writer reports");
+            Assert.IsTrue(step.Receipt.IsBoundTo(writer.WriterId!, step.Event), what + ": the receipt is for the event that was written");
 
             // The pair must be one the public constructor accepts, so no writer issues an incoherent receipt.
             _ = new AuditReceipt(step.Receipt.Status, step.Receipt.Reason, step.Receipt.WriterId, step.Event);

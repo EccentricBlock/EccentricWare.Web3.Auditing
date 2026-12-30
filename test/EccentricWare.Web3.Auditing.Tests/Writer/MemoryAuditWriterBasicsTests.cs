@@ -230,6 +230,17 @@ public sealed class MemoryAuditWriterBasicsTests
     }
 
     [TestMethod]
+    public async Task AHugeCountLimit_CostsNothingUntilItIsUsed()
+    {
+        // Room for int.MaxValue entries cannot be reserved, so this fails if the constructor sizes anything to the limit.
+        MemoryAuditWriter writer = TestEvents.Writer(maxEvents: int.MaxValue);
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
+    }
+
+    [TestMethod]
     public void Options_ImpossibleSettings_AreRejected()
     {
         Assert.ThrowsExactly<ArgumentNullException>(() => new MemoryAuditWriter(null!));

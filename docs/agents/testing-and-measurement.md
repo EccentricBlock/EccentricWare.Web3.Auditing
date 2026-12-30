@@ -1052,6 +1052,20 @@ Checked on 30 December 2026 on Linux, one edit at a time, filtered to `JsonlAudi
 | a newest file that cannot be sought is not refused | `ALinkToAPipeUnderTheNewestName_...` |
 | a time .NET cannot hold read as the earliest time, not the latest | `AFileTimeBeyondTheYear9999_...` (both tests) |
 
+### Writer battery and memory writer mutations
+
+Checked on 30 December 2026, one edit at a time, rebuilt with `--no-incremental`, filtered to the writer capability and memory writer tests.
+
+| Mutation | A test that failed |
+| --- | --- |
+| the battery without its binding assertion | `TheBattery_CatchesAWriterThatReturnsAReceiptForAnotherEvent` |
+| the memory writer builds a conflict receipt from the stored event | `OnlyDurableWritersCommit_...`, and the differential test as before |
+| the memory writer's queue pre-sized to `MaxEvents` | `AHugeCountLimit_CostsNothingUntilItIsUsed` |
+| its key set pre-sized to `MaxEvents` | `AHugeCountLimit_CostsNothingUntilItIsUsed` |
+| the cancelled-write counter incremented outside the lock | `ACancelledWrite_IsCountedUnderTheLockTheStatisticsAreReadUnder` |
+
+The last test holds the writer's private lock and waits for the writing thread to block on it or to end, so it does not depend on two increments colliding.
+
 ## Package validation against 0.1.0
 
 `dotnet pack` compares the public API of the packed library with the 0.1.0 package from nuget.org, which restore downloads. NuGet takes it from the global packages folder when that already holds version 0.1.0, and a package of that number built before the release is not the published one, so use an empty folder (`NUGET_PACKAGES`) where one may exist. A CI runner starts with none.

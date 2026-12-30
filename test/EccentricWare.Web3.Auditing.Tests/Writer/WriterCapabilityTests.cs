@@ -267,11 +267,36 @@ public sealed class WriterCapabilityTests
     }
 
     [TestMethod]
+    public async Task TheBattery_CatchesAWriterThatReturnsAReceiptForAnotherEvent()
+    {
+        AssertFailedException failure = await Assert.ThrowsExactlyAsync<AssertFailedException>(() => OutcomeBattery.AssertNeverCommittedAsync(new StoredEventReceiptWriter()));
+
+        StringAssert.Contains(failure.Message, "conflicting content for the same key");
+        StringAssert.Contains(failure.Message, "the receipt is for the event that was written");
+    }
+
+    [TestMethod]
     public async Task AnOldStyleWriterThatReturnsCommitted_ViolatesTheInvariant_BecauseItReportsUnspecified()
     {
         // A one-method writer reports Unspecified. If it claims COMMITTED it breaks only-durable-writers-commit: it must override
         // Durability with Durable (and a host will reject it for a durable route until it does).
         await Assert.ThrowsExactlyAsync<AssertFailedException>(() => OutcomeBattery.AssertNeverCommittedAsync(new SyntheticCommittingOldStyleWriter()));
+    }
+
+    // A plausible mistake: the receipt is built from the event stored under the key, not from the event just written.
+    private sealed class StoredEventReceiptWriter : IAuditWriter
+    {
+        private readonly Dictionary<string, Web3AuditEvent> _stored = [];
+
+        public string? WriterId => "stored-event";
+
+        public AuditWriterDurability Durability => AuditWriterDurability.Volatile;
+
+        public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)
+        {
+            _stored.TryAdd(entry.EventId, entry);
+            return ValueTask.FromResult(new AuditReceipt(AuditReceiptStatus.Accepted, AuditReceiptReason.Retained, "stored-event", _stored[entry.EventId]));
+        }
     }
 
     private sealed class SyntheticCommittingOldStyleWriter : IAuditWriter
