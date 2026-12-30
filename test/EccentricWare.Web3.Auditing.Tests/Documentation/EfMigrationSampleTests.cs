@@ -169,6 +169,45 @@ public sealed class EfMigrationSampleTests
         SqliteConnection.ClearAllPools();
     }
 
+    // What docs/migrations.md and docs/ef-writer.md say of the journal mode: EF Core switches to wal only a database file that it
+    // creates itself, so one built by the script, or migrated after something else created the file, stays in delete mode.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("new file, Migrate", "wal", AuditReceiptStatus.Committed)]
+    [DataRow("empty file, Migrate", "delete", AuditReceiptStatus.Accepted)]
+    [DataRow("new file, script", "delete", AuditReceiptStatus.Accepted)]
+    public async Task OnlyAFileThatEfCoreCreated_IsInWal_AndCommitsAtTheDefaultSynchronous(string route, string journalMode, AuditReceiptStatus status)
+    {
+        using TempDirectory directory = new();
+        string connectionString = ConnectionStringFor(directory, "journal.db");
+        if (route == "empty file, Migrate")
+        {
+            using SqliteConnection first = new(connectionString);
+            first.Open();
+        }
+
+        if (route == "new file, script")
+        {
+            AuditSqlScripts.ApplyToSqlite(connectionString, AuditSqlScripts.Read(AuditSqlScripts.SqlitePath));
+        }
+        else
+        {
+            Migrate(connectionString);
+        }
+
+        EfAuditWriter<HostDbContext> writer = new(new MigratedFactory(Options(connectionString)), new EfAuditWriterOptions());
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((status, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        using SqliteConnection connection = new(connectionString);
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode";
+        Assert.AreEqual(journalMode, command.ExecuteScalar());
+        SqliteConnection.ClearAllPools();
+    }
+
     // SQLite has no schemas. EF Core ignores a model's schema there, so a model shared with PostgreSQL still works, with no schema
     // given to the helper (which refuses one).
     [TestMethod]

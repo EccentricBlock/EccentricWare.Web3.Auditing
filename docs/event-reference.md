@@ -62,11 +62,11 @@ Apart from the largest-event row (a computed figure), every limit is a `public c
 | `AttemptId` | `string` | Required identifier. The attempt of the operation. |
 | `ObservedAt` | `DateTimeOffset` | Required. See [Time](#time). |
 | `ParentEventId` | `string?` | Required for an `Outcome`, optional for the other kinds. Identifier. Must differ from `EventId`. Only its form is checked: nothing verifies that the parent exists or is retained. |
-| `Disposition` | `AuditDisposition` | See the kind rules. |
-| `Comparison` | `AuditComparison` | `Match`, `Mismatch`, `NotRequested`, `Incomplete`. Not allowed on an outcome. |
+| `Disposition` | `AuditDisposition` | `None` (the default), `Allow`, `Deny`, `Review`, `Unknown` or `NotRun`. See [the rules by kind](#rules-by-kind). |
+| `Comparison` | `AuditComparison` | `None` (the default), `Match`, `Mismatch`, `NotRequested` or `Incomplete`. Only `None` on an outcome. |
 | `ActionWithheld` | `bool` | Only a decision can set it. |
-| `ObservedOutcome` | `AuditObservedOutcome` | `NotDispatched`, `Succeeded`, `Failed`, `Unknown`. Required for an outcome, not allowed otherwise. |
-| `ExpectationLink` | `AuditExpectationLink` | `Linked`, `Missing`, `SuppliedIncomplete`, `OptionalAbsent` or `Unspecified`. Not allowed on an outcome. |
+| `ObservedOutcome` | `AuditObservedOutcome` | `None` (the default), `NotDispatched`, `Succeeded`, `Failed` or `Unknown`. An outcome requires a value other than `None`; the other kinds allow only `None`. |
+| `ExpectationLink` | `AuditExpectationLink` | `Unspecified` (the default), `Linked`, `Missing`, `SuppliedIncomplete` or `OptionalAbsent`. Only `Unspecified` on an outcome. |
 | `RequestReference` | `string?` | Identifier. The concrete request evidence. Allowed on every kind. |
 | `ExpectationReference`, `PolicyReference`, `FactsReference`, `EngineReference`, `PackReference` | `string?` | Identifiers. Immutable revisions or scoped references to the decision inputs. Not allowed on an outcome. |
 | `FindingCodes`, `GapCodes` | `ImmutableArray<string>` | Codes. Never `default`. |

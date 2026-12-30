@@ -125,11 +125,11 @@ A writer that stores the record must therefore write the canonical form by hand 
 
 ## Encoded size is not managed memory
 
-The model measures an encoding, an accounting figure that the writer can compute cheaply, enforce exactly and compare with a future file. It does not predict the .NET heap:
+The model measures an encoding: an accounting figure that a writer can compute cheaply and enforce exactly, and the length of a JSONL line without its newline. It does not predict the .NET heap:
 
-- The writer retains the immutable `Web3AuditEvent` object, not an encoded array. Each event costs an object header and fields, one string object per distinct string (UTF-16, two bytes per character), and the code-list arrays.
+- The memory writer retains the immutable `Web3AuditEvent` object, not an encoded array. Each event costs an object header and fields, one string object per distinct string (UTF-16, two bytes per character), and the code-list arrays.
 - Strings that several events share (for example one `Scope` literal) are held once. Strings built per request are held once per event.
-- The writer adds a queue slot and a hash-set entry for each retained event.
+- The memory writer also adds a queue slot and a hash-set entry for each retained event.
 
 [Performance](performance.md) compares the two measures in a sustained-eviction run. The result depends on how many strings events share, so size your process memory budget separately. Resident set size is larger again.
 

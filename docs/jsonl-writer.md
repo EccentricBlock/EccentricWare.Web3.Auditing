@@ -123,7 +123,7 @@ A full disk, a lost volume or a failing device can make every write fail. Each f
 
 ### Degraded
 
-`IsDegraded` in the statistics means the writer found or caused damage to its files: an incomplete tail at start, a failed write, a failed close, or a failed deletion. It is **sticky for the life of the writer**: a later success does not make a damaged file whole, so the flag does not clear. Create a new writer after you have dealt with the cause. A write that was refused (`Saturated`, `StorageUnavailable`, `Cancelled`) does not set it. Raise a health signal on it. The writer keeps working while degraded.
+`IsDegraded` in the statistics means the writer found or caused damage to its files, or could not tell or tidy them: an incomplete tail or a newest file it cannot read at start, a failed write, a failed close, a failed deletion, or a retention pass that cannot list the directory. It is **sticky for the life of the writer**: a later success does not make a damaged file whole, so the flag does not clear. Create a new writer after you have dealt with the cause. A refusal (`Saturated`, `StorageUnavailable`, `Cancelled`) does not set it by itself; if closing the previous file also failed on the way to a `StorageUnavailable` refusal, that failure does. Raise a health signal on it. The writer keeps working while degraded.
 
 ## Rotation, quota and expiry
 

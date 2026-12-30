@@ -10,9 +10,9 @@ Install the newest version on nuget.org:
 dotnet add package EccentricWare.Web3.Auditing
 ```
 
-These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](compatibility-and-versioning.md#in-020). To use the source, reference the project instead (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages) and on `Microsoft.Extensions.Logging.Abstractions`, so a host that uses only the JSONL or memory writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
+These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](compatibility-and-versioning.md#in-020), and before you upgrade from it, [what a host must do](../CHANGELOG.md#what-a-host-must-do). To use the source, reference the project instead (a project reference to `src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj`). The package targets `net10.0`. It depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` (the EF Core writer's packages) and on `Microsoft.Extensions.Logging.Abstractions`, so a host that uses only the JSONL or memory writer receives them too ([dependencies](ef-writer.md#dependencies-and-native-aot)).
 
-**Keep your own project outside this repository.** A project placed under the repository root inherits its `Directory.Build.props`: warnings are errors and the analysers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
+**Keep your own project outside this repository.** A project placed under the repository root inherits its build settings (`Directory.Build.props`, `Directory.Packages.props` and `.editorconfig`): warnings are errors and the analysers are on, so even the quick start below fails to build there: its `await` triggers analyser error CA2007 (consider `ConfigureAwait`). This was checked by building the quick start in a project placed under the repository root. Outside the repository, or with `ConfigureAwait(false)` added where the analyser asks, it builds as shown.
 
 ## Write one event
 
@@ -62,7 +62,7 @@ What happens:
 
 1. The `Web3AuditEvent` constructor validates every field. A violation throws and nothing is created ([Event reference](event-reference.md), [Errors and outcomes](errors-and-outcomes.md)). The code lists take arrays or collection expressions; for a `List<string>` use `.ToArray()`.
 2. `JsonlAuditWriter` creates the directory if it is missing and takes ownership of it. `WriteAsync` appends one line to a new file, the event's canonical record followed by a newline, and flushes it to the operating system. The returned `ValueTask` is already complete.
-3. The receipt says ACCEPTED with reason `Retained`: the line is in the file, handed to the operating system and not `fsync`ed. The JSONL writer never says COMMITTED ([Concepts](concepts.md), [JSONL writer](jsonl-writer.md#receipts)).
+3. The receipt says ACCEPTED with reason `Retained`: the line is in the file, handed to the operating system and not `fsync`ed. The JSONL writer never says COMMITTED ([JSONL writer](jsonl-writer.md#receipts)). A receipt has one of four statuses, COMMITTED, ACCEPTED, FAILED or UNKNOWN: [Concepts](concepts.md#receipts) says what each promises and [Errors and outcomes](errors-and-outcomes.md) what to do with each.
 
 ## Read it back
 

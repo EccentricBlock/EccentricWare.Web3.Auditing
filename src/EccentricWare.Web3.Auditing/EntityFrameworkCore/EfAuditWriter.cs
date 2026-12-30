@@ -225,7 +225,7 @@ public sealed class EfAuditWriter<
     /// <exception cref="InvalidOperationException">
     /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
     /// task: the factory returned a context that already has a transaction, or has changes that are not saved, or is one that EF Core reports as enlisted in a
-    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, or the context has no provider configured. Nothing was stored.
+    /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, the context has no provider configured, or the host's <c>OnConfiguring</c> or <c>OnModelCreating</c> threw it. Nothing was stored.
     /// </exception>
     /// <exception cref="MissingMemberException">Through the returned task: the first use of the context raised it, as it can in a trimmed application with no compiled model. Nothing was stored.</exception>
     public ValueTask<AuditReceipt> WriteAsync(Web3AuditEvent entry, CancellationToken cancellationToken)

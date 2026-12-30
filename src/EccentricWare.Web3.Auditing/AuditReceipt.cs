@@ -152,7 +152,7 @@ public sealed class AuditReceipt
     /// </summary>
     /// <param name="writerId">The identity of the authoritative writer.</param>
     /// <param name="entry">The event the caller wrote.</param>
-    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/> and <see cref="Status"/> is <see cref="AuditReceiptStatus.Committed"/>. For any other status the method returns <see langword="false"/> without looking at its arguments.</exception>
     public bool IsCommittedFor(string writerId, Web3AuditEvent entry) =>
         Status == AuditReceiptStatus.Committed && IsBoundTo(writerId, entry);
 }

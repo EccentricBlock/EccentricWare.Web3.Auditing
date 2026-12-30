@@ -2,7 +2,7 @@
 
 The package accepts owned, bounded, allowlisted data and nothing else. Validation runs when a `Web3AuditEvent` is constructed, before any writer sees it. A value that fails validation is never stored.
 
-**The sensitive-input checks are a typo guard and a backstop, not a security control.** The allowlist limits what can be typed, but about twenty fields of up to 64 characters each can still carry arbitrary alphanumeric data. Treat the host as responsible for what goes into an event.
+**The sensitive-input checks are a typo guard and a backstop, not a security control.** The allowlist limits what can be typed, but one event can still carry arbitrary alphanumeric data in up to 20 identifiers and references of up to 64 UTF-8 bytes each and up to 32 codes of up to 48 characters each. Treat the host as responsible for what goes into an event.
 
 ## What an event can hold
 

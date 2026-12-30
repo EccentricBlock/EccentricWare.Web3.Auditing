@@ -40,7 +40,7 @@ Install the newest version on nuget.org:
 dotnet add package EccentricWare.Web3.Auditing
 ```
 
-These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](docs/compatibility-and-versioning.md#in-020). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
+These pages describe version 0.2.0. If the version you installed is 0.1.0, the first release, read [what 0.2.0 changes](docs/compatibility-and-versioning.md#in-020), and before you upgrade from it, [what a host must do](CHANGELOG.md#what-a-host-must-do). To use the source instead, reference the project from your own project, which you should keep outside this repository so that its build settings do not apply to your code:
 
 ```bash
 dotnet add reference path/to/EccentricWare.Web3.Auditing/src/EccentricWare.Web3.Auditing/EccentricWare.Web3.Auditing.csproj
@@ -102,7 +102,7 @@ The receipt is ACCEPTED with reason `Retained`: the line is in the file, but the
 
 - **Gate every action on `IsCommittedFor`.** A route that must not act without durable evidence proceeds only when `receipt.IsCommittedFor(authoritativeWriterId, entry)` is true: a COMMITTED receipt, under the writer identity you configured, for exactly this event. ACCEPTED, FAILED, UNKNOWN and a missing receipt all withhold the action. `WriterId` and `Durability` are claims that catch misconfiguration, not proof. Take receipts only from the writer instance you hold. See [Requiring durable evidence](docs/durable-evidence.md) and [Concepts](docs/concepts.md#receipts).
 - **Keep the event and retry the same object.** A retry must be the same event. One rebuilt with a fresh `ObservedAt` is different content and comes back as a conflict. The audit key is the scope plus a host-minted event ID, never a client JSON-RPC ID.
-- **Invalid events throw, writes do not.** The `Web3AuditEvent` constructor rejects any field that breaks a rule. A writer reports what happened to one append through the receipt. See [Errors and outcomes](docs/errors-and-outcomes.md).
+- **Invalid events throw; run-time failures of a write are receipts.** The `Web3AuditEvent` constructor rejects any field that breaks a rule. A writer reports what happened to one append through the receipt, but a writer used wrongly still throws: a disposed JSONL writer, or an EF Core write inside a `TransactionScope` or through a context that has a transaction or unsaved changes or is enlisted in a `System.Transactions` transaction. See [Errors and outcomes](docs/errors-and-outcomes.md).
 - **Stored data is deliberately thin.** Identifiers pass an allowlist and a backstop that catches long hexadecimal runs and credential-like markers. The backstop is a typo guard, not a security control. Do not put personal data in identifiers. See [Privacy and data handling](docs/privacy-and-data-handling.md).
 - **Know each writer's limits.** The memory writer evicts the oldest events at its limits and counts them. The JSONL writer expires old files by age and quota and can hold the same event twice. The EF Core writer needs the host's own context, factory and migrations. Each page states what its writer can and cannot claim.
 

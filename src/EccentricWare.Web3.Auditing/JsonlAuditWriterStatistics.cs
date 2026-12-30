@@ -110,8 +110,9 @@ public sealed class JsonlAuditWriterStatistics
     public long TotalBytesOnDisk { get; }
 
     /// <summary>
-    /// True once the writer has found or caused damage to its files: an incomplete tail at start, a write that failed (the file was
-    /// abandoned), a close that failed or a deletion that failed. It never resets for the life of the writer, because damage in
+    /// True once the writer has found or caused damage to its files, or could not tell or tidy them: an incomplete tail or a newest
+    /// file it cannot read at start, a write that failed (the file was abandoned), a close that failed, a deletion that failed or a
+    /// retention pass that could not list the directory. It never resets for the life of the writer, because damage in
     /// the files does not go away: create a new writer after you have dealt with the cause.
     /// </summary>
     public bool IsDegraded { get; }

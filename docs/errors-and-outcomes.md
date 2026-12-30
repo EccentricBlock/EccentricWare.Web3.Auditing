@@ -29,7 +29,7 @@ For question-led help see [Troubleshooting](troubleshooting.md).
 | A non-decision with `actionWithheld: true` | `ArgumentException` | `actionWithheld` |
 | An outcome with a disposition, comparison, expectation link or expectation, policy, facts, engine or pack reference | `ArgumentException` | `kind` |
 
-A rejected event is never created, so a rejected value can never reach a writer. The messages never contain the value. If a hot path cannot allow a throw, validate first or catch `ArgumentException` at the boundary:
+A rejected event is never created, so a rejected value can never reach a writer. The messages never contain the value; that includes a negative item ordinal from version 0.2.0, which 0.1.0 puts in the message ([in 0.2.0](compatibility-and-versioning.md#in-020)). If a hot path cannot allow a throw, validate first or catch `ArgumentException` at the boundary:
 
 <!-- sample: reject-invalid -->
 ```csharp
@@ -116,7 +116,7 @@ These `InvalidOperationException`s are misconfigurations and are loud on purpose
 
 ### `AuditReceipt`
 
-The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). The message names only the two enum values. `IsBoundTo` and `IsCommittedFor` throw `ArgumentNullException` for a null argument.
+The public constructor is for writers: `AuditReceipt(status, reason, writerId, entry)`. It throws `ArgumentNullException` for a null `writerId` or `entry`, `ArgumentOutOfRangeException` for an undefined status or reason, and `ArgumentException` for an invalid `writerId` or an incoherent pair (parameter `reason`). The message names only the two enum values. `IsBoundTo` throws `ArgumentNullException` for a null argument. `IsCommittedFor` does so only when the status is COMMITTED: for any other status it returns false without looking at its arguments.
 
 #### Which reasons each status allows
 

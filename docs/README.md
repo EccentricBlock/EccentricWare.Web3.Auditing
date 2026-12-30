@@ -44,7 +44,7 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 
 ## What the tests check in these pages
 
-`DocumentationTests` (in several files), `DocSampleTests` and `WriterSwitchingTests` check exactly this, and nothing else about the prose.
+`DocumentationTests` (in several files), `DocSampleTests`, `EfMigrationSampleTests`, `DocumentedLimitTests`, `DocumentedPostgresLimitTests` and `WriterSwitchingTests` check exactly this, and nothing else about the prose.
 
 **Samples and fences**
 
@@ -77,6 +77,8 @@ Start with [agent-start-here.md](../agent-start-here.md). The deeper pages are i
 - The EF Core writer page's durability table names exactly the journal modes the writer treats as crash safe (`TheEfDurabilityTable_NamesExactlyTheJournalModesTheWriterTreatsAsCrashSafe`), and exactly the settings and values it treats as durable on PostgreSQL (`TheEfDurabilityTable_NamesExactlyTheSettingsTheWriterTreatsAsDurableOnPostgreSql`).
 - The credential markers listed in the privacy page are exactly the ones in code, and each is rejected in an identifier and accepted in a code (`TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode`).
 - The blank-looking letters that the event reference lists as a known limit are accepted today (`TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`), so a change to the rule also forces the page to change.
+- The package README's list of public types names exactly the types the library exports (`ThePackageReadmesPublicTypeList_NamesExactlyTheExportedTypes`), and the counts of identifiers and codes one event can carry in the privacy page are the ones the constructor and the constants give (`ThePrivacyPagesFreeDataCounts_AreTheOnesTheConstructorAndTheConstantsGive`).
+- `DocumentedLimitTests` and `DocumentedPostgresLimitTests` run some of the known limits that the writer, reader and migration pages state, against the real writers, reader and migration helper. They do not read the pages.
 - The order-of-checks table in [Switching writers](concepts.md#switching-writers) and the rules in [Combining the JSONL and EF Core writers](durable-evidence.md#combining-the-jsonl-and-ef-core-writers) describe behaviour that `WriterSwitchingTests` runs against the real writers; the table text itself is not read by a test. A context with no provider throws `InvalidOperationException` through the returned task, as the errors page says.
 - Every raw data file the [performance](performance.md) page names exists in `docs/performance-data/`, and a name with a star matches at least one file (`EveryRawDataFile_ThePerformancePageNames_ExistsInThePerformanceDataFolder`). The figures themselves are not checked.
 

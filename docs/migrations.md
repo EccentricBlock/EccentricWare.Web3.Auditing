@@ -111,6 +111,8 @@ A test runs this form with the `psql` of the PostgreSQL 18.7 image, and checks t
 
 The scripts name no schema: PostgreSQL creates the table in the first schema of the session's `search_path`. For a named schema use the helper.
 
+The SQLite script sets no journal mode, so a database that it builds is in `delete` mode, SQLite's default, unless something switches it, and from version 0.2.0 a write there is ACCEPTED at the default `synchronous` (0.1.0 answers COMMITTED). Before the first write that must be COMMITTED, do one of the two things in [getting COMMITTED](ef-writer.md#getting-committed-on-a-database-in-delete-mode).
+
 ## Who runs it, and what the writer may do
 
 Creating the table needs a role that may run DDL. The writer should not use that role: it needs `INSERT` and `SELECT` on the table, and nothing else there (`SELECT` is for [the resolution read](ef-writer.md#the-one-resolution-rule); without it every duplicate would be UNKNOWN). The package recommends such a role and does not create it. A test writes, retries and conflicts as a PostgreSQL role with exactly those two rights, which is refused `UPDATE`, `DELETE` and `TRUNCATE`. A named schema also needs `USAGE` on the schema, which the test does not cover.

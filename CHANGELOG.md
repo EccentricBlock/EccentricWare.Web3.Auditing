@@ -4,7 +4,7 @@ What each version of `EccentricWare.Web3.Auditing` changes, newest first. nuget.
 
 ## 0.2.0
 
-The public API, the canonical record, the schema version and the audit table are those of 0.1.0, so upgrading is a new package reference, with no migration. Behaviour changes, which the maintainer accepted for this version, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
+The public API, the canonical record, the schema version and the audit table are those of 0.1.0, so upgrading is a new package reference, with no migration. What changes is behaviour, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
 
 ### What a host must do
 
@@ -17,11 +17,13 @@ The public API, the canonical record, the schema version and the audit table are
 - **Check the model of the reader's context.** If the reader now throws `InvalidOperationException` for it, give the reader a context that maps `Web3AuditRecord` with no value conversion on the columns it reads ([Reading the audit table](docs/reads.md#outcomes-and-errors)).
 - **Check `CommandTimeout` if your context sets `AutoTransactionBehavior.Always`.** A write of the audit row alone that outlasts it is now ended there, where it could succeed later.
 - **Check the connection string's timeout if your context sets `AutoTransactionBehavior.Never` and your code adds rows to the audit save.** EF Core now puts that save in a transaction of its own, and `Default Timeout` (SQLite) or `Command Timeout` (Npgsql), not `CommandTimeout`, bounds its `COMMIT`, and on SQLite its `BEGIN`; with the strict PostgreSQL check the writer times the `COMMIT` itself. Without the strict check, 0.1.0 bounded such a save by `CommandTimeout`, but on SQLite, and on PostgreSQL once the rows needed more than one batch, it could store one row without another; now they are stored together or not at all. With the default setting the connection string's bound was already so in 0.1.0 ([known limits](docs/ef-writer.md#known-limits)).
+- **Make sure the process can read an existing JSONL lock file.** The JSONL writer now opens `.audit.lock` for reading and writing, and its constructor throws `UnauthorizedAccessException` for one that the process may not read.
+- **Expect a new warning if you alert on warnings.** With a `Logger` set, the JSONL writer logs `JsonlQuotaDeleted` (2003) when its quota deletes a file, which is routine where the quota is the retention policy ([Logging](docs/logging.md#quota-deletion)).
 - **Check log sinks that read a list field of the log mirror.** At the `Full` level the three list fields are no longer `ImmutableArray<string>`.
 
 ### Changed
 
-- The EF Core writer no longer returns COMMITTED or ACCEPTED for a save that reports no row written: it reads the row, and returns UNKNOWN unless it is there. This tightens when COMMITTED is returned.
+- The EF Core writer no longer returns COMMITTED or ACCEPTED for a save that reports no row written: it reads the row, and returns UNKNOWN unless it is there. This tightens when COMMITTED is returned. The message of its `EfWriterUnknown` warning (2100) now says "The save threw" where it said "The save failed with", and `ExceptionType` is null when the save returned.
 - The EF Core writer refuses a context that has changes that are not saved, before anything is added, where 0.1.0 committed them with the audit row.
 - The EF Core writer refuses a context that EF Core reports as enlisted in a `System.Transactions` transaction, and sends no INSERT. With 0.1.0 such a write on PostgreSQL could be COMMITTED (with `AssertDurableCommit`) and its row removed by a rollback. This tightens when COMMITTED is returned.
 - The EF Core writer sets `Database.AutoTransactionBehavior` to `WhenNeeded` on the context it saves with, so that `CommandTimeout` bounds a write of the audit row alone. This tightens when COMMITTED is returned.

@@ -132,6 +132,35 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
+    public void ThePackageReadmesPublicTypeList_NamesExactlyTheExportedTypes()
+    {
+        string readme = File.ReadAllText(Path.Combine(Root, "src", "EccentricWare.Web3.Auditing", "README.md"));
+        Match list = Regex.Match(readme, @"^Public types: (?<list>.*)$", RegexOptions.Multiline);
+        Assert.IsTrue(list.Success, "the package README no longer has a line starting 'Public types:'");
+
+        // The one backticked name in the line that is not a type is the EF namespace.
+        string[] documented = [.. CodeSpan().Matches(list.Groups["list"].Value)
+            .Select(m => m.Groups["token"].Value)
+            .Where(t => t != typeof(EntityFrameworkCore.AuditRow).Namespace)
+            .Select(t => t.Split('<')[0])];
+        string[] exported = [.. typeof(Web3AuditEvent).Assembly.GetExportedTypes().Select(t => t.Name.Split('`')[0])];
+
+        CollectionAssert.AreEquivalent(exported, documented);
+    }
+
+    [TestMethod]
+    public void ThePrivacyPagesFreeDataCounts_AreTheOnesTheConstructorAndTheConstantsGive()
+    {
+        // Every string parameter of the constructor is an identifier, and the evidence references are identifiers too.
+        int identifiers = typeof(Web3AuditEvent).GetConstructors().Single().GetParameters().Count(p => p.ParameterType == typeof(string))
+            + Web3AuditEvent.MaxEvidenceReferences;
+        string page = File.ReadAllText(Path.Combine(Root, "docs", "privacy-and-data-handling.md"));
+
+        Assert.Contains($"up to {identifiers} identifiers and references of up to {Web3AuditEvent.MaxIdentifierUtf8Bytes} UTF-8 bytes each", page);
+        Assert.Contains($"up to {2 * Web3AuditEvent.MaxCodesPerList} codes of up to {Web3AuditEvent.MaxCodeLength} characters each", page);
+    }
+
+    [TestMethod]
     public void TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode()
     {
         // The marker list in code is private, so read it by reflection: a renamed field fails this test loudly, which is the point.
@@ -185,6 +214,51 @@ public sealed partial class DocumentationTests
             Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", blank).Build(), $"U+{codePoint:X4}");
             Assert.Contains($"U+{codePoint:X4}", page, $"docs/event-reference.md names U+{codePoint:X4} as rejected");
         }
+    }
+
+    [TestMethod]
+    public void IsCommittedFor_ChecksItsArgumentsOnlyForACommittedReceipt_AsTheErrorsPageSays()
+    {
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        foreach (AuditReceiptStatus status in Enum.GetValues<AuditReceiptStatus>())
+        {
+            AuditReceipt receipt = new(status, AuditReceiptReason.None, "w", entry);
+
+            Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsBoundTo(null!, entry));
+            Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsBoundTo("w", null!));
+            if (status == AuditReceiptStatus.Committed)
+            {
+                Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsCommittedFor(null!, entry));
+                Assert.ThrowsExactly<ArgumentNullException>(() => receipt.IsCommittedFor("w", null!));
+            }
+            else
+            {
+                Assert.IsFalse(receipt.IsCommittedFor(null!, null!), status.ToString());
+            }
+        }
+
+        Assert.Contains(
+            "`IsCommittedFor` does so only when the status is COMMITTED",
+            File.ReadAllText(Path.Combine(Root, "docs", "errors-and-outcomes.md")));
+    }
+
+    [TestMethod]
+    public void TheEventReferenceFieldsTable_NamesEveryValueOfEachEnumProperty()
+    {
+        List<string[]> rows = TableRows("docs/event-reference.md", "| Property | Type | Rule |");
+        int enums = 0;
+        foreach (PropertyInfo property in typeof(Web3AuditEvent).GetProperties().Where(p => p.PropertyType.IsEnum))
+        {
+            string[] row = rows.Single(r => r[0] == $"`{property.Name}`");
+            foreach (string value in Enum.GetNames(property.PropertyType))
+            {
+                Assert.Contains($"`{value}`", row[2], $"the row of {property.Name}");
+            }
+
+            enums++;
+        }
+
+        Assert.AreEqual(5, enums, "kind, disposition, comparison, observed outcome and expectation link");
     }
 
     [TestMethod]
