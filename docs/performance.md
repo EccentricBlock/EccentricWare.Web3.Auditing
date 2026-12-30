@@ -209,7 +209,7 @@ From 0.2.0 the third read is one `SELECT` that gives the main database's file on
 | Allocation of one COMMITTED write, `delete` with `EXTRA`, bytes (median of two runs) | 73,649 and 73,773 | 73,977 and 73,977 |
 | The third command alone, 1, 100 and 1,000 tables in the database, µs | 2.9, 2.6 and 1.3 | 23.1, 18.5 and 16.2 |
 
-- **About 200 to 330 bytes and 15 to 20 µs more a write**, against writes that take milliseconds here. A whole write was not timed again.
+- **About 200 to 330 bytes and 15 to 20 µs more a write**, against writes that take milliseconds here. A whole write was not timed again. A comparison of whole writes with 0.1.0 on 30 December 2026, with `read-path write-profile` on the same kind of machine, found about 310 to 400 bytes more a SQLite write (0.5 to 1.3%) and about 30 bytes more an unpooled PostgreSQL write, with no difference beyond run-to-run variation on a pooled one. Those figures include every 0.2.0 change to the write, not the lookup alone.
 - **The time does not grow with the host's schema**, because the lookup is answered by SQLite's own name table. Reading `sqlite_master` instead took 26.7, 27.8 and 69.3 µs.
 
 #### The run with both indexes

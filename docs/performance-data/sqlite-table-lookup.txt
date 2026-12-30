@@ -26,3 +26,12 @@ write mode=wal level=FULL bytes_per_write_median=70196 min=70186 max=70196
 write mode=delete level=EXTRA bytes_per_write_median=73977 min=73839 max=75504
 write mode=wal level=FULL bytes_per_write_median=70196 min=70186 max=70196
 write mode=delete level=EXTRA bytes_per_write_median=73977 min=73853 max=74904
+#
+# Whole writes against 0.1.0, 30 December 2026: read-path write-profile, the smallest batch, bytes a write, two alternated runs a build.
+# base is v0.1.0, final is the 0.2.0 branch. This includes every 0.2.0 change to the write, not the lookup alone.
+# writer                          base              final
+# SQLite, unpooled                68247; 68248      68634; 68555
+# SQLite, pooled                  30824; 30824      31224; 31144
+# SQLite, three durability reads  7752; 7792        8184; 8184
+# PostgreSQL, unpooled            65350; 65348      65380; 65380
+# PostgreSQL, pooled              26446; 26445      26518; 26438
