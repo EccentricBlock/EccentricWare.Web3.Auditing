@@ -75,7 +75,7 @@ Public types: `Web3AuditEvent`, `Web3AuditEventKind`, `AuditDisposition`, `Audit
 
 ## Reading the table
 
-`EfAuditReader<TContext>` reads the EF table on SQLite and PostgreSQL, for one scope at a time: an event by ID, an operation's events by item, or a scope's events by time, in cursor pages. A read returns rows without the canonical record (a disposable `AuditRowPage`) or validated events, and a status in place of exceptions for failures at run time. **The host decides the scope**: derive it from the authenticated principal. A read is not a receipt. See [Reading the audit table](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/v0.2.0/docs/reads.md).
+`EfAuditReader<TContext>` reads the EF table on SQLite and PostgreSQL, for one scope at a time: an event by ID, an operation's events by item, or a scope's events by time, in cursor pages. A read returns rows without the canonical record (a disposable `AuditRowPage`) or validated events, and a status in place of exceptions for failures at run time. **Check the status first:** a refused read is not an empty result, and reading its contents throws. **The host decides the scope**: derive it from the authenticated principal. A read is not a receipt. See [Reading the audit table](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/v0.2.0/docs/reads.md).
 
 ## Limits
 

@@ -144,6 +144,10 @@ One package, one assembly: the EF code is in the same package, so the EF Core pa
 
 ## Reading the table
 
+### Why does reading a page throw `InvalidOperationException`?
+
+The message says that the audit read was refused, and with which status. A refused read returns a page with that [status](reads.md#outcomes-and-errors) and no results, and from version 0.2.0 `Count`, the indexer, `Events`, `HasMore` and `NextCursor` throw on it, where 0.1.0 answered as for an empty result. Read `Status` first and decide there what a failed read means for your code; never take it for "nothing is stored". If the exception comes from a serialiser or a logger, give it the status and what you took from the page instead of the page. The read call itself also throws `InvalidOperationException` for a [misconfiguration](reads.md#outcomes-and-errors), with another message.
+
 ### Why `IntegrityViolation`?
 
 The database returned a row that does not match the request byte for byte. The usual cause is a column of the table with a case-insensitive or non-deterministic collation, which equates two scopes or two IDs. Nothing of the page is returned. Give `scope`, `event_id` and `operation_id` a collation that compares ordinally ([isolation](reads.md#scope-isolation)).

@@ -36,7 +36,7 @@ internal sealed partial class EfReaderLog(ILogger logger, TimeProvider time)
 
         if (status == AuditReadStatus.IntegrityViolation)
         {
-            _integrity.Raise(logger, providerName, static (log, provider, suppressed) => Messages.IntegrityViolation(log, provider, suppressed));
+            _integrity.Raise(logger, (query, providerName), static (log, state, suppressed) => Messages.IntegrityViolation(log, state.query, state.providerName, suppressed));
             return;
         }
 
@@ -104,8 +104,8 @@ internal sealed partial class EfReaderLog(ILogger logger, TimeProvider time)
             EventName = "EfReaderIntegrity",
             Level = LogLevel.Warning,
             SkipEnabledCheck = true,
-            Message = "The database returned a row that does not match an audit read exactly, so the read returned nothing. Check the collation of the columns the reads filter on, and the rows, on provider {ProviderName}. {Suppressed} more since the last entry.")]
-        public static partial void IntegrityViolation(ILogger logger, string? providerName, long suppressed);
+            Message = "The database returned a row that does not match an audit read ({Query}) exactly, so the read returned nothing. Check the collation of the columns the reads filter on, and the rows, on provider {ProviderName}. {Suppressed} more since the last entry.")]
+        public static partial void IntegrityViolation(ILogger logger, string query, string? providerName, long suppressed);
 
         [LoggerMessage(
             EventId = 3002,

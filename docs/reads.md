@@ -31,7 +31,7 @@ public static async Task<List<string>> ListAnOperationAsync(EfAuditReader<HostDb
         using AuditRowPage page = await reader.ReadRowsByOperationAsync(trustedScope, operationId, cursor: cursor);
         if (page.Status != AuditReadStatus.Success)
         {
-            // A failed read says nothing about what is stored. It is not an empty result.
+            // A refused read says nothing about what is stored. It is not an empty result, and reading its contents throws.
             throw new InvalidOperationException("The audit read failed: " + page.Status);
         }
 
@@ -149,7 +149,7 @@ A number outside its bounds throws `ArgumentOutOfRangeException` before any cont
 
 ## Outcomes and errors
 
-A failure at run time is a value on an empty page, never an exception. Check `Status` before reading anything: **a failed read says nothing about what is stored.**
+A failure at run time is never an exception from the read call: the call returns a page with a status. Check `Status` before reading anything else: **a refused read says nothing about what is stored.**
 
 | Status | Meaning |
 | --- | --- |
@@ -162,6 +162,8 @@ A failure at run time is a value on an empty page, never an exception. Check `St
 | `UnsupportedSchemaVersion` | A stored row names a later schema version; it was not interpreted. |
 | `IntegrityViolation` | The database returned a row that does not match the request exactly ([isolation](#scope-isolation)). |
 | `StorageUnavailable` | The factory, the context's `OnConfiguring` or `OnModelCreating`, the connection or the query failed. |
+
+With any status but `Success` the page is refused, and reading what it says of results throws `InvalidOperationException`: `Count`, the indexer, `HasMore` and `NextCursor` of an `AuditRowPage`, and `Events`, `HasMore` and `NextCursor` of an `AuditEventPage`. `Status` works, and so does the disposal of a page of rows. This keeps an outage from reading as "no such event" or "no more pages": a check such as "is there already a decision for this operation" must not pass because the database could not be read. The message names the status and nothing of the request or of a row. Code that reads every property of a page, such as a serialiser, a logger that takes objects apart or a debugger, meets the same exception on a refused one, so hand on the status and what you took from the page, not the page. This applies from version 0.2.0: 0.1.0 answers there with no rows or events and no next page ([in 0.2.0](compatibility-and-versioning.md#in-020)).
 
 A caller's mistake throws before any context exists: `ArgumentNullException`; `ArgumentException` naming the parameter and rule, never the value, for an identifier the [event's rules](event-reference.md#identifiers) reject; and `ArgumentOutOfRangeException` for a number or a range outside its bounds. A misconfiguration throws `InvalidOperationException`: an ambient `System.Transactions` transaction synchronously; through the returned task, a context that already has a transaction, a provider other than the two, a model without `Web3AuditRecord`, or one that gives it a query filter or a value converter (the reader's own commands would apply neither). A conversion declared by the provider type alone, such as `HasConversion<byte[]>()` on a property or a convention for every property of a type, is a value converter too, and so is one that EF Core adds for a column type, such as `bigint` for the item ordinal on PostgreSQL. These two are looked for only on the columns the reader takes, so a property of your own that EF Core converts by default (an enum or a `Uri`, say) does not stop a read. The reader refuses both from version 0.2.0: 0.1.0 accepts such a model, and with a converted text column a read can report a stored event as absent on SQLite, or fail (`StorageUnavailable` or `CorruptRecord`) on PostgreSQL ([in 0.2.0](compatibility-and-versioning.md#in-020)). **Limits:** a compiled model generated without the Native AOT option stores no type mapping, so a conversion that EF Core adds for a column type is not refused in two kinds of publish. Under Native AOT no mapping can be built and the model is accepted. In a trimmed application building it can fail (seen on PostgreSQL with `bigint` for the item ordinal), and every read is then `StorageUnavailable` instead of the exception. A converter that the model names and a declared provider type are refused in both ([compiled models](#compiled-models-trimming-and-native-aot)). EF Core runs the host's `OnConfiguring` and `OnModelCreating` at the read's first use of the context: an `InvalidOperationException` from them throws in the same way, so does a `MissingMemberException` from that first use (a trimmed application with no compiled model can raise one), and any other exception is `StorageUnavailable`, `Timeout` or `Cancelled` like another failure. This applies from version 0.2.0: in 0.1.0 any exception from them escapes as it is ([in 0.2.0](compatibility-and-versioning.md#in-020)). No message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
 

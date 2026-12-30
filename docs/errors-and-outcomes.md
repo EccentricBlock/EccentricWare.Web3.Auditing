@@ -131,7 +131,7 @@ This table is the single source for the coherence matrix, and `DocumentationTest
 
 ### `EfAuditReader<TContext>` and `EfAuditReaderOptions`
 
-A read returns a page with an `AuditReadStatus`, not a receipt; [Reading the audit table](reads.md#outcomes-and-errors) owns the statuses and the exceptions.
+A read returns a page with an `AuditReadStatus`, not a receipt; reading the results of a refused page throws `InvalidOperationException`. [Reading the audit table](reads.md#outcomes-and-errors) owns the statuses and the exceptions.
 
 ## Receipt outcomes from the memory writer
 

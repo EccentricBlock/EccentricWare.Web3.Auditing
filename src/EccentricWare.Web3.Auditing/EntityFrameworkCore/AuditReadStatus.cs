@@ -1,8 +1,11 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
 /// <summary>
 /// How a read by <see cref="EfAuditReader{TContext}"/> ended. Only <see cref="Success"/> returns rows or events: every other value
-/// returns an empty page, which says nothing about what is stored. A status is never a receipt.
+/// returns a refused page, which says nothing about what is stored, and whose members that describe results throw
+/// <see cref="InvalidOperationException"/>. A status is never a receipt.
 /// </summary>
 public enum AuditReadStatus
 {
@@ -44,4 +47,21 @@ public enum AuditReadStatus
 internal interface IAuditReadOutcome
 {
     AuditReadStatus Status { get; }
+}
+
+// A refused page must not answer for results it does not have: "no rows" and "no more" would read as what the table holds. The
+// message names the status and nothing of the request.
+internal static class AuditReadRefusal
+{
+    internal static void ThrowIfRefused(AuditReadStatus status)
+    {
+        if (status != AuditReadStatus.Success)
+        {
+            Throw(status);
+        }
+    }
+
+    [DoesNotReturn]
+    private static void Throw(AuditReadStatus status) =>
+        throw new InvalidOperationException($"The audit read was refused with status {status}, so the page has no results to read. Check Status before reading anything else.");
 }

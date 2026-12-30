@@ -34,8 +34,9 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <c>observed_at_ms</c> is the host's own statement, so a walk is not a way to follow new rows.
 /// </para>
 /// <para>
-/// <b>Errors.</b> A caller's mistake throws before a context exists; a failure at run time is an <see cref="AuditReadStatus"/> on an
-/// empty page. No exception message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
+/// <b>Errors.</b> A caller's mistake throws before a context exists; a failure at run time is an <see cref="AuditReadStatus"/> on the
+/// page the call returns, not an exception from the call. <b>Check the page's status first:</b> the members of a refused page that
+/// describe results throw <see cref="InvalidOperationException"/>. No exception message or status carries a scope, identifier, cursor, SQL text, stored value or provider message.
 /// Misconfiguration throws <see cref="InvalidOperationException"/>: an ambient transaction synchronously; through the returned task,
 /// a context that already has a transaction, another provider, a model without <see cref="Web3AuditRecord"/>, or one that gives it a
 /// query filter or a value converter, also one declared by the provider type alone, or added for a column type, on a column the reader

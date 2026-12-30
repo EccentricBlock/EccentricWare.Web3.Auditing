@@ -407,9 +407,9 @@ public abstract class EfAuditReaderContractTests
                     {
                         Assert.AreEqual(AuditReadStatus.StorageUnavailable, (await failed.ReadEventAsync(host.Scope, ReadEvents.Id(i), Token)).Status, "a failed command, the point lookup");
                         using AuditRowPage failedRows = await failed.ReadRowsByTimeAsync(host.Scope, From, To, cancellationToken: Token);
-                        Assert.AreEqual((AuditReadStatus.StorageUnavailable, 0), (failedRows.Status, failedRows.Count), "a failed command, rows");
+                        PageAssert.Refused(AuditReadStatus.StorageUnavailable, failedRows, "a failed command, rows");
                         using AuditRowPage rows = await dropped.ReadRowsByTimeAsync(host.Scope, From, To, cancellationToken: Token);
-                        Assert.AreEqual((AuditReadStatus.StorageUnavailable, 0), (rows.Status, rows.Count), "a dropped connection, rows");
+                        PageAssert.Refused(AuditReadStatus.StorageUnavailable, rows, "a dropped connection, rows");
                         AuditEventPage point = await dropped.ReadEventAsync(host.Scope, ReadEvents.Id(i), Token);
                         Assert.AreEqual(AuditReadStatus.StorageUnavailable, point.Status, "a dropped connection, the point lookup");
                         AuditEventPage events = await dropped.ReadEventsByOperationAsync(host.Scope, "op-1", cancellationToken: Token);
@@ -492,11 +492,9 @@ public abstract class EfAuditReaderContractTests
         CollectionAssert.AreEqual(new[] { "a-2", "a-3" }, events.Events.Select(e => e.EventId).ToArray());
 
         using AuditRowPage timeAsOperation = await reader.ReadRowsByOperationAsync(host.Scope, "op-1", pageSize: 2, cursor: byTime.NextCursor, cancellationToken: Token);
-        Assert.AreEqual(AuditReadStatus.InvalidCursor, timeAsOperation.Status);
-        Assert.AreEqual(0, timeAsOperation.Count);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, timeAsOperation);
         AuditEventPage operationAsTime = await reader.ReadEventsByTimeAsync(host.Scope, From, To, 2, byOperation.NextCursor, Token);
-        Assert.AreEqual(AuditReadStatus.InvalidCursor, operationAsTime.Status);
-        Assert.IsEmpty(operationAsTime.Events);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, operationAsTime);
     }
 
     [TestMethod]
@@ -565,16 +563,13 @@ public abstract class EfAuditReaderContractTests
             if (column != "observed_at_ms")
             {
                 using AuditRowPage byTime = await reader.ReadRowsByTimeAsync(scope, From, To, cancellationToken: Token);
-                Assert.AreEqual(AuditReadStatus.CorruptRecord, byTime.Status, name);
-                Assert.AreEqual(0, byTime.Count, "the sound row before the damaged one is not returned either: " + name);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, byTime, "the sound row before the damaged one is not returned either: " + name);
             }
 
             using AuditRowPage rows = column == "event_id"
                 ? await reader.ReadRowsByOperationAsync(scope, "op-1", cancellationToken: Token)
                 : await reader.ReadRowAsync(scope, id, Token);
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, rows.Status, name);
-            Assert.AreEqual(0, rows.Count, name);
-            Assert.IsFalse(rows.HasMore, name);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, rows, name);
         }
     }
 
@@ -590,7 +585,7 @@ public abstract class EfAuditReaderContractTests
         using AuditRowPage first = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 1, cancellationToken: Token);
         using AuditRowPage whole = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 2, cancellationToken: Token);
 
-        Assert.AreEqual((AuditReadStatus.CorruptRecord, 0), (first.Status, first.Count), "a walk could not go on from it");
+        PageAssert.Refused(AuditReadStatus.CorruptRecord, first, "a walk could not go on from it");
         Assert.AreEqual((AuditReadStatus.Success, 2), (whole.Status, whole.Count), "a page that needs no cursor shows the stored text");
     }
 
@@ -627,10 +622,10 @@ public abstract class EfAuditReaderContractTests
         AuditEventPage validated = await reader.ReadEventAsync(host.Scope, "evt-0", Token);
         AuditEventPage validatedPage = await reader.ReadEventsByOperationAsync(host.Scope, "op-1", cancellationToken: Token);
 
-        CollectionAssert.AreEqual(
-            Enumerable.Repeat(AuditReadStatus.UnsupportedSchemaVersion, 4).ToArray(),
-            new[] { point.Status, page.Status, validated.Status, validatedPage.Status });
-        Assert.AreEqual(0, point.Count + page.Count + validated.Events.Length + validatedPage.Events.Length);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, point);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, page);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, validated);
+        PageAssert.Refused(AuditReadStatus.UnsupportedSchemaVersion, validatedPage);
     }
 
     [TestMethod]
@@ -664,9 +659,7 @@ public abstract class EfAuditReaderContractTests
 
             foreach (AuditEventPage page in new[] { point, byTime, byOperation })
             {
-                Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, $"{column} = {value}");
-                Assert.IsEmpty(page.Events, column);
-                Assert.IsFalse(page.HasMore, column);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, page, $"{column} = {value}");
             }
         }
     }
@@ -694,8 +687,7 @@ public abstract class EfAuditReaderContractTests
 
         foreach (AuditEventPage page in new[] { point, byTime, byOperation })
         {
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, string.Join(",", page.Events.Select(e => e.Scope)));
-            Assert.IsEmpty(page.Events);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, page);
         }
     }
 
@@ -737,9 +729,8 @@ public abstract class EfAuditReaderContractTests
             AuditEventPage point = await reader.ReadEventAsync(scope, "evt-1", Token);
             AuditEventPage page = await reader.ReadEventsByTimeAsync(scope, From, To, cancellationToken: Token);
 
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, point.Status, name);
-            Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status, name);
-            Assert.IsEmpty(page.Events, "the sound row before it is not returned either: " + name);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, point, name);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, page, "the sound row before it is not returned either: " + name);
             using AuditRowPage rows = await reader.ReadRowAsync(scope, "evt-1", Token);
             Assert.AreEqual(AuditReadStatus.Success, rows.Status, name);
         }
@@ -901,7 +892,7 @@ public sealed class EfAuditReaderSqliteTests : EfAuditReaderContractTests
                     using AuditRowPage page = byOperation
                         ? await reader.ReadRowsByOperationAsync(scope, "op-1", 1, cursor, cancellationToken: token)
                         : await reader.ReadRowsByTimeAsync(scope, from, to, 1, cursor, token);
-                    return (page.Status, page.NextCursor);
+                    return (page.Status, page.Status == AuditReadStatus.Success ? page.NextCursor : null);
                 }
 
                 async ValueTask<(AuditReadStatus, string?)> Events(string? cursor)
@@ -909,7 +900,7 @@ public sealed class EfAuditReaderSqliteTests : EfAuditReaderContractTests
                     AuditEventPage page = byOperation
                         ? await reader.ReadEventsByOperationAsync(scope, "op-1", 1, cursor, cancellationToken: token)
                         : await reader.ReadEventsByTimeAsync(scope, from, to, 1, cursor, token);
-                    return (page.Status, page.NextCursor);
+                    return (page.Status, page.Status == AuditReadStatus.Success ? page.NextCursor : null);
                 }
 
                 foreach ((bool validated, Func<string?, ValueTask<(AuditReadStatus, string?)>> read) in new[] { (false, (Func<string?, ValueTask<(AuditReadStatus, string?)>>)Rows), (true, Events) })

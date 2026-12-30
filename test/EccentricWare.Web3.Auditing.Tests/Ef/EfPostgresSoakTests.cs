@@ -382,9 +382,11 @@ public sealed class EfPostgresSoakTests
                     Query.OperationRows => await reader.ReadRowsByOperationAsync(scopeName, operation, pageSize, cursor),
                     _ => await reader.ReadRowsByTimeAsync(scopeName, from, to, pageSize, cursor),
                 };
-                (status, next, count) = (page.Status, page.NextCursor, page.Count);
+                // A refused page has no contents to read.
+                status = page.Status;
+                (next, count) = status == AuditReadStatus.Success ? (page.NextCursor, page.Count) : (null, 0);
                 Took(status, times, started);
-                for (int i = 0; i < page.Count; i++)
+                for (int i = 0; i < count; i++)
                 {
                     AuditRow row = page[i];
                     CheckRow(query, scope, row.GetEventId(), row.GetProducer(), row.GetOperationId(), row.ItemOrdinal, row.ObservedAt, row.ContentFingerprint, sequence, first, before, ref last);
@@ -398,9 +400,11 @@ public sealed class EfPostgresSoakTests
                     Query.OperationEvents => await reader.ReadEventsByOperationAsync(scopeName, operation, pageSize, cursor),
                     _ => await reader.ReadEventsByTimeAsync(scopeName, from, to, pageSize, cursor),
                 };
-                (status, next, count) = (page.Status, page.NextCursor, page.Events.Length);
+                status = page.Status;
+                (next, count) = status == AuditReadStatus.Success ? (page.NextCursor, page.Events.Length) : (null, 0);
                 Took(status, times, started);
-                foreach (Web3AuditEvent e in page.Events)
+                IEnumerable<Web3AuditEvent> events = status == AuditReadStatus.Success ? page.Events : [];
+                foreach (Web3AuditEvent e in events)
                 {
                     if (!string.Equals(e.Scope, scopeName, StringComparison.Ordinal))
                     {

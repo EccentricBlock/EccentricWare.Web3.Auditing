@@ -371,7 +371,7 @@ internal static class DocSamples
             using AuditRowPage page = await reader.ReadRowsByOperationAsync(trustedScope, operationId, cursor: cursor);
             if (page.Status != AuditReadStatus.Success)
             {
-                // A failed read says nothing about what is stored. It is not an empty result.
+                // A refused read says nothing about what is stored. It is not an empty result, and reading its contents throws.
                 throw new InvalidOperationException("The audit read failed: " + page.Status);
             }
 

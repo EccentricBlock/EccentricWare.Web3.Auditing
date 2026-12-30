@@ -55,7 +55,7 @@ public sealed class EfAuditReaderPageTests
         using AuditRowPage rows = await host.Reader().ReadRowAsync("tenant-a", "evt-1", TestContext.CancellationToken);
         AuditEventPage events = await host.Reader().ReadEventAsync("tenant-a", "evt-1", TestContext.CancellationToken);
 
-        Assert.AreEqual((AuditReadStatus.CorruptRecord, 0), (rows.Status, rows.Count));
+        PageAssert.Refused(AuditReadStatus.CorruptRecord, rows);
         Assert.AreEqual(AuditReadStatus.CorruptRecord, events.Status);
     }
 

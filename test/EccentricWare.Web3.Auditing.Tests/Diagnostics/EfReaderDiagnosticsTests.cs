@@ -81,7 +81,7 @@ public sealed class EfReaderDiagnosticsTests
 
     private static CapturedEntry Refusal(CapturingLogger log, string query, AuditReadStatus status, string[] secrets)
     {
-        CapturedEntry entry = Assert.ContainsSingle(log.Entries.Where(e => Equals(e["Status"], status) && (string)e["Query"]! == query).ToList());
+        CapturedEntry entry = Assert.ContainsSingle(log.Entries.Where(e => e.Id.Id == 3000 && Equals(e["Status"], status) && (string)e["Query"]! == query).ToList());
         Assert.AreEqual((3000, "EfReaderRefused"), (entry.Id.Id, entry.Id.Name));
         CollectionAssert.AreEqual(new[] { "Query", "Status", "ExceptionType", "ErrorCode", "SqlState", "Suppressed" }, entry.Fields);
         DiagnosticAssertions.CarriesNothing(entry, secrets);
@@ -219,14 +219,69 @@ public sealed class EfReaderDiagnosticsTests
 
         CapturedEntry entry = Assert.ContainsSingle(log.Entries);
         Assert.AreEqual((3001, "EfReaderIntegrity"), (entry.Id.Id, entry.Id.Name));
-        CollectionAssert.AreEqual(new[] { "ProviderName", "Suppressed" }, entry.Fields);
-        Assert.AreEqual("Microsoft.EntityFrameworkCore.Sqlite", entry["ProviderName"]);
+        CollectionAssert.AreEqual(new[] { "Query", "ProviderName", "Suppressed" }, entry.Fields);
+        Assert.AreEqual(("Point", "Microsoft.EntityFrameworkCore.Sqlite"), ((string)entry["Query"]!, (string)entry["ProviderName"]!));
         DiagnosticAssertions.CarriesNothing(entry, Secrets(host));
         Assert.AreEqual(3L, reader.IntegrityViolations);
 
         clock.Advance(TimeSpan.FromMinutes(1));
         Assert.AreEqual(AuditReadStatus.IntegrityViolation, (await reader.ReadEventAsync(other, "canary-event-1", Token)).Status);
         Assert.AreEqual(2L, log.Entries[1]["Suppressed"]);
+    }
+
+    // A later page is another statement than a first one, and its warnings name the same query.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AWarningOfAReadWithACursor_NamesItsKindOfQuery()
+    {
+        await using SqliteReadHost host = await SeededAsync(script => script.Replace("\"scope\" TEXT NOT NULL", "\"scope\" TEXT NOT NULL COLLATE NOCASE", StringComparison.Ordinal));
+        TestContextFactory factory = host.NewFactory();
+        EfAuditReader<AuditTestContext> first = Reader(factory, null);
+        string? operation;
+        string? time;
+        using (AuditRowPage page = await first.ReadRowsByOperationAsync(Scope, "canary-operation", pageSize: 1, cancellationToken: Token))
+        {
+            operation = page.NextCursor;
+        }
+
+        using (AuditRowPage page = await first.ReadRowsByTimeAsync(Scope, From, To, 1, cancellationToken: Token))
+        {
+            time = page.NextCursor;
+        }
+
+        Assert.IsNotNull(operation);
+        Assert.IsNotNull(time);
+
+        static async Task<AuditReadStatus> RowsAsync(ValueTask<AuditRowPage> read)
+        {
+            using AuditRowPage page = await read;
+            return page.Status;
+        }
+
+        (string Query, Func<EfAuditReader<AuditTestContext>, string, Task<AuditReadStatus>> Read)[] reads =
+        [
+            ("Operation", (reader, scope) => RowsAsync(reader.ReadRowsByOperationAsync(scope, "canary-operation", cursor: operation, cancellationToken: Token))),
+            ("Time", (reader, scope) => RowsAsync(reader.ReadRowsByTimeAsync(scope, From, To, cursor: time, cancellationToken: Token))),
+            ("Operation", async (reader, scope) => (await reader.ReadEventsByOperationAsync(scope, "canary-operation", cursor: operation, cancellationToken: Token)).Status),
+            ("Time", async (reader, scope) => (await reader.ReadEventsByTimeAsync(scope, From, To, cursor: time, cancellationToken: Token)).Status),
+        ];
+
+        foreach ((string query, Func<EfAuditReader<AuditTestContext>, string, Task<AuditReadStatus>> read) in reads)
+        {
+            // A reader of its own for each, so that the rate limit hides none of them.
+            CapturingLogger log = new();
+            EfAuditReader<AuditTestContext> reader = Reader(factory, log);
+
+            Assert.AreEqual(AuditReadStatus.IntegrityViolation, await read(reader, Scope.ToUpperInvariant()));
+            CapturedEntry entry = Assert.ContainsSingle(log.Entries);
+            Assert.AreEqual((3001, query), (entry.Id.Id, (string)entry["Query"]!));
+            DiagnosticAssertions.CarriesNothing(entry, Secrets(host));
+
+            factory.FailCreate = _ => new IOException("injected");
+            Assert.AreEqual(AuditReadStatus.StorageUnavailable, await read(reader, Scope));
+            factory.FailCreate = null;
+            _ = Refusal(log, query, AuditReadStatus.StorageUnavailable, Secrets(host));
+        }
     }
 
     [TestMethod]
@@ -527,13 +582,13 @@ public sealed class EfReaderDiagnosticsTests
         async Task RowsAsync(ValueTask<AuditRowPage> read)
         {
             using AuditRowPage page = await read;
-            outcomes.Add($"{page.Status} {page.Count} {page.NextCursor}");
+            outcomes.Add(page.Status == AuditReadStatus.Success ? $"{page.Status} {page.Count} {page.NextCursor}" : $"{page.Status}");
         }
 
         async Task EventsAsync(ValueTask<AuditEventPage> read)
         {
             AuditEventPage page = await read;
-            outcomes.Add($"{page.Status} {string.Join(',', page.Events.Select(e => e.EventId))} {page.NextCursor}");
+            outcomes.Add(page.Status == AuditReadStatus.Success ? $"{page.Status} {string.Join(',', page.Events.Select(e => e.EventId))} {page.NextCursor}" : $"{page.Status}");
         }
 
         await RowsAsync(reader.ReadRowAsync(Scope, "canary-event-1", Token));
