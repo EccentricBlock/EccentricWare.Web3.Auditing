@@ -514,30 +514,35 @@ public sealed class EfAuditReader<
 
     private async ValueTask<AuditRowPage> FillRowsAsync(TContext context, AuditReadPlan plan, Request request, CancellationToken token)
     {
-        using DbCommand command = CreateCommand(context, plan, request, withRecord: false);
-        DbDataReader rows = await command.ExecuteReaderAsync(CommandBehavior.SingleResult, token).ConfigureAwait(false);
-        await using ConfiguredAsyncDisposable disposal = rows.ConfigureAwait(false);
-        AuditRowPage page = new(request.Filter, request.PageSize, plan.Postgres);
+        // The page is the host's only once it is returned. Until then it is disposed here, also when the reader or the command fails
+        // as it is disposed, after the page was filled.
+        AuditRowPage? page = null;
         bool returned = false;
         try
         {
-            while (await rows.ReadAsync(token).ConfigureAwait(false))
             {
-                // One row more than the page is asked for: it only says that there is more.
-                if (page.Count == request.PageSize)
+                using DbCommand command = CreateCommand(context, plan, request, withRecord: false);
+                DbDataReader rows = await command.ExecuteReaderAsync(CommandBehavior.SingleResult, token).ConfigureAwait(false);
+                await using ConfiguredAsyncDisposable disposal = rows.ConfigureAwait(false);
+                page = new(request.Filter, request.PageSize, plan.Postgres);
+                while (await rows.ReadAsync(token).ConfigureAwait(false))
                 {
-                    if (request.Order is { } order && !page.TrySetNextCursor(order))
+                    // One row more than the page is asked for: it only says that there is more.
+                    if (page.Count == request.PageSize)
                     {
-                        return AuditRowPage.Refused(AuditReadStatus.CorruptRecord);
+                        if (request.Order is { } order && !page.TrySetNextCursor(order))
+                        {
+                            return AuditRowPage.Refused(AuditReadStatus.CorruptRecord);
+                        }
+
+                        break;
                     }
 
-                    break;
-                }
-
-                AuditReadStatus status = page.Add(rows);
-                if (status != AuditReadStatus.Success)
-                {
-                    return AuditRowPage.Refused(Note(status));
+                    AuditReadStatus status = page.Add(rows);
+                    if (status != AuditReadStatus.Success)
+                    {
+                        return AuditRowPage.Refused(Note(status));
+                    }
                 }
             }
 
@@ -548,7 +553,7 @@ public sealed class EfAuditReader<
         {
             if (!returned)
             {
-                page.Dispose();
+                page?.Dispose();
             }
         }
     }

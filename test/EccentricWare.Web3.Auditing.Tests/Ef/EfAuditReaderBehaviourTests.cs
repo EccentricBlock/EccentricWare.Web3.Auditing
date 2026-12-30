@@ -75,6 +75,15 @@ public sealed class EfAuditReaderBehaviourTests
 
     [TestMethod]
     [Timeout(60_000)]
+    public void ReadsThatArriveTogether_AreNeverAdmittedBeyondTheLimit() =>
+        AdmissionBurst.AssertOneCallOfEveryBurstIsAdmitted(factory =>
+        {
+            EfAuditReader<AuditTestContext> reader = ReadHost.Reader(factory, new EfAuditReaderOptions { MaxConcurrentReads = 1, MaxWaitingReads = 0 });
+            return async () => (await reader.ReadEventAsync("tenant-a", "evt-000000", CancellationToken.None)).Status == AuditReadStatus.Saturated;
+        });
+
+    [TestMethod]
+    [Timeout(60_000)]
     public async Task AReadBeyondBothLimits_IsSaturated_AndCreatesNoContext()
     {
         await using SqliteReadHost host = await SeededAsync(Token);

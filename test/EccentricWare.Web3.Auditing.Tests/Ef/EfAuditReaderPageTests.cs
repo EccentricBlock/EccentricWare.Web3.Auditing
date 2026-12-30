@@ -1,7 +1,11 @@
 using System.Buffers;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Text;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using EccentricWare.Web3.Auditing.Tests.TestSupport;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace EccentricWare.Web3.Auditing.Tests.Ef;
 
@@ -136,6 +140,140 @@ public sealed class EfAuditReaderPageTests
         Assert.IsFalse(first.AsSpan().ContainsAnyExcept((byte)0));
         Assert.AreEqual(new string('e', 64), page[0].GetEventId());
         Assert.AreEqual(new string('q', 64), page[15].GetParentEventId());
+    }
+
+    // ---- the buffers a read rents and never hands to the host ----
+
+    // The shared pool gives a thread the array it returned last, so the next rent of a size on this thread takes the one primed here.
+    // A SQLite read runs on its caller's thread, so what it rented and gave back can then be looked at.
+    private static byte[] Primed(int size)
+    {
+        byte[] array = ArrayPool<byte>.Shared.Rent(size);
+        array.AsSpan().Fill((byte)'X');
+        ArrayPool<byte>.Shared.Return(array);
+        return array;
+    }
+
+    private static void AssertGivenBackCleared(byte[] primed)
+    {
+        byte[] next = ArrayPool<byte>.Shared.Rent(primed.Length);
+        try
+        {
+            Assert.AreSame(primed, next, "the read gave back the array it rented");
+            Assert.IsFalse(next.AsSpan().ContainsAnyExcept((byte)0), "cleared before it went back to the pool");
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(next, clearArray: true);
+        }
+    }
+
+    private static T OnThisThread<T>(ValueTask<T> read)
+    {
+        Assert.IsTrue(read.IsCompleted, "a SQLite read runs on its caller's thread");
+        return read.ResultBlocking();
+    }
+
+    // A page size whose buffer is larger than anything else on the path rents.
+    private const int LargePage = 500;
+
+    private static int RowBufferSize()
+    {
+        using AuditRowPage probe = new(new AuditReadFilter("tenant-a"), LargePage, postgres: false);
+        return probe.Buffer!.Length;
+    }
+
+    private async Task<SqliteReadHost> TwoEventsAsync()
+    {
+        SqliteReadHost host = new();
+        await host.SeedAsync([ReadEvents.Decision("tenant-a", "evt-canary-1", at: 0), ReadEvents.Decision("tenant-a", "evt-canary-2", at: 1)], TestContext.CancellationToken);
+        return host;
+    }
+
+    private static ValueTask<AuditRowPage> RowsAsync(EfAuditReader<AuditTestContext> reader) =>
+        reader.ReadRowsByTimeAsync("tenant-a", ReadEvents.At(0), ReadEvents.At(10), LargePage);
+
+    // The first row is in the buffer when the second is refused, and the host never gets the page, so the read has to dispose it.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task ARefusedPagesBuffer_IsClearedAndGivenBack()
+    {
+        await using SqliteReadHost host = await TwoEventsAsync();
+        await host.TamperAsync("tenant-a", "evt-canary-2", "kind", "no-such-kind", TestContext.CancellationToken);
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        using (AuditRowPage warmUp = OnThisThread(RowsAsync(reader)))
+        {
+            Assert.AreEqual(AuditReadStatus.CorruptRecord, warmUp.Status);
+        }
+
+        byte[] primed = Primed(RowBufferSize());
+        using AuditRowPage page = OnThisThread(RowsAsync(reader));
+
+        Assert.AreEqual(AuditReadStatus.CorruptRecord, page.Status);
+        AssertGivenBackCleared(primed);
+    }
+
+    // The stored record, which holds every identifier and reference, is copied to a pooled buffer to be parsed.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task TheBufferARecordWasParsedFrom_IsClearedAndGivenBack(bool refused)
+    {
+        await using SqliteReadHost host = await TwoEventsAsync();
+        if (refused)
+        {
+            await host.TamperAsync("tenant-a", "evt-canary-2", "record", "{}", TestContext.CancellationToken);
+        }
+
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        ValueTask<AuditEventPage> Events() => reader.ReadEventsByTimeAsync("tenant-a", ReadEvents.At(0), ReadEvents.At(10));
+        AuditReadStatus expected = refused ? AuditReadStatus.CorruptRecord : AuditReadStatus.Success;
+        Assert.AreEqual(expected, OnThisThread(Events()).Status);
+        byte[] primed = Primed(AuditCanonicalParser.MaxRecordBytes + 1);
+
+        AuditEventPage page = OnThisThread(Events());
+
+        Assert.AreEqual(expected, page.Status);
+        AssertGivenBackCleared(primed);
+    }
+
+    // The page is filled when the command is disposed, and a failure there fails the read: the page is then nobody's but the read's.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task WhenDisposingTheCommandFails_TheFilledPagesBuffer_IsStillClearedAndGivenBack()
+    {
+        await using SqliteReadHost host = await TwoEventsAsync();
+        using SqliteConnection connection = new CommandDisposalFails(host.ConnectionString);
+        EfAuditReader<AuditTestContext> reader = ReadHost.Reader(new TestContextFactory(b => b.UseSqlite(connection)));
+        using (AuditRowPage warmUp = OnThisThread(RowsAsync(reader)))
+        {
+            Assert.AreEqual(AuditReadStatus.StorageUnavailable, warmUp.Status, "the disposal failed, and with it the read");
+        }
+
+        byte[] primed = Primed(RowBufferSize());
+        using AuditRowPage page = OnThisThread(RowsAsync(reader));
+
+        Assert.AreEqual(AuditReadStatus.StorageUnavailable, page.Status);
+        AssertGivenBackCleared(primed);
+    }
+
+    // A connection whose commands over the audit table fail as they are disposed.
+    private sealed class CommandDisposalFails(string connectionString) : SqliteConnection(connectionString)
+    {
+        protected override DbCommand CreateDbCommand() => new Command { Connection = this };
+
+        private sealed class Command : SqliteCommand
+        {
+            protected override void Dispose(bool disposing)
+            {
+                base.Dispose(disposing);
+                if (disposing && CommandText.Contains("web3_audit_events", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("injected: the command's disposal failed");
+                }
+            }
+        }
     }
 
     // A database does not return a row outside the range it was asked for unless something is wrong with it, so the check is put to

@@ -823,6 +823,13 @@ This supersedes, in part, the boundary between a receipt and an exception record
 | --- | --- | --- |
 | `CommandTimeout` not bounding the transaction that EF Core starts when host code adds rows to the audit save is a documented limit; the writer is unchanged. The remedy is the connection string's timeout. | Tried on SQLite and PostgreSQL 18: with a `CommandTimeout` of one second a SQLite `BEGIN` or `COMMIT` waited the connection's 30 seconds, and a PostgreSQL `COMMIT` ran on. `Never` would bound it and lose the atomicity of the host's rows with the audit row: on SQLite, and on PostgreSQL once the rows need more than one batch. A linked cancellation token round the save would not interrupt SQLite's lock wait, and would change what `CommandTimeout` covers and cost every write an allocation on PostgreSQL. | Awaiting confirmation |
 
+## Improvements for 0.2.0: the read path's budgets, admission and buffers
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| A test holds the approved allocation budgets of a read on PostgreSQL with a pooled factory, with and without a logger, in a Release build (inconclusive in Debug). It judges the lowest median of seven rounds of 40 single calls a case. The unpooled factory's line is not held. This supersedes, for those lines, the earlier statements that no test holds them. | Nothing run automatically measured a PostgreSQL read, so a change could break every budget with the tests green. A read lands on one of two levels about 1.3 KiB apart, sometimes for a whole run, so one median can read high. | Awaiting confirmation |
+| A page of rows is handed over only after its reader and command are disposed; a failure there disposes the page. | The read then fails, and the filled page's pooled buffers were neither cleared nor returned. | Awaiting confirmation |
+
 ## Fixes after 0.1.0: conversions declared by provider type
 
 | Decision | Reason | Status |

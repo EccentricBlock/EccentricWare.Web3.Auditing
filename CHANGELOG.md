@@ -42,6 +42,7 @@ The public API, the canonical record, the schema version and the audit table are
 - The JSONL writer's constructor no longer waits for ever on a named pipe at its lock file, or behind a link under the newest audit name: it throws `IOException`, for a pipe the process may read and write. For one it may not, the lock file gives `UnauthorizedAccessException` and the newest name leaves the writer started with `IsDegraded`. It now opens the lock file for reading and writing, so an existing lock file must be readable too, and it reports `IsDegraded` for a newest link to a file that the process may only read.
 - The JSONL writer no longer throws `ArgumentOutOfRangeException`, from its constructor or from `WriteAsync`, for an audit file with a time outside the years 1 to 9999. Such a file is not expired by age; the quota still applies to it.
 - A read with a logger whose `Warning` level is enabled allocates less. With 0.1.0 it took about 360 B more a read on PostgreSQL than a read without one, which could put a point lookup over its 4 KiB budget; it now takes 64 B more. What is logged is unchanged.
+- A read of rows that fails as its data reader or command is disposed now clears the filled page's pooled buffers and gives them back. With 0.1.0 they are left, uncleared, to the garbage collector.
 
 ### Documentation and package
 

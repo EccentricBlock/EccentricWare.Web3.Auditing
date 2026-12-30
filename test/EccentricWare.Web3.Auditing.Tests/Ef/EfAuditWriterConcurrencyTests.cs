@@ -133,6 +133,19 @@ public sealed class EfAuditWriterConcurrencyTests
         Assert.AreEqual(1, file.RowCount());
     }
 
+    // The test below starts its callers one after another, so none races another; these arrive together.
+    [TestMethod]
+    [Timeout(60_000)]
+    public void WritesThatArriveTogether_AreNeverAdmittedBeyondTheLimit()
+    {
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        AdmissionBurst.AssertOneCallOfEveryBurstIsAdmitted(factory =>
+        {
+            EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { MaxConcurrentWrites = 1, MaxWaitingWrites = 0 });
+            return async () => (await writer.WriteAsync(entry, CancellationToken.None)).Reason == AuditReceiptReason.Saturated;
+        });
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task ManyConcurrentWrites_AdmitExactlyTheLimit_AndTheRestAreSaturated()
