@@ -1107,3 +1107,13 @@ Choices made within the maintainer's decision above, **awaiting confirmation**.
 | The messages hold the full path, the mode in octal where it can be read, and name the setting only when the group alone may write. The writer's log entries stay without paths. | The maintainer asked for the location. A setting that would not help is not offered. Logs keep their contract; a host that logs the exception logs the path, which the pages say. | Awaiting confirmation |
 | The exception types stay as documented and a .NET exception that was the cause is the inner one. The refusals are made for `UnauthorizedAccessException`, for the errno of a read-only file system (30, Linux and macOS) at creating the directory or opening the lock file, and for a file that cannot be sought. Other failures, a lock already held among them, keep the .NET message. Windows keeps the .NET messages. | Code that catches the types is unaffected. The .NET message for a held lock already names the file. Windows permissions cannot be tested here. | Awaiting confirmation |
 | A directory that may not be written but holds a lock file the process can open is still accepted: each write is `StorageUnavailable`. | Unchanged behaviour: a write probe in the constructor would be a new refusal nobody asked for, and could not rule out a later change. | Awaiting confirmation |
+
+## After 0.2.0 was published
+
+Appended after the release. Rows above that call 0.2.0 unpublished, or say that the three-job `release.yml` has not run, describe their own time.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| On 30 December 2026, asked whether to merge pull request 5: "yes, i also want to release v0.2.0 so its published". An agent merged it, started the dry run and created the GitHub release `v0.2.0` with its tag on that instruction; the maintainer approved the `production` deployment. The rule that no agent tags, releases or publishes is unchanged otherwise. | The maintainer's instruction for this release. | Decided by the maintainer |
+| 0.2.0 is published: GitHub release `v0.2.0` on commit `aef1fa0`, pushed to nuget.org by `release.yml` ([what the run showed](change-checklist.md#releasing-through-releaseyml)). | The maintainer released it. | Fact |
+| Still to do in the change that opens the next version, by the [release checklist](change-checklist.md#release-checklist-the-maintainers-gate-agents-never-tag-publish-or-release): the validation baseline 0.2.0 and the move of the unshipped API to the shipped list. | 0.2.0 is now the published version. | Follow-up |

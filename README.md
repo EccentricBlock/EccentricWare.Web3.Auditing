@@ -152,7 +152,7 @@ Run part of the suite with `--filter "FullyQualifiedName~Name"`. The tests use r
 
 ## Status and compatibility
 
-Version 0.2.0, set once in `Directory.Build.props`, targeting `net10.0`. The first release, 0.1.0, was published on 28 December 2026, and nuget.org lists the versions that are published. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0. Tagging, publishing, releasing and version numbers are the maintainer's decision. The [changelog](CHANGELOG.md) records what each version changes, and [compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes in full.
+Version 0.2.0, set once in `Directory.Build.props`, targeting `net10.0`. The first release, 0.1.0, was published on 28 December 2026, and nuget.org lists the versions that are published. A CI workflow and a release workflow (NuGet Trusted Publishing) are in `.github/workflows`, written for Linux x64. Both have run on GitHub, and the release workflow published 0.1.0 and 0.2.0. Tagging, publishing, releasing and version numbers are the maintainer's decision. The [changelog](CHANGELOG.md) records what each version changes, and [compatibility and versioning](docs/compatibility-and-versioning.md) has the policy, the dependency facts and the changes in full.
 
 ## Contributing
 
