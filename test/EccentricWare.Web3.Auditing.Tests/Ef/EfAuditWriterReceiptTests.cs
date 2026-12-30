@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Transactions;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
@@ -875,15 +876,6 @@ public sealed class EfAuditWriterReceiptTests
         Assert.AreEqual(0, file.RowCount());
     }
 
-    private sealed class AddsABusinessRow : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            eventData.Context!.Add(new BusinessRow { Id = 1, Name = "outbox" });
-            return ValueTask.FromResult(result);
-        }
-    }
-
     // The check is of what the factory handed over. What a host's interceptor adds during the save is saved with the audit row.
     [TestMethod]
     [Timeout(60_000)]
@@ -898,6 +890,64 @@ public sealed class EfAuditWriterReceiptTests
         Assert.AreEqual(1, file.RowCount());
         using AuditTestContext context = file.NewFactory().CreateDbContext();
         Assert.AreEqual("outbox", Assert.ContainsSingle(context.Set<BusinessRow>().ToList()).Name);
+    }
+
+    // With a row added, the save is two statements, which EF Core puts in a transaction, and SQLite's provider times its BEGIN and
+    // COMMIT by the connection string's "Default Timeout", not by CommandTimeout. This holds that documented limit and its remedy.
+    // A context set to Never gets the transaction too, because the writer sets WhenNeeded.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(AutoTransactionBehavior.WhenNeeded, false)]
+    [DataRow(AutoTransactionBehavior.Never, false)]
+    [DataRow(AutoTransactionBehavior.WhenNeeded, true)]
+    public async Task ASaveAHostsInterceptorAddsARowTo_WaitsForALockAtBeginOrCommit_AsLongAsTheConnectionString_NotTheCommandTimeout(AutoTransactionBehavior hostSetting, bool atCommit)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        if (atCommit)
+        {
+            // In delete mode a reader lets the write begin and insert, and holds up its COMMIT. In WAL, which EF Core gives a file
+            // it creates, another writer holds up the BEGIN.
+            file.Execute("PRAGMA journal_mode=DELETE");
+        }
+
+        string connectionString = new SqliteConnectionStringBuilder(file.ConnectionString) { DefaultTimeout = 3 }.ToString();
+        TransactionCounter transactions = new();
+        TestContextFactory factory = new(b => b.UseSqlite(connectionString).AddInterceptors(transactions, new AddsABusinessRow(), new PragmaInterceptor("synchronous=EXTRA")));
+        factory.OnCreated = context => context.Database.AutoTransactionBehavior = hostSetting;
+        EfAuditWriter<AuditTestContext> writer = NewWriter(
+            factory,
+            new EfAuditWriterOptions { CommandTimeout = TimeSpan.FromSeconds(1), ResolutionTimeout = TimeSpan.FromSeconds(1) });
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        AuditReceipt blocked;
+        TimeSpan waited;
+
+        using (SqliteConnection holder = new(file.ConnectionString))
+        {
+            holder.Open();
+            using SqliteCommand hold = holder.CreateCommand();
+            hold.CommandText = atCommit ? "BEGIN; SELECT COUNT(*) FROM web3_audit_events" : "BEGIN IMMEDIATE";
+            hold.ExecuteScalar();
+            Stopwatch clock = Stopwatch.StartNew();
+
+            blocked = await writer.WriteAsync(entry, CancellationToken.None);
+            waited = clock.Elapsed;
+
+            using SqliteCommand rollback = holder.CreateCommand();
+            rollback.CommandText = "ROLLBACK";
+            rollback.ExecuteNonQuery();
+        }
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), (blocked.Status, blocked.Reason));
+        Assert.AreEqual(1, transactions.Started);
+        Assert.IsGreaterThanOrEqualTo(2_500, (long)waited.TotalMilliseconds, "CommandTimeout, one second, did not end the wait");
+        Assert.IsLessThan(15_000, (long)waited.TotalMilliseconds, "the connection string's timeout, not the provider's default of 30 seconds, ended it");
+        Assert.AreEqual(0, file.RowCount());
+
+        AuditReceipt retry = await writer.WriteAsync(entry, CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (retry.Status, retry.Reason));
+        using AuditTestContext stored = file.NewFactory().CreateDbContext();
+        Assert.AreEqual("outbox", Assert.ContainsSingle(stored.Set<BusinessRow>().ToList()).Name);
     }
 
     private static void AssertOnlyTheKeptBusinessRow(SqliteFile file)

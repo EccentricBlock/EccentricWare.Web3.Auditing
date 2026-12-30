@@ -361,6 +361,8 @@ public sealed class EfAuditWriter<
 
                 // A host's Always would put the one INSERT in a transaction, whose BEGIN (SQLite) and COMMIT (PostgreSQL) the command
                 // timeout does not reach. A pooled context gets the host's setting back when it is returned, as for the timeout.
+                // Not Never: code of the host's may add rows to this save, which must be stored with the audit row or not at all. EF Core
+                // then starts a transaction, which only the connection string's timeout bounds: a documented limit.
                 context.Database.AutoTransactionBehavior = AutoTransactionBehavior.WhenNeeded;
 
                 // Opened here and not by the save, so that a connection that cannot be had stored nothing. EF Core runs this call

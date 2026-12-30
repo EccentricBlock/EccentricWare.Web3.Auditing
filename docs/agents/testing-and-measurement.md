@@ -261,6 +261,18 @@ No test references a real formatter, because the console logging package is not 
 
 The setting a pooled context gets back is EF Core's doing: the test observes it, and no edit of the writer's takes it away.
 
+### EF Core writer and a save that host code adds rows to, for 0.2.0
+
+A documented limit, held by tests; the writer's behaviour did not change.
+
+| Mutation | Edits | A test that failed |
+| --- | --- | --- |
+| `WhenNeeded` replaced by `Never` | 1 | every row of `ASaveAHostsInterceptorAddsARowTo_..._NotTheCommandTimeout` and the row without the strict check of `ACommitOfASaveAHostsInterceptorAddsARowTo_...` (no transaction) |
+| the line that sets `AutoTransactionBehavior` removed | 1 | the `Never` row of `ASaveAHostsInterceptorAddsARowTo_..._NotTheCommandTimeout` |
+| the strict check's `COMMIT` given the caller's token only | 1 | the strict row of `ACommitOfASaveAHostsInterceptorAddsARowTo_...` (no end within its limit) |
+| the connection string's timeout left out (the test's own setup) | 1 | every row of `ASaveAHostsInterceptorAddsARowTo_..._NotTheCommandTimeout` (30 s) |
+| the Npgsql `Command Timeout` left out (the test's own setup) | 1 | the row without the strict check of `ACommitOfASaveAHostsInterceptorAddsARowTo_...` (30 s against a limit of 20) |
+
 ### EF Core reader and a conversion declared by provider type, after 0.1.0
 
 | Mutation | Edits | A test that failed |

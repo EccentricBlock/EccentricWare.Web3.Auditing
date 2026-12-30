@@ -46,6 +46,9 @@ public sealed class EfAuditWriterOptions
     /// <see cref="StrictDurabilityCheck"/> on PostgreSQL it also bounds the settings read and the COMMIT, which the provider would
     /// otherwise time by the connection string. For SQLite it also bounds how long each command waits for a database lock (each durability PRAGMA and the save), and because SQLite runs synchronously the calling thread is blocked
     /// for that time. It does not bound the wait for a connection, which the provider's connection timeout and the caller's token do.
+    /// Nor does it bound the transaction that EF Core starts when a host's interceptor or <c>SaveChangesAsync</c> override adds rows to
+    /// the save: the connection string's timeout does (<c>Default Timeout</c> for SQLite, <c>Command Timeout</c> for Npgsql), except
+    /// for the COMMIT under <see cref="StrictDurabilityCheck"/>.
     /// Must be positive. The default is <see cref="DefaultTimeoutSeconds"/> seconds.
     /// </summary>
     public TimeSpan CommandTimeout { get; init; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);

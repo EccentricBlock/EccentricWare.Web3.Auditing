@@ -212,6 +212,16 @@ internal sealed class TransactionCounter : DbTransactionInterceptor
     }
 }
 
+/// <summary>A host's interceptor that adds a row of its own to every save, as an outbox does.</summary>
+internal sealed class AddsABusinessRow : SaveChangesInterceptor
+{
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        eventData.Context!.Add(new BusinessRow { Id = 1, Name = "outbox" });
+        return ValueTask.FromResult(result);
+    }
+}
+
 /// <summary>The factory the writer uses. It counts creations and can refuse some, so a test can prove that the database was not touched.</summary>
 internal sealed class TestContextFactory(Action<DbContextOptionsBuilder<AuditTestContext>> configure) : IDbContextFactory<AuditTestContext>
 {

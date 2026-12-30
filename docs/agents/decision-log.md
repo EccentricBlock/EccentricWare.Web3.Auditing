@@ -817,6 +817,12 @@ This supersedes, in part, the boundary between a receipt and an exception record
 | --- | --- | --- |
 | The writer sets `Database.AutoTransactionBehavior` to `WhenNeeded` on the context it saves with, whatever the host set. A write that outlasts `CommandTimeout` under a host's `Always` now ends there and is resolved, where it could succeed later, which **tightens when COMMITTED is returned**, for the maintainer to accept. | With `Always` the one INSERT ran in a transaction, and `CommandTimeout` bounded neither its `BEGIN` on SQLite (30 seconds, the connection's default, on a locked file, holding the write slot) nor its `COMMIT` on PostgreSQL. EF Core restores a pooled context's setting when it is returned. Setting the connection's default timeout instead would change a connection the host owns. | Awaiting confirmation |
 
+## Improvements for 0.2.0: a save that host code adds rows to
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| `CommandTimeout` not bounding the transaction that EF Core starts when host code adds rows to the audit save is a documented limit; the writer is unchanged. The remedy is the connection string's timeout. | Tried on SQLite and PostgreSQL 18: with a `CommandTimeout` of one second a SQLite `BEGIN` or `COMMIT` waited the connection's 30 seconds, and a PostgreSQL `COMMIT` ran on. `Never` would bound it and lose the atomicity of the host's rows with the audit row: on SQLite, and on PostgreSQL once the rows need more than one batch. A linked cancellation token round the save would not interrupt SQLite's lock wait, and would change what `CommandTimeout` covers and cost every write an allocation on PostgreSQL. | Awaiting confirmation |
+
 ## Fixes after 0.1.0: conversions declared by provider type
 
 | Decision | Reason | Status |

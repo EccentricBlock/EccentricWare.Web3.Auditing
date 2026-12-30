@@ -128,7 +128,7 @@ A save or, with the strict PostgreSQL check, its `COMMIT` failed (a timeout wait
 
 ### Why does `WriteAsync` block my thread on SQLite?
 
-The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout` for each durability PRAGMA and for the save, and again for `ResolutionTimeout` after a failed save. A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (on [PostgreSQL 18](ef-writer.md#postgresql) a write waiting in the server does not hold the calling thread).
+The SQLite provider runs async calls synchronously, so a write that waits for a lock holds the calling thread for up to `CommandTimeout` for each durability PRAGMA and for the save, and again for `ResolutionTimeout` after a failed save. One cause of a longer wait is code of yours that adds rows to the audit save: the connection string's `Default Timeout` (30 seconds unless set) then bounds the wait to begin and to commit, so set it ([known limits](ef-writer.md#known-limits)). A cancellation token cannot interrupt the wait. Keep `CommandTimeout` short, keep `MaxConcurrentWrites` at 1, or move to a provider with real asynchronous I/O (on [PostgreSQL 18](ef-writer.md#postgresql) a write waiting in the server does not hold the calling thread).
 
 ### Why FAILED / `Conflict` for two events that differ only by case?
 

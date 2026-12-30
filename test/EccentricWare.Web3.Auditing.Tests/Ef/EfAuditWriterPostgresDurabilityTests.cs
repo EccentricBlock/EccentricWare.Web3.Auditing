@@ -697,6 +697,40 @@ public sealed class EfAuditWriterPostgresDurabilityTests
         Assert.IsEmpty(await pg.RecordsAsync(Token));
     }
 
+    // A host's interceptor that adds a row makes EF Core put the save in a transaction. Without the strict check nothing of the
+    // writer's reaches its COMMIT, so the connection string's "Command Timeout" ends it: a documented limit and its remedy. With the
+    // strict check the writer times the COMMIT itself.
+    [TestMethod]
+    [Timeout(PostgresFixture.TestTimeout)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ACommitOfASaveAHostsInterceptorAddsARowTo_IsEndedByTheCommandTimeout_OnlyWithTheStrictCheck(bool strict)
+    {
+        await using PostgresScope pg = await OwnDatabaseAsync();
+        await pg.QueryAsync("CREATE TABLE business_rows (\"Id\" integer PRIMARY KEY, \"Name\" text NOT NULL)", Token);
+        await AtCommitAsync(pg, "PERFORM pg_catalog.pg_sleep(600)");
+        TransactionCounter transactions = new();
+        TestContextFactory factory = strict
+            ? WithoutAProviderTimeout(pg, transactions, new AddsABusinessRow())
+            : PostgresScope.NewFactory(
+                new NpgsqlConnectionStringBuilder(pg.ConnectionString) { CommandTimeout = 5 }.ConnectionString,
+                b => b.AddInterceptors(transactions, new AddsABusinessRow()));
+        EfAuditWriter<AuditTestContext> writer = new(factory, new EfAuditWriterOptions { StrictDurabilityCheck = strict, CommandTimeout = TimeSpan.FromSeconds(1) });
+        Stopwatch clock = Stopwatch.StartNew();
+
+        AuditReceipt receipt = await writer.WriteAsync(pg.Event(1), Token).AsTask().WaitAsync(Long, Token);
+
+        Assert.AreEqual((AuditReceiptStatus.Unknown, AuditReceiptReason.None), Of(receipt));
+        Assert.AreEqual(1, transactions.Started);
+        if (!strict)
+        {
+            Assert.IsGreaterThanOrEqualTo(4_500, clock.ElapsedMilliseconds, "CommandTimeout, one second, did not end the COMMIT");
+        }
+
+        Assert.IsLessThan(20_000, clock.ElapsedMilliseconds, "the connection string's timeout, or with the strict check the writer's, ended the COMMIT, not the provider's default of 30 seconds");
+        Assert.IsEmpty(await pg.RecordsAsync(Token));
+    }
+
     // The timeout also feeds the settings read and the timer around the COMMIT, so the largest one the options accept is tried.
     [TestMethod]
     [Timeout(PostgresFixture.TestTimeout)]
