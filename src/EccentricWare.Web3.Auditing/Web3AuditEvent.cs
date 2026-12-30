@@ -12,6 +12,12 @@ namespace EccentricWare.Web3.Auditing;
 /// A client-supplied JSON-RPC ID is deliberately not a field: the host mints <see cref="EventId"/>.
 /// </para>
 /// <para>
+/// An identifier, which every string here but a finding or gap code is, holds Unicode letters, decimal digits and <c>_ - . :</c>,
+/// in Normalization Form C, starting with a letter or digit, in at most <see cref="MaxIdentifierUtf8Bytes"/> UTF-8 bytes. The
+/// Hangul fillers U+115F, U+1160, U+3164 and U+FFA0 are refused although Unicode counts them as letters, because they look blank.
+/// Version 0.1.0 accepts them. A writer's identity follows the same rule.
+/// </para>
+/// <para>
 /// Equality is content equality over every field, including <see cref="ObservedAt"/> to the millisecond. Writers use it to
 /// tell an identical retry from a conflict for the same <see cref="Scope"/> and <see cref="EventId"/>. To retry safely, keep
 /// the event and send the same object again: an event rebuilt with a fresh timestamp is different content and conflicts.

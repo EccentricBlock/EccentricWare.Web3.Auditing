@@ -30,7 +30,7 @@ public enum AuditReadStatus
     /// </summary>
     InvalidCursor = 5,
 
-    /// <summary>A stored row is not one this package writes. Nothing of the page is returned.</summary>
+    /// <summary>A stored row is not one this version of the package writes. Nothing of the page is returned.</summary>
     CorruptRecord = 6,
 
     /// <summary>A stored row names a later schema version. It was not interpreted.</summary>

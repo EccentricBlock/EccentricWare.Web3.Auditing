@@ -12,7 +12,7 @@ That is expected: FAILED describes this append only. See the FAILED row in [Conc
 
 ## Why was my code or identifier rejected?
 
-Check, in order: length (64 UTF-8 bytes for an identifier, 48 ASCII characters for a code); characters (letters, decimal digits and `_ - . :`, first character a letter or digit; no spaces, no combining marks); Unicode Normalization Form C (an angstrom sign `U+212B`, a Kelvin sign or a Hangul syllable spelled as separate jamo is rejected; a decomposed `é` is rejected earlier, as a combining mark); a run of 40 or more hex digits (one separator between digits does not break it); and, for identifiers and references only, a credential marker such as `secret` or `bearer`. The exception names the parameter but never shows the value. Under invariant globalization mode every non-ASCII identifier is rejected. See the [event reference](event-reference.md#identifiers) and [Privacy and data handling](privacy-and-data-handling.md).
+Check, in order: length (64 UTF-8 bytes for an identifier, 48 ASCII characters for a code); characters (letters, decimal digits and `_ - . :`, first character a letter or digit; no spaces, no combining marks, and none of the Hangul fillers `U+115F`, `U+1160`, `U+3164` and `U+FFA0`, which look blank and which 0.1.0 accepts); Unicode Normalization Form C (an angstrom sign `U+212B`, a Kelvin sign or a Hangul syllable spelled as separate jamo is rejected; a decomposed `é` is rejected earlier, as a combining mark); a run of 40 or more hex digits (one separator between digits does not break it); and, for identifiers and references only, a credential marker such as `secret` or `bearer`. The exception names the parameter but never shows the value. Under invariant globalization mode every non-ASCII identifier is rejected. See the [event reference](event-reference.md#identifiers) and [Privacy and data handling](privacy-and-data-handling.md).
 
 ## Why was my 64-hex digest rejected, and what do I use?
 
@@ -166,7 +166,7 @@ The database returned a row that does not match the request byte for byte. The u
 
 ### Why `CorruptRecord` for a row the writer stored?
 
-A validated read requires the record and every column to be exactly what the package writes; a row changed by hand, or a column converted or truncated by the database, fails. A process in .NET invariant globalization mode cannot validate a record with non-ASCII identifiers, and a page of rows that would have to end on a non-ASCII event ID is `CorruptRecord` too: [read with the writer's globalisation mode](reads.md#paging). A record from a later release with a new enum value and the same schema version also reads as corrupt.
+A validated read requires the record and every column to be exactly what the package writes; a row changed by hand, or a column converted or truncated by the database, fails. A process in .NET invariant globalization mode cannot validate a record with non-ASCII identifiers, and a page of rows that would have to end on a non-ASCII event ID is `CorruptRecord` too: [read with the writer's globalisation mode](reads.md#paging). A record from a later release with a new enum value and the same schema version also reads as corrupt. So does a row that 0.1.0 stored with a Hangul filler in an identifier, although it is not damaged ([identifiers stored by 0.1.0](event-reference.md#identifiers-stored-by-010)).
 
 ### Why does the reader throw, or the writer fail, in a trimmed or Native AOT application?
 

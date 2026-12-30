@@ -264,7 +264,7 @@ The measurement decisions behind the 24 December re-measurement and the Native A
 
 | Decision | Reason | Status |
 | --- | --- | --- |
-| Identifier allowlist and visually blank letters: `Rune.IsLetterOrDigit` accepts `U+3164`, `U+FFA0`, `U+115F` and `U+1160` (category Lo), so a scope, producer or reference can render as empty in logs; `U+2800`, `U+17B4` and `U+180E` are rejected. The rule is unchanged and the limit is documented in [the event reference](../event-reference.md#identifiers) and pinned by `TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`. A guard that rejects the Unicode property Default_Ignorable_Code_Point, or only the four fillers, is a one-line change, and the test and the page flip with it. | The maintainer's rule is "letters and decimal digits" (decided above), and nothing in this pass changed validation. | Decided, item 13 (30 December 2026): the four letters are to be rejected |
+| Identifier allowlist and visually blank letters: `Rune.IsLetterOrDigit` accepts `U+3164`, `U+FFA0`, `U+115F` and `U+1160` (category Lo), so a scope, producer or reference can render as empty in logs; `U+2800`, `U+17B4` and `U+180E` are rejected. The rule is unchanged and the limit is documented in [the event reference](../event-reference.md#identifiers) and pinned by the test formerly `TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted`. A guard that rejects the Unicode property Default_Ignorable_Code_Point, or only the four fillers, is a one-line change, and the test and the page flip with it. | The maintainer's rule is "letters and decimal digits" (decided above), and nothing in this pass changed validation. | Decided, item 13 (30 December 2026): the four letters are to be rejected |
 | Version statement. Nothing from 0.1.0 has shipped, so 0.1.0 can carry all of the additive public API; if it is released first, adding public API warrants a minor increment under the policy, and the maintainer decides. The rule "adding public API is a minor increment" is now stated once, as the "Version numbers" bullet of the Policy section of [compatibility and versioning](../compatibility-and-versioning.md#policy), and the roadmap items link to it. | The rule was only implied, and three roadmap items said "a minor increment" as if 0.1.0 had shipped. | Confirmed, item 12 (30 December 2026) |
 | "Default" in "the default writer" means the recommended starting point: the package registers no writer and selects none. Stated in both READMEs. | The package has no host or dependency-injection layer, so nothing can be a default in code. | Confirmed, item 12 (30 December 2026) |
 | COMMITTED wording: the pages say a writer returns COMMITTED only when it has checked the settings that make a commit durable, and that the EF Core writer cannot check the file system or the disk's write cache. The XML documentation of `AuditReceiptStatus.Committed` and `Accepted` and of `AuditWriterDurability.Durable` says the same, and ACCEPTED includes a `Durable` writer that could not verify. **Superseded in part:** where the writer makes no check, COMMITTED rests on the host's `AssertDurableCommit`, and the statements about COMMITTED now say so. | A bare "COMMITTED means durable" promised more than the writer can know. | Confirmed, item 12 (30 December 2026) |
@@ -920,6 +920,7 @@ No item blocks work. The maintainer answered the 18 items listed here before on 
    - [Audit corrections](#decided-during-implementation-second-increment-audit-corrections): the corrections to earlier rows and to the EF page, the threading scan, the JSONL operating guidance, the SQLite durability PRAGMAs carrying the command timeout, the added mutation and failure-path tests, the documentation tests and the allocation test.
    - [Measurement and Native AOT re-run](#measurement-and-native-aot-re-run): all its rows.
    - [CI and release workflows](#decided-during-implementation-second-increment-ci-and-release-workflows): what a CI run includes and leaves out.
+   - Made after the answers: [how a Hangul filler is refused](#decided-during-implementation-020-how-a-hangul-filler-is-refused).
 
 ## Open follow-ups (what is left to build)
 
@@ -1048,3 +1049,11 @@ Binding. Provenance: the maintainer's answers of 30 December 2026 to the 18 open
 | 16, CI platforms | Linux x64 only is accepted for 0.2.0, and the hand-updated action and SDK pins stay. | Windows, macOS and arm64 jobs are added once the tests work there ([roadmap R-21 and R-35](roadmap.md#other-items)). |
 | 17, read and migration choices, performance targets | The choices are confirmed. | The measurements that could not be judged are to be repeated on a quiet machine ([roadmap R-14](roadmap.md#other-items)). No budget changes. |
 | 18, other choices made for 0.2.0 | Confirmed. | No change. |
+
+## Decided during implementation (0.2.0: how a Hangul filler is refused)
+
+The maintainer decided on 30 December 2026 that identifiers reject `U+115F`, `U+1160`, `U+3164` and `U+FFA0`; that answers the first documentation row of the second-increment audit corrections and open decision 13. The choice below, made within it, is **awaiting confirmation**.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| A filler is refused like any other character outside the allowlist: the same `ArgumentException`, message and parameter name, from the one identifier rule. No path, the read of stored rows included, gets a lenient form of the rule. | One rule has one owner, and the message already names no value. A lenient read would return events that cannot be built, written or compared through the public constructor. | Awaiting confirmation |

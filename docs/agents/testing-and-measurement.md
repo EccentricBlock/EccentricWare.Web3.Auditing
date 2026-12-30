@@ -420,7 +420,7 @@ Edits to the pages, the code or the sample files, applied one at a time to a scr
 | a marker (password) removed from the code | killed | the same two tests and others |
 | the privacy page drops the seed-phrase marker from its list | killed | `TheCredentialMarkersThePrivacyPageLists_AreTheMarkersInCode_AndEachIsRejectedInAnIdentifierButNotACode` |
 | the EF writer reads the transaction and the model inside the inner `try` (so the failures become receipts) | killed | `AContextWithNoProviderConfigured_ThrowsInvalidOperationThroughTheReturnedTask_NotAReceipt`, `AContextThatAlreadyHasATransaction_IsDisposedAndRejected_BeforeAnythingIsStored` and `AContextWhoseModelLacksTheAuditEntity_IsRejectedLoudly_NotReportedAsStorageUnavailable` (first recorded as surviving because it was run against one test only; a review re-ran it against the EF test classes) |
-| a guard against the blank-looking letters added to the code | killed | `TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted` (as designed: the page and the test must change with the rule) |
+| a guard against the blank-looking letters added to the code | killed | formerly `TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted` (as designed: the page and the test had to change with the rule; the guard is now in the code) |
 | the memory writer checks size before the key | killed | `AnOversizedEventWhoseKeyWasWritten_IsAConflictInMemoryAndJsonl_ButTooLargeInEf` |
 | the JSONL writer checks size before the key | killed | the same test |
 | the JSONL writer checks the cancelled token before admission | killed | `APreCancelledToken_WhileTheWriterIsSaturated_IsSaturatedInJsonl_ButCancelledInEf` |
@@ -1130,6 +1130,16 @@ Checked on 30 December 2026 on Linux, one edit at a time in a scratch copy, rebu
 | only `StorageUnavailable` refused | the same two |
 | `OperationAfter` or `TimeAfter` dropped from the query's name (two edits) | `AWarningOfAReadWithACursor_NamesItsKindOfQuery` |
 | the integrity warning names `Point` whatever the query | `AWarningOfAReadWithACursor_NamesItsKindOfQuery` |
+
+### Hangul filler mutations
+
+Checked on 30 December 2026 on Linux, one edit at a time to the guard in `AuditFieldRules.CheckIdentifier`, rebuilt after each (warnings not as errors), over the 24 cases for the fillers on SQLite and PostgreSQL. With the guard removed, 19 failed; the other five are the neighbouring letters.
+
+| Mutation | A test that failed |
+| --- | --- |
+| any one of the four code points left out (four edits) | `AHangulFiller_IsRejected_InEveryIdentifierFieldAndEvidenceReference_WithoutEchoingTheValue`, `AWriterIdHoldingAHangulFiller_IsRefusedByEveryWriterAndReceipt_WithoutEchoingIt`, `ARowStoredWithAHangulFiller_IsCorruptOnTheValidatedPaths_AndRowPagesStillReturnIt`, `TheBlankLookingCharacters_TheEventReferenceNames_AreRejected` |
+| `U+115F` to `U+1160` widened to the range up to `U+1161` | `ALetterBesideAHangulFiller_IsStillAccepted` |
+| the visible neighbour `U+3163` refused too | `ALetterBesideAHangulFiller_IsStillAccepted`, `ARowStoredWithAHangulFiller_IsCorruptOnTheValidatedPaths_AndRowPagesStillReturnIt` |
 
 ## Package validation against 0.1.0
 

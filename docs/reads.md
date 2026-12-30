@@ -158,7 +158,7 @@ A failure at run time is never an exception from the read call: the call returns
 | `Timeout` | The reader's own timeout expired. |
 | `Cancelled` | The caller's token was cancelled. |
 | `InvalidCursor` | The cursor is not a well-formed cursor for this kind of query. A changed one can still be well formed, and is then accepted. |
-| `CorruptRecord` | A stored row is not one this package writes. |
+| `CorruptRecord` | A stored row is not one this version of the package writes. |
 | `UnsupportedSchemaVersion` | A stored row names a later schema version; it was not interpreted. |
 | `IntegrityViolation` | The database returned a row that does not match the request exactly ([isolation](#scope-isolation)). |
 | `StorageUnavailable` | The factory, the context's `OnConfiguring` or `OnModelCreating`, the connection or the query failed. |

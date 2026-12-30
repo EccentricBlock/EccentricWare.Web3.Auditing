@@ -113,7 +113,7 @@ The table is checked against the constants in code. The writer defaults are tria
 ## Privacy exclusions
 
 - An event holds identifiers, enums, short codes and one timestamp, and nothing else: no payload bag, free text, secret, signature, raw request, exception text or borrowed memory.
-- Strings pass an allowlist (Unicode letters and decimal digits in Normalization Form C, plus `_ - . :`) and a backstop for long hexadecimal runs and credential-like markers. The backstop is a typo guard, not a security control.
+- Strings pass an allowlist (Unicode letters and decimal digits in Normalization Form C, plus `_ - . :`, without the four Hangul filler letters, which look blank) and a backstop for long hexadecimal runs and credential-like markers. The backstop is a typo guard, not a security control.
 - Do not put personal data in identifiers.
 - Details and what the checks cannot catch: [privacy and data handling](https://github.com/EccentricBlock/EccentricWare.Web3.Auditing/blob/v0.2.0/docs/privacy-and-data-handling.md).
 

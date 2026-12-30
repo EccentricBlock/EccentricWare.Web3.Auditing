@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 
@@ -734,6 +735,136 @@ public abstract class EfAuditReaderContractTests
             using AuditRowPage rows = await reader.ReadRowAsync(scope, "evt-1", Token);
             Assert.AreEqual(AuditReadStatus.Success, rows.Status, name);
         }
+    }
+
+    // Version 0.1.0 accepts the Hangul fillers, so a table it wrote can hold one, and no event can be built with one now. The row is
+    // made from the same event with a visible letter of the same UTF-8 length, which is then replaced in every column and in the
+    // record, and the fingerprint is that of the new record: what 0.1.0 stores for that event.
+    private const string Visible = "\u3163";
+
+    private static Web3AuditRecord StoredWith(Web3AuditEvent visible, string letter)
+    {
+        Web3AuditRecord row = Web3AuditRecord.From(visible);
+        string record = row.Record.Replace(Visible, letter, StringComparison.Ordinal);
+        return new Web3AuditRecord
+        {
+            Scope = row.Scope.Replace(Visible, letter, StringComparison.Ordinal),
+            EventId = row.EventId.Replace(Visible, letter, StringComparison.Ordinal),
+            Producer = row.Producer.Replace(Visible, letter, StringComparison.Ordinal),
+            OperationId = row.OperationId.Replace(Visible, letter, StringComparison.Ordinal),
+            ItemOrdinal = row.ItemOrdinal,
+            AttemptId = row.AttemptId.Replace(Visible, letter, StringComparison.Ordinal),
+            Kind = row.Kind,
+            ObservedAtUnixMilliseconds = row.ObservedAtUnixMilliseconds,
+            ParentEventId = row.ParentEventId?.Replace(Visible, letter, StringComparison.Ordinal),
+            Disposition = row.Disposition,
+            Outcome = row.Outcome,
+            ActionWithheld = row.ActionWithheld,
+            ContentFingerprint = Fnv.Hash64(Encoding.UTF8.GetBytes(record)).ToString("x16", CultureInfo.InvariantCulture),
+            SchemaVersion = row.SchemaVersion,
+            Record = record,
+        };
+    }
+
+    private async Task StoreAsync(ReadHost host, Web3AuditRecord row)
+    {
+        await using AuditTestContext context = host.NewFactory().CreateDbContext();
+        context.Add(row);
+        await context.SaveChangesAsync(Token);
+    }
+
+    [TestMethod]
+    [Timeout(Limit)]
+    [DataRow(0x115F)]
+    [DataRow(0x1160)]
+    [DataRow(0x3164)]
+    [DataRow(0xFFA0)]
+    public async Task ARowStoredWithAHangulFiller_IsCorruptOnTheValidatedPaths_AndRowPagesStillReturnIt(int codePoint)
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        await using ReadHost host = await NewHostAsync();
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        string filler = char.ConvertFromUtf32(codePoint);
+        string[] fields = ["eventId", "operationId", "producer", "attemptId", "parentEventId", "requestReference", "expectationReference",
+            "policyReference", "factsReference", "engineReference", "packReference", "evidenceReferences"];
+        for (int i = 0; i < fields.Length; i++)
+        {
+            string field = fields[i];
+            string scope = host.Scope + "-" + i;
+            EventSpec sound = EventSpec.Decision() with { Scope = scope, EventId = "evt-0", OperationId = "op-1" };
+            EventSpec odd = sound with { EventId = "evt-1", ObservedAt = sound.ObservedAt.AddMilliseconds(1), ItemOrdinal = 1 };
+            string value = "x" + Visible;
+            odd = field == "evidenceReferences" ? odd with { EvidenceReferences = [value] } : odd.WithField(field, value);
+            DateTimeOffset from = sound.ObservedAt;
+            DateTimeOffset to = from.AddSeconds(1);
+
+            // The control: built this way with the visible letter, the row is read as its event.
+            EventSpec control = odd with { Scope = scope + "-control" };
+            await StoreAsync(host, StoredWith(control.Build(), Visible));
+            AuditEventPage faithful = await reader.ReadEventsByTimeAsync(control.Scope!, from, to, cancellationToken: Token);
+            Assert.AreEqual(control.Build(), faithful.Events.Single(), field);
+
+            Web3AuditRecord row = StoredWith(odd.Build(), filler);
+            await host.SeedAsync([sound.Build()], Token);
+            await StoreAsync(host, row);
+
+            using AuditRowPage byTime = await reader.ReadRowsByTimeAsync(scope, from, to, cancellationToken: Token);
+            Assert.AreEqual((AuditReadStatus.Success, 2), (byTime.Status, byTime.Count), field);
+            PageAssert.Refused(AuditReadStatus.CorruptRecord, await reader.ReadEventsByTimeAsync(scope, from, to, cancellationToken: Token), "the sound row is not returned either: " + field);
+            if (field == "eventId")
+            {
+                Assert.AreEqual(row.EventId, byTime[1].GetEventId());
+                Assert.AreEqual("eventId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadRowAsync(scope, row.EventId, Token))).ParamName);
+                Assert.AreEqual("eventId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadEventAsync(scope, row.EventId, Token))).ParamName);
+            }
+            else
+            {
+                using AuditRowPage point = await reader.ReadRowAsync(scope, "evt-1", Token);
+                Assert.AreEqual((AuditReadStatus.Success, 1), (point.Status, point.Count), field);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, await reader.ReadEventAsync(scope, "evt-1", Token), field);
+            }
+
+            if (field == "operationId")
+            {
+                Assert.AreEqual(row.OperationId, byTime[1].GetOperationId());
+                Assert.AreEqual("operationId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadRowsByOperationAsync(scope, row.OperationId, cancellationToken: Token))).ParamName);
+                Assert.AreEqual("operationId", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadEventsByOperationAsync(scope, row.OperationId, cancellationToken: Token))).ParamName);
+            }
+            else
+            {
+                using AuditRowPage byOperation = await reader.ReadRowsByOperationAsync(scope, "op-1", cancellationToken: Token);
+                Assert.AreEqual((AuditReadStatus.Success, 2), (byOperation.Status, byOperation.Count), field);
+                PageAssert.Refused(AuditReadStatus.CorruptRecord, await reader.ReadEventsByOperationAsync(scope, "op-1", cancellationToken: Token), field);
+            }
+        }
+    }
+
+    // A row page can return such an event ID, but no cursor can hold it, and the reader takes no cursor that does.
+    [TestMethod]
+    [Timeout(Limit)]
+    public async Task ARowPageCannotEndOnAnEventIdWithAHangulFiller_AndACursorHoldingOneIsInvalid()
+    {
+        TestEnv.RequireNonAsciiIdentifiers();
+        await using ReadHost host = await NewHostAsync();
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        Web3AuditRecord row = StoredWith(ReadEvents.Decision(host.Scope, "evt-1" + Visible, at: 2), "\u3164");
+        await host.SeedAsync([ReadEvents.Decision(host.Scope, "evt-0", at: 1), ReadEvents.Decision(host.Scope, "evt-2", at: 3)], Token);
+        await StoreAsync(host, row);
+
+        using AuditRowPage endsOnIt = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 2, cancellationToken: Token);
+        using AuditRowPage holdsIt = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 3, cancellationToken: Token);
+
+        PageAssert.Refused(AuditReadStatus.CorruptRecord, endsOnIt);
+        Assert.AreEqual((AuditReadStatus.Success, 3), (holdsIt.Status, holdsIt.Count));
+
+        // The cursor 0.1.0 writes for a page by time that ends on the row: version 1, order 2, the time and the event ID.
+        byte[] position = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(position, row.ObservedAtUnixMilliseconds);
+        string cursor = System.Buffers.Text.Base64Url.EncodeToString([1, 2, .. position, .. Encoding.UTF8.GetBytes(row.EventId)]);
+        using AuditRowPage from = await reader.ReadRowsByTimeAsync(host.Scope, From, To, 2, cursor, Token);
+        PageAssert.Refused(AuditReadStatus.InvalidCursor, from);
+
+        Assert.AreEqual("scope", (await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await reader.ReadRowsByTimeAsync("tenant\u3164", From, To, cancellationToken: Token))).ParamName);
     }
 
     private static string Web3AuditRecordText(Web3AuditEvent entry)

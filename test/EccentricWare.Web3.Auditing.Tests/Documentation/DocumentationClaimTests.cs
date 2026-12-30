@@ -192,26 +192,17 @@ public sealed partial class DocumentationTests
     }
 
     [TestMethod]
-    public void TheBlankLookingLetters_TheEventReferenceNamesAsAKnownLimit_AreStillAccepted()
+    public void TheBlankLookingCharacters_TheEventReferenceNames_AreRejected()
     {
-        // A known limit, pinned so that fixing it (a guard in AuditFieldRules) also forces the page to change: the allowlist asks
-        // Rune.IsLetterOrDigit, which is true for these four letters (category Lo) although each renders as nothing.
-        TestEnv.RequireNonAsciiIdentifiers();
+        // The four Hangul fillers are letters (category Lo), so only a guard of their own refuses them. The others the page names are
+        // no letters or digits: a Braille blank, a Khmer vowel inherent and a Mongolian vowel separator.
         string page = File.ReadAllText(Path.Combine(Root, "docs", "event-reference.md"));
 
-        foreach (int codePoint in new[] { 0x3164, 0xFFA0, 0x115F, 0x1160 })
-        {
-            string letter = char.ConvertFromUtf32(codePoint);
-            Assert.AreEqual(letter, EventSpec.Decision().WithField("scope", letter).Build().Scope, $"U+{codePoint:X4} alone is accepted as a scope");
-            Assert.AreEqual("a" + letter + "b", EventSpec.Decision().WithField("producer", "a" + letter + "b").Build().Producer, $"U+{codePoint:X4} inside an identifier is accepted");
-            Assert.Contains($"U+{codePoint:X4}", page, $"docs/event-reference.md must name U+{codePoint:X4} as a letter that renders blank and is accepted");
-        }
-
-        // The page says the other blank-looking characters are rejected: a Braille blank, a Khmer vowel inherent and a Mongolian vowel separator.
-        foreach (int codePoint in new[] { 0x2800, 0x17B4, 0x180E })
+        foreach (int codePoint in new[] { 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x17B4, 0x180E })
         {
             string blank = "a" + char.ConvertFromUtf32(codePoint) + "b";
-            Assert.Throws<ArgumentException>(() => EventSpec.Decision().WithField("scope", blank).Build(), $"U+{codePoint:X4}");
+            ArgumentException refused = Assert.ThrowsExactly<ArgumentException>(() => EventSpec.Decision().WithField("scope", blank).Build(), $"U+{codePoint:X4}");
+            Assert.StartsWith("Contains a character outside the allowlist.", refused.Message);
             Assert.Contains($"U+{codePoint:X4}", page, $"docs/event-reference.md names U+{codePoint:X4} as rejected");
         }
     }

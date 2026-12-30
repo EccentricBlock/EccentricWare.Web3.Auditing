@@ -25,7 +25,7 @@ Every string is an identifier or a code. There is no free-text field. The exact 
 | URLs | The allowlist rejects `/`, `?`, `=`, `&`, `#` and `%`, so a URL with a path, query or `//` cannot be stored. This is a heuristic, not a URL parser: a bare host name (`example.test`) or a value such as `https:example.test` passes, because it is only letters, digits, `.` and `:`. |
 | Borrowed memory (`Span`, `Memory`, `ReadOnlySequence`, rented buffers) | The constructor takes spans only for the code lists and copies them before validating. No member of the event can refer to caller memory. |
 | A client JSON-RPC ID as the key | No such member exists. |
-| Control characters, bidirectional overrides, zero-width characters | Rejected by the allowlist, except four letters that render blank in most fonts (`U+115F`, `U+1160`, `U+3164`, `U+FFA0`), which identifiers and references accept: see the [known limit](event-reference.md#identifiers). |
+| Control characters, bidirectional overrides, zero-width characters | Rejected by the allowlist. So are the four Hangul fillers (`U+115F`, `U+1160`, `U+3164`, `U+FFA0`), which are letters but blank in most fonts ([identifiers](event-reference.md#identifiers); 0.1.0 accepts them). |
 | Secrets, keys, signatures, raw signed bytes | Partly caught by the backstop below. Not stored by design, but not guaranteed to be detected. |
 
 ## The sensitive-input backstop

@@ -1,4 +1,6 @@
 using System.Reflection;
+using EccentricWare.Web3.Auditing.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EccentricWare.Web3.Auditing.Tests.Writer;
 
@@ -281,6 +283,36 @@ public sealed class WriterCapabilityTests
         // A one-method writer reports Unspecified. If it claims COMMITTED it breaks only-durable-writers-commit: it must override
         // Durability with Durable (and a host will reject it for a durable route until it does).
         await Assert.ThrowsExactlyAsync<AssertFailedException>(() => OutcomeBattery.AssertNeverCommittedAsync(new SyntheticCommittingOldStyleWriter()));
+    }
+
+    // A writer identity follows the identifier rule, which refuses the four Hangul fillers: letters that look blank.
+    [TestMethod]
+    [DataRow(0x115F)]
+    [DataRow(0x1160)]
+    [DataRow(0x3164)]
+    [DataRow(0xFFA0)]
+    public void AWriterIdHoldingAHangulFiller_IsRefusedByEveryWriterAndReceipt_WithoutEchoingIt(int codePoint)
+    {
+        string filler = char.ConvertFromUtf32(codePoint);
+        string id = "zq7x" + filler;
+        using TempDirectory directory = new();
+        TestContextFactory unused = new(_ => throw new InvalidOperationException("not used"));
+        Web3AuditEvent entry = TestEvents.Numbered(1);
+        (string ParamName, Action Make)[] uses =
+        [
+            ("WriterId", () => _ = new MemoryAuditWriter(new MemoryAuditWriterOptions { WriterId = id })),
+            ("WriterId", () => new JsonlAuditWriter(new JsonlAuditWriterOptions { DirectoryPath = directory.Path, WriterId = id }).Dispose()),
+            ("WriterId", () => _ = new LogMirrorAuditWriter(new LogMirrorAuditWriterOptions { LoggerFactory = NullLoggerFactory.Instance, WriterId = id })),
+            ("WriterId", () => _ = new EfAuditWriter<AuditTestContext>(unused, new EfAuditWriterOptions { WriterId = id })),
+            ("writerId", () => _ = new AuditReceipt(AuditReceiptStatus.Failed, AuditReceiptReason.None, id, entry)),
+        ];
+
+        foreach ((string paramName, Action make) in uses)
+        {
+            ArgumentException refused = Assert.ThrowsExactly<ArgumentException>(make);
+            Assert.AreEqual(paramName, refused.ParamName);
+            Assert.IsFalse(refused.Message.Contains(filler, StringComparison.Ordinal) || refused.Message.Contains("zq", StringComparison.Ordinal), refused.Message);
+        }
     }
 
     // A plausible mistake: the receipt is built from the event stored under the key, not from the event just written.
