@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -42,12 +43,21 @@ namespace EccentricWare.Web3.Auditing;
 /// and nothing was written. Any failure during or after the write call is <see cref="AuditReceiptStatus.Unknown"/>: the line may be
 /// complete, partial or absent. The writer then abandons that file, so a partial line stays at the end of a closed file (a file
 /// that holds no byte is removed), starts a new file for the next write and reports
-/// <see cref="JsonlAuditWriterStatistics.IsDegraded"/>.
+/// <see cref="JsonlAuditWriterStatistics.IsDegraded"/>. An empty file that cannot be removed is written to by the next write
+/// instead, if it is still as it was left, so that failing deletions do not leave one file for each attempt. There is no
+/// back-off.
 /// </para>
 /// <para>
-/// The file is never modified once written. A reader skips an incomplete last line and collapses duplicate lines by scope and
-/// event ID, because deduplication covers only a bounded window of recent keys and ends at a restart. A key leaves the window when
-/// retention deletes the file that holds its line, so a retry of an event whose only copy was deleted is a new write.
+/// A written line is never modified. A reader skips an incomplete last line and collapses duplicate lines by scope and event
+/// ID, because deduplication covers only a bounded window of recent keys. A key leaves the window when retention deletes the file
+/// that holds its line, so a retry of an event whose only copy was deleted is a new write.
+/// </para>
+/// <para>
+/// The constructor rebuilds the window from the newest files, so a retry after a restart is still recognised. It takes at most
+/// <see cref="JsonlAuditWriterOptions.RecentKeyWindow"/> keys, the newest line of a key winning, and reads from at most as many
+/// files, from their ends, at most 4,097 bytes for each key of the window and never more than
+/// <see cref="JsonlAuditWriterOptions.MaxTotalBytes"/> in all. It takes only a complete line that is exactly what this version
+/// writes for a valid event, and skips every other line, a link and a file it cannot read, without reporting them.
 /// </para>
 /// <para>
 /// On Unix each write first checks that the open file is still at its name, with the length the writer gave it. If another program
@@ -78,6 +88,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     private const string FileNameFormat = "yyyyMMdd'T'HHmmssfff'Z'";
 
+    // How much of a file is held at once while the recent-key window is rebuilt. More than the longest line there is.
+    private const int RebuildReadBytes = 64 * 1024;
+
     private static readonly UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private static readonly UnixFileMode PrivateDirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
@@ -92,7 +105,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private readonly TimeSpan _maxFileAge;
     private readonly int _recentKeyWindow;
     private readonly TimeProvider _time;
-    private readonly Func<string, (Stream Stream, SafeFileHandle Handle)> _openFile;
+    private readonly Func<string, FileMode, (Stream Stream, SafeFileHandle Handle)> _openFile;
     private readonly Action<string> _deleteFile;
     private readonly byte[] _line;
     private readonly FileStream _lockFile;
@@ -107,6 +120,8 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private SafeFileHandle? _currentHandle; // and the open file itself
     private string? _currentPath;
     private string? _currentName;
+    private string? _emptyPath; // an abandoned file that holds no byte and could not be removed: the next one to write to
+    private UnixFileMode _emptyMode; // and the mode it had while the writer held it, which some mounts fix for every file
     private long _lastSequence = -1; // the greatest number in a file name, found at start or used since
     private bool _retentionIsCurrent;
     private DateTime _oldestKeptWriteUtc; // of the files the last pass kept, so the first that can expire
@@ -127,7 +142,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A limit is out of range: <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> below <see cref="MemoryAuditWriterOptions.MinimumEventBytes"/>, <see cref="JsonlAuditWriterOptions.MaxFileBytes"/> below <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> plus one, <see cref="JsonlAuditWriterOptions.MaxTotalBytes"/> below <see cref="JsonlAuditWriterOptions.MaxFileBytes"/>, a non-positive <see cref="JsonlAuditWriterOptions.MaxFileAge"/> or <see cref="JsonlAuditWriterOptions.RecentKeyWindow"/>, or a negative <see cref="JsonlAuditWriterOptions.MaxWaitingWrites"/>.</exception>
     /// <exception cref="ArgumentException"><see cref="JsonlAuditWriterOptions.DirectoryPath"/> is empty or white space, or <see cref="JsonlAuditWriterOptions.WriterId"/> violates the identifier allowlist.</exception>
-    /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read (on a read-only file system, for one), or on Unix others may write to the directory, or its group may and <see cref="JsonlAuditWriterOptions.AllowGroupWritableDirectory"/> is <see langword="false"/>, or the lock file, or a link under the newest audit name, is or leads to a named pipe or another file that cannot be sought.</exception>
+    /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read (on a read-only file system, for one), or on Unix others may write to the directory, or its group may and <see cref="JsonlAuditWriterOptions.AllowGroupWritableDirectory"/> is <see langword="false"/>, or the lock file, or a link under the newest audit name that is not empty, is or leads to a named pipe or another file that cannot be sought.</exception>
     /// <exception cref="UnauthorizedAccessException">The process may not reach, create, use or list the directory, or may not both read and write an existing lock file, or a named pipe or a link to one at its name.</exception>
     /// <remarks>On Unix, the message of an exception for a permission, a read-only file system or a pipe holds the full path concerned and says what to do.</remarks>
     public JsonlAuditWriter(JsonlAuditWriterOptions options)
@@ -137,7 +152,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     // The two delegates are test seams: a test replaces how a file is opened or deleted to make a write fail after it began, which
     // a real file system cannot do on demand. Production passes null and gets FileStream and File.Delete.
-    internal JsonlAuditWriter(JsonlAuditWriterOptions options, TimeProvider timeProvider, Func<string, (Stream Stream, SafeFileHandle Handle)>? openFile, Action<string>? deleteFile)
+    internal JsonlAuditWriter(JsonlAuditWriterOptions options, TimeProvider timeProvider, Func<string, FileMode, (Stream Stream, SafeFileHandle Handle)>? openFile, Action<string>? deleteFile)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -491,8 +506,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         Degrade(ref _faults.OpenFileChanged, null);
     }
 
-    // Caller holds _gate. A key enters the window only after its line was written, and it is remembered with the file that holds the
-    // line, so that deleting the file can forget the key. The queue and the index always hold the same keys, one each.
+    // Caller holds _gate. A key enters the window only after its line was written (or, at start, was read from a file), and it is
+    // remembered with the file that holds the line, so that deleting the file can forget the key. The queue and the index always
+    // hold the same keys, one each.
     private void Remember(Web3AuditEvent entry)
     {
         while (_windowOrder.Count >= _recentKeyWindow)
@@ -529,34 +545,41 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     {
         CloseCurrent();
 
-        string path;
-        Stream stream;
-        SafeFileHandle handle;
-        try
+        string? path = _emptyPath;
+        if (path is null || !TryReopenEmptyFile(path, out Stream? stream, out SafeFileHandle? handle))
         {
-            path = NextFilePath();
-            (stream, handle) = _openFile(path);
-        }
-#pragma warning disable CA1031 // Nothing has been written, so every failure to open a file means the same thing: storage is unavailable.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            // Not damage, so the writer is not degraded: only noted for the log.
-            if (_log is not null)
+            try
             {
-                _faults.StorageUnavailable.Add(ex);
+                path = NextFilePath();
+                (stream, handle) = _openFile(path, FileMode.CreateNew);
+            }
+#pragma warning disable CA1031 // Nothing has been written, so every failure to open a file means the same thing: storage is unavailable.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                // Not damage, so the writer is not degraded: only noted for the log.
+                if (_log is not null)
+                {
+                    _faults.StorageUnavailable.Add(ex);
+                }
+
+                return false;
             }
 
-            return false;
+            _counters.FilesCreated++;
+            if (_emptyPath is not null)
+            {
+                _retentionIsCurrent = false; // the file left behind is not what was left, so look at the directory again
+            }
         }
 
+        _emptyPath = null;
         _current = stream;
         _currentHandle = handle;
         _currentFile = new FileInfo(path);
         _currentPath = path;
         _currentName = Path.GetFileName(path);
         _counters.CurrentBytes = 0;
-        _counters.FilesCreated++;
 
         // The closed files are as the last complete pass left them when the file before this one held no byte and was removed (a
         // failed write abandons its file, so a persistent failure would otherwise list the directory on every attempt). One of
@@ -685,33 +708,95 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
     }
 
-    // Caller holds _gate. Closes the current file for good after a failed write. A file that holds no byte is evidence of nothing, so
-    // it is removed: a persistent failure would otherwise leave one empty file per attempt. A file that holds any byte stays, whatever
-    // the writer believes it wrote: it may be the only copy of an event or end in a partial line, and it is never touched.
+    // Caller holds _gate. Closes the current file after a failed write. A file that holds no byte is evidence of nothing, so it is
+    // removed: a persistent failure would otherwise leave one empty file per attempt. One that cannot be removed is written to next,
+    // for the same reason. A file that holds any byte stays, whatever the writer believes it wrote: it may be the only copy of an
+    // event or end in a partial line, and it is never touched again.
     private void AbandonCurrent()
     {
         string? path = _currentPath;
-        CloseCurrent();
         if (path is null)
         {
             return;
         }
 
-        bool removed = false;
+        UnixFileMode mode = CurrentFileMode();
+        CloseCurrent();
+
         try
         {
             // Read after the close, which flushed what the stream still held: this is what is on disk, not what the writer counted.
-            removed = new FileInfo(path).Length == 0 && Delete(path) != Deletion.Failed;
+            if (new FileInfo(path).Length == 0)
+            {
+                if (Delete(path) == Deletion.Failed)
+                {
+                    _emptyPath = path;
+                    _emptyMode = mode;
+                }
+
+                return; // no closed file is any different
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The length could not be read, so it cannot be said to be empty: the file stays.
         }
 
-        if (!removed)
+        _retentionIsCurrent = false;
+    }
+
+    // Caller holds _gate (the file is open). Where it cannot be told, or on Windows, nothing beyond the writer's own mode.
+    private UnixFileMode CurrentFileMode()
+    {
+        try
         {
-            _retentionIsCurrent = false;
+            return OperatingSystem.IsWindows() ? PrivateFileMode : File.GetUnixFileMode(_currentHandle!);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return PrivateFileMode;
+        }
+    }
+
+    // Caller holds _gate. Opens the empty file that could not be removed, only if it still holds no byte, is no link (a line
+    // written through one would not be in this directory) and, on Unix, lets no one else do more with it than the writer's own
+    // files do. It is opened for reading and writing, which does not wait for a pipe.
+    private bool TryReopenEmptyFile(string path, [NotNullWhen(true)] out Stream? stream, [NotNullWhen(true)] out SafeFileHandle? handle)
+    {
+        stream = null;
+        handle = null;
+        try
+        {
+            if (new FileInfo(path).LinkTarget is not null)
+            {
+                return false;
+            }
+
+            (stream, handle) = _openFile(path, FileMode.Open);
+            if (RandomAccess.GetLength(handle) == 0 && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(handle) & ~(PrivateFileMode | _emptyMode)) == 0))
+            {
+                return true;
+            }
+        }
+#pragma warning disable CA1031 // Whatever stops it, another file is opened instead.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+
+        try
+        {
+            stream?.Dispose();
+        }
+#pragma warning disable CA1031 // Nothing was written through it.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+
+        stream = null;
+        handle = null;
+        return false;
     }
 
     // Caller holds _gate (or is the constructor). Closes without ever failing the caller.
@@ -784,7 +869,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
     }
 
-    // The constructor: report an incomplete tail on the newest file, never touch it, and count what is on disk.
+    // The constructor: count what is on disk, report an incomplete tail and rebuild the recent-key window. Nothing is modified.
     private void InspectExistingFiles()
     {
         List<OwnFile> files;
@@ -798,45 +883,164 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         _counters.TotalBytes = files.Sum(f => f.Length);
-        if (files.Count == 0)
-        {
-            return;
-        }
 
         // New files take numbers above the greatest one that exists, whatever its timestamp.
-        OwnFile newest = files[^1];
         _lastSequence = GreatestSequence(files);
-        if (newest.Length == 0)
-        {
-            return;
-        }
+        CheckNewestTail(files);
+        RebuildWindow(files);
+    }
 
-        bool? complete = null;
-        try
+    // The newest file that holds a byte. An empty one (left by a crash, or by a deletion that failed) says nothing about the file
+    // written before it, and neither does a link that leads to nothing.
+    private void CheckNewestTail(List<OwnFile> files)
+    {
+        for (int i = files.Count - 1; i >= 0; i--)
         {
-            complete = EndsWithNewline(newest.Path, newest.Length);
-            if (complete == false)
+            OwnFile file = files[i];
+            if (file.Length == 0)
             {
-                _counters.IncompleteTailsFound++;
-                Degrade(ref _faults.IncompleteTail, null);
+                continue;
+            }
+
+            Tail tail;
+            try
+            {
+                tail = ReadTail(file.Path);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Removed by another program since it was listed: left out, as the listing leaves such a file out. A link that
+                // leads nowhere is still there and holds nothing, so like an empty file it says nothing about the one before it.
+                _counters.TotalBytes -= file.Length;
+                if (new FileInfo(file.Path).LinkTarget is null)
+                {
+                    return;
+                }
+
+                continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not being able to read the tail means it cannot be said to be complete.
+                Degrade(ref _faults.IncompleteTail, ex);
+                return;
+            }
+
+            switch (tail)
+            {
+                case Tail.NotSeekable:
+                    throw JsonlRefusals.NotARegularFile(file.Path);
+                case Tail.Empty: // a link to an empty file: it is listed with the length of the link
+                    continue;
+                case Tail.Incomplete:
+                    _counters.IncompleteTailsFound++;
+                    Degrade(ref _faults.IncompleteTail, null);
+                    return;
+                default:
+                    return;
             }
         }
-        catch (FileNotFoundException)
+    }
+
+    // The constructor. Fills the recent-key window with the newest keys on disk, so that a retry after a restart is recognised. The
+    // files are read newest first and each from its end, so the newest line of a key is the one remembered, which is what the writer
+    // that wrote them held. Whatever the files hold, the options bound the work: the files opened and the keys kept by the window,
+    // and the bytes read by the window's longest lines and by the quota. A file that cannot be read is left out: its keys are
+    // unknown, as all were before the window was rebuilt.
+    private void RebuildWindow(List<OwnFile> files)
+    {
+        long bytesLeft = Math.Min((long)_recentKeyWindow * (LargestRecordBytes + 1), _maxTotalBytes);
+        int filesLeft = _recentKeyWindow;
+        List<Web3AuditEvent> newestFirst = [];
+        byte[]? buffer = null;
+        for (int i = files.Count - 1; i >= 0 && filesLeft > 0 && bytesLeft > 0 && _windowIndex.Count < _recentKeyWindow; i--)
         {
-            // Removed by another program since it was listed: left out, as the listing leaves such a file out.
-            _counters.TotalBytes -= newest.Length;
-            return;
+            if (files[i].Length == 0)
+            {
+                continue;
+            }
+
+            filesLeft--;
+            try
+            {
+                ReadKeys(files[i], buffer ??= new byte[RebuildReadBytes], ref bytesLeft, newestFirst);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Unreadable, gone or shorter than it was: what was taken from it before this was read from the file.
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        for (int i = newestFirst.Count - 1; i >= 0; i--)
         {
-            // Not being able to read the tail means it cannot be said to be complete.
-            Degrade(ref _faults.IncompleteTail, ex);
+            _windowOrder.Enqueue(newestFirst[i]); // oldest first out
+        }
+    }
+
+    // Takes the keys of one file's complete lines, last line first. A line is what lies between two newlines, or before the first
+    // one; what follows the last newline is an incomplete line.
+    private void ReadKeys(OwnFile file, byte[] buffer, ref long bytesLeft, List<Web3AuditEvent> newestFirst)
+    {
+        // The writer makes no link, so a line behind one is not in a file of this directory.
+        if (new FileInfo(file.Path).LinkTarget is not null)
+        {
             return;
         }
 
-        if (complete is null)
+        using FileStream stream = new(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        if (!stream.CanSeek)
         {
-            throw JsonlRefusals.NotARegularFile(newest.Path);
+            return;
+        }
+
+        long start = stream.Length; // the offset in the file of buffer[0]
+        int held = 0; // bytes at the start of the buffer whose line is not taken yet
+        bool ended = false; // those bytes are followed by a newline
+        bool tooLong = false; // they are the start of a line longer than any the writer writes
+        while (start > 0 && bytesLeft > 0 && _windowIndex.Count < _recentKeyWindow)
+        {
+            int count = (int)Math.Min(Math.Min(buffer.Length - held, start), bytesLeft);
+            start -= count;
+            bytesLeft -= count;
+            buffer.AsSpan(0, held).CopyTo(buffer.AsSpan(count));
+            stream.Position = start;
+            stream.ReadExactly(buffer, 0, count);
+            held += count;
+
+            int newline;
+            while ((newline = buffer.AsSpan(0, held).LastIndexOf((byte)'\n')) >= 0)
+            {
+                if (ended && !tooLong)
+                {
+                    TakeKey(buffer.AsSpan(newline + 1, held - newline - 1), file.Name, newestFirst);
+                }
+
+                ended = true;
+                tooLong = false;
+                held = newline;
+            }
+
+            if (tooLong || held > LargestRecordBytes)
+            {
+                tooLong = true;
+                held = 0;
+            }
+        }
+
+        if (start == 0 && ended && !tooLong)
+        {
+            TakeKey(buffer.AsSpan(0, held), file.Name, newestFirst);
+        }
+    }
+
+    // The parser accepts only the bytes this writer writes for a valid event.
+    private void TakeKey(ReadOnlySpan<byte> line, string file, List<Web3AuditEvent> newestFirst)
+    {
+        if (_windowIndex.Count < _recentKeyWindow
+            && AuditCanonicalParser.Parse(line, out Web3AuditEvent? entry) == AuditRecordParseResult.Parsed
+            && _windowIndex.TryAdd(entry!, new WindowEntry(entry!, file)))
+        {
+            newestFirst.Add(entry!);
         }
     }
 
@@ -846,23 +1050,28 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         : long.TryParse(files[^1].Sequence, NumberStyles.None, CultureInfo.InvariantCulture, out long sequence) ? sequence
         : long.MaxValue;
 
-    // True when the file ends with a newline, false when it does not and null when it cannot be sought: a pipe or another special
-    // file. Opening a pipe for reading waits for a writer, for ever if none comes. A pipe under an audit name is listed with no
-    // length and is never opened, but a link is listed with a length of its own and can lead to one, so a link is opened for
-    // reading and writing, which does not wait.
-    // shortcut: a file swapped for a pipe between these calls, or a device that makes its opener wait, still blocks, upgrade when
-    // .NET can open a file without waiting.
-    private static bool? EndsWithNewline(string path, long length)
+    // How the file ends. Opening a pipe for reading waits for a writer, for ever if none comes. A pipe under an audit name is listed
+    // with no length and is never opened, but a link is listed with a length of its own and can lead to one, so a link is opened for
+    // reading and writing, which does not wait. The length is the open file's, not the listed one, which for a link is the link's.
+    // shortcut: a file swapped for a pipe between the listing and an open, here or while the window is rebuilt, or a device that
+    // makes its opener wait, still blocks, upgrade when .NET can open a file without waiting.
+    private static Tail ReadTail(string path)
     {
         FileAccess access = new FileInfo(path).LinkTarget is null ? FileAccess.Read : FileAccess.ReadWrite;
         using FileStream stream = new(path, FileMode.Open, access, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
         if (!stream.CanSeek)
         {
-            return null;
+            return Tail.NotSeekable;
+        }
+
+        long length = stream.Length;
+        if (length == 0)
+        {
+            return Tail.Empty;
         }
 
         Span<byte> last = stackalloc byte[1];
-        return RandomAccess.Read(stream.SafeFileHandle, last, length - 1) == 1 && last[0] == (byte)'\n';
+        return RandomAccess.Read(stream.SafeFileHandle, last, length - 1) == 1 && last[0] == (byte)'\n' ? Tail.Complete : Tail.Incomplete;
     }
 
     // The audit files this writer recognises by name, oldest first: by the sequence number as a number (so a seven-digit suffix
@@ -954,9 +1163,17 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         throw new IOException("No unused audit file name was found.");
     }
 
-    private static (Stream Stream, SafeFileHandle Handle) OpenFileStream(string path)
+    // A new file, or (FileMode.Open) the empty one that could not be removed.
+    internal static (Stream Stream, SafeFileHandle Handle) OpenFileStream(string path, FileMode mode)
     {
-        FileStream stream = new(path, PrivateFileOptions(FileMode.CreateNew, FileAccess.Write, FileShare.Read, bufferSize: 4096));
+        FileAccess access = mode == FileMode.CreateNew ? FileAccess.Write : FileAccess.ReadWrite;
+        FileStreamOptions options = PrivateFileOptions(mode, access, FileShare.Read, bufferSize: 4096);
+        if (mode != FileMode.CreateNew && !OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = null; // .NET refuses a create mode for an open that creates nothing
+        }
+
+        FileStream stream = new(path, options);
         return (stream, stream.SafeFileHandle);
     }
 
@@ -974,6 +1191,14 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     [GeneratedRegex(@"^audit-(?<stamp>[0-9]{8}T[0-9]{9}Z)-(?<sequence>[0-9]{6,})\.jsonl\z", RegexOptions.CultureInvariant)]
     private static partial Regex OwnFileName();
+
+    private enum Tail
+    {
+        Complete,
+        Incomplete,
+        Empty,
+        NotSeekable,
+    }
 
     private enum Deletion
     {

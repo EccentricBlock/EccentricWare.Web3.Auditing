@@ -1,0 +1,207 @@
+Constructing the JSONL writer over a directory that already holds files: `bench -- jsonl-start 50`, without the recent-key window read back (A: commit 7f8a0f5) and with it (B), alternated A then B in each of three rounds (30 December 2026).
+Both trees built in Release with the same scenario and Program.cs; the benchmark directory is on ext4 on the virtual machine's LVM volume (AUDITING_BENCH_DIRECTORY). The files are written before the case is timed, so they are in the operating system's cache.
+Machine: Intel Core Ultra 9 185H as a VMware guest, 16 virtual CPUs, 51,104 MB, Ubuntu 26.04.1 LTS, Linux 7.0.0-56-generic, SDK 10.0.116, runtime 10.0.16. Shared with other users and NOT quiet: load and idle are recorded for each run. The A runs last about a second, so their idle figure rests on one sample or none.
+The blocks are the scenario's whole output.
+
+== A round 1 ==
+start: 2026-12-30T12:25:51Z  12:25:51 up 1 day,  3:20,  6 users,  load average: 4.11, 4.33, 4.04
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Constructions per case: 50 after one that is reported apart. A line of the event used is 563 bytes.
+
+no audit file
+  files 0, bytes 0
+  first construction: 0.237 ms, 8,536 B
+  then 50: median 0.047 ms, fastest 0.033 ms, slowest 0.171 ms; allocated median 8,536 B
+one full 16 MiB file of events, default window (256)
+  files 1, bytes 16,776,837
+  first construction: 2.204 ms, 10,424 B
+  then 50: median 0.083 ms, fastest 0.060 ms, slowest 0.355 ms; allocated median 10,424 B
+sixteen full 16 MiB files of events (the default quota), default window (256)
+  files 16, bytes 268,429,392
+  first construction: 2.092 ms, 30,224 B
+  then 50: median 0.268 ms, fastest 0.170 ms, slowest 0.368 ms; allocated median 30,224 B
+one full 16 MiB file of events, window 100,000 (every line is read)
+  files 1, bytes 16,776,837
+  first construction: 0.499 ms, 10,424 B
+  then 10: median 0.094 ms, fastest 0.074 ms, slowest 0.154 ms; allocated median 10,424 B
+one 16 MiB file of NUL bytes, default window
+  files 1, bytes 16,777,216
+  first construction: 0.753 ms, 10,424 B
+  then 50: median 0.144 ms, fastest 0.070 ms, slowest 0.294 ms; allocated median 10,424 B
+one 16 MiB file of lines the event constructor refuses, default window
+  files 1, bytes 16,777,125
+  first construction: 0.273 ms, 10,424 B
+  then 50: median 0.103 ms, fastest 0.066 ms, slowest 0.253 ms; allocated median 10,424 B
+end: 2026-12-30T12:25:52Z  12:25:52 up 1 day,  3:20,  6 users,  load average: 4.11, 4.33, 4.04
+vmstat: mean CPU idle 71 per cent over 1 samples
+
+== B round 1 ==
+start: 2026-12-30T12:25:52Z  12:25:52 up 1 day,  3:20,  6 users,  load average: 4.11, 4.33, 4.04
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Constructions per case: 50 after one that is reported apart. A line of the event used is 563 bytes.
+
+no audit file
+  files 0, bytes 0
+  first construction: 0.213 ms, 8,576 B
+  then 50: median 0.036 ms, fastest 0.031 ms, slowest 0.127 ms; allocated median 8,576 B
+one full 16 MiB file of events, default window (256)
+  files 1, bytes 16,776,837
+  first construction: 20.493 ms, 401,984 B
+  then 50: median 1.754 ms, fastest 1.613 ms, slowest 2.384 ms; allocated median 392,984 B
+sixteen full 16 MiB files of events (the default quota), default window (256)
+  files 16, bytes 268,429,392
+  first construction: 5.730 ms, 412,784 B
+  then 50: median 2.410 ms, fastest 2.054 ms, slowest 4.481 ms; allocated median 412,784 B
+one full 16 MiB file of events, window 100,000 (every line is read)
+  files 1, bytes 16,776,837
+  first construction: 274.411 ms, 36,542,872 B
+  then 10: median 120.539 ms, fastest 110.996 ms, slowest 245.003 ms; allocated median 36,542,872 B
+one 16 MiB file of NUL bytes, default window
+  files 1, bytes 16,777,216
+  first construction: 0.816 ms, 76,376 B
+  then 50: median 0.192 ms, fastest 0.159 ms, slowest 0.344 ms; allocated median 76,376 B
+one 16 MiB file of lines the event constructor refuses, default window
+  files 1, bytes 16,777,125
+  first construction: 39.375 ms, 6,655,408 B
+  then 50: median 35.349 ms, fastest 33.689 ms, slowest 44.786 ms; allocated median 6,655,128 B
+end: 2026-12-30T12:25:57Z  12:25:57 up 1 day,  3:20,  6 users,  load average: 4.00, 4.30, 4.03
+vmstat: mean CPU idle 79 per cent over 5 samples
+
+== A round 2 ==
+start: 2026-12-30T12:25:57Z  12:25:57 up 1 day,  3:20,  6 users,  load average: 4.00, 4.30, 4.03
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Constructions per case: 50 after one that is reported apart. A line of the event used is 563 bytes.
+
+no audit file
+  files 0, bytes 0
+  first construction: 0.205 ms, 8,536 B
+  then 50: median 0.040 ms, fastest 0.030 ms, slowest 0.102 ms; allocated median 8,536 B
+one full 16 MiB file of events, default window (256)
+  files 1, bytes 16,776,837
+  first construction: 3.031 ms, 10,424 B
+  then 50: median 0.077 ms, fastest 0.051 ms, slowest 0.273 ms; allocated median 10,424 B
+sixteen full 16 MiB files of events (the default quota), default window (256)
+  files 16, bytes 268,429,392
+  first construction: 1.826 ms, 30,224 B
+  then 50: median 0.191 ms, fastest 0.157 ms, slowest 0.469 ms; allocated median 30,224 B
+one full 16 MiB file of events, window 100,000 (every line is read)
+  files 1, bytes 16,776,837
+  first construction: 0.314 ms, 10,424 B
+  then 10: median 0.080 ms, fastest 0.057 ms, slowest 0.182 ms; allocated median 10,424 B
+one 16 MiB file of NUL bytes, default window
+  files 1, bytes 16,777,216
+  first construction: 0.523 ms, 10,424 B
+  then 50: median 0.078 ms, fastest 0.052 ms, slowest 0.153 ms; allocated median 10,424 B
+one 16 MiB file of lines the event constructor refuses, default window
+  files 1, bytes 16,777,125
+  first construction: 0.322 ms, 10,424 B
+  then 50: median 0.085 ms, fastest 0.055 ms, slowest 0.208 ms; allocated median 10,424 B
+end: 2026-12-30T12:25:58Z  12:25:58 up 1 day,  3:20,  6 users,  load average: 4.00, 4.30, 4.03
+vmstat: mean CPU idle 81 per cent over 1 samples
+
+== B round 2 ==
+start: 2026-12-30T12:25:58Z  12:25:58 up 1 day,  3:20,  6 users,  load average: 4.00, 4.30, 4.03
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Constructions per case: 50 after one that is reported apart. A line of the event used is 563 bytes.
+
+no audit file
+  files 0, bytes 0
+  first construction: 0.226 ms, 8,576 B
+  then 50: median 0.039 ms, fastest 0.032 ms, slowest 0.111 ms; allocated median 8,576 B
+one full 16 MiB file of events, default window (256)
+  files 1, bytes 16,776,837
+  first construction: 18.359 ms, 401,984 B
+  then 50: median 1.787 ms, fastest 1.608 ms, slowest 2.570 ms; allocated median 392,984 B
+sixteen full 16 MiB files of events (the default quota), default window (256)
+  files 16, bytes 268,429,392
+  first construction: 3.972 ms, 412,784 B
+  then 50: median 2.019 ms, fastest 1.794 ms, slowest 3.079 ms; allocated median 412,784 B
+one full 16 MiB file of events, window 100,000 (every line is read)
+  files 1, bytes 16,776,837
+  first construction: 269.989 ms, 36,542,872 B
+  then 10: median 153.232 ms, fastest 111.627 ms, slowest 247.904 ms; allocated median 36,542,872 B
+one 16 MiB file of NUL bytes, default window
+  files 1, bytes 16,777,216
+  first construction: 0.742 ms, 76,376 B
+  then 50: median 0.182 ms, fastest 0.143 ms, slowest 0.465 ms; allocated median 76,376 B
+one 16 MiB file of lines the event constructor refuses, default window
+  files 1, bytes 16,777,125
+  first construction: 42.217 ms, 6,655,408 B
+  then 50: median 35.790 ms, fastest 33.700 ms, slowest 46.358 ms; allocated median 6,655,128 B
+end: 2026-12-30T12:26:04Z  12:26:04 up 1 day,  3:20,  6 users,  load average: 3.92, 4.28, 4.03
+vmstat: mean CPU idle 82 per cent over 5 samples
+
+== A round 3 ==
+start: 2026-12-30T12:26:04Z  12:26:04 up 1 day,  3:20,  6 users,  load average: 3.92, 4.28, 4.03
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Constructions per case: 50 after one that is reported apart. A line of the event used is 563 bytes.
+
+no audit file
+  files 0, bytes 0
+  first construction: 0.265 ms, 8,536 B
+  then 50: median 0.033 ms, fastest 0.028 ms, slowest 0.080 ms; allocated median 8,536 B
+one full 16 MiB file of events, default window (256)
+  files 1, bytes 16,776,837
+  first construction: 2.404 ms, 10,424 B
+  then 50: median 0.069 ms, fastest 0.052 ms, slowest 0.253 ms; allocated median 10,424 B
+sixteen full 16 MiB files of events (the default quota), default window (256)
+  files 16, bytes 268,429,392
+  first construction: 2.913 ms, 30,224 B
+  then 50: median 0.191 ms, fastest 0.158 ms, slowest 0.466 ms; allocated median 30,224 B
+one full 16 MiB file of events, window 100,000 (every line is read)
+  files 1, bytes 16,776,837
+  first construction: 0.311 ms, 10,424 B
+  then 10: median 0.066 ms, fastest 0.058 ms, slowest 0.242 ms; allocated median 10,424 B
+one 16 MiB file of NUL bytes, default window
+  files 1, bytes 16,777,216
+  first construction: 0.541 ms, 10,424 B
+  then 50: median 0.065 ms, fastest 0.053 ms, slowest 0.217 ms; allocated median 10,424 B
+one 16 MiB file of lines the event constructor refuses, default window
+  files 1, bytes 16,777,125
+  first construction: 0.272 ms, 10,424 B
+  then 50: median 0.069 ms, fastest 0.057 ms, slowest 0.157 ms; allocated median 10,424 B
+end: 2026-12-30T12:26:05Z  12:26:05 up 1 day,  3:20,  6 users,  load average: 3.92, 4.28, 4.03
+
+== B round 3 ==
+start: 2026-12-30T12:26:05Z  12:26:05 up 1 day,  3:20,  6 users,  load average: 3.92, 4.28, 4.03
+Runtime: .NET 10.0.16, Ubuntu 26.04.1 LTS, X64
+Server GC: False, logical processors: 16
+Scratch directory variable AUDITING_BENCH_DIRECTORY: set
+Constructions per case: 50 after one that is reported apart. A line of the event used is 563 bytes.
+
+no audit file
+  files 0, bytes 0
+  first construction: 0.186 ms, 8,576 B
+  then 50: median 0.038 ms, fastest 0.029 ms, slowest 0.090 ms; allocated median 8,576 B
+one full 16 MiB file of events, default window (256)
+  files 1, bytes 16,776,837
+  first construction: 18.929 ms, 401,984 B
+  then 50: median 1.630 ms, fastest 1.551 ms, slowest 2.257 ms; allocated median 392,984 B
+sixteen full 16 MiB files of events (the default quota), default window (256)
+  files 16, bytes 268,429,392
+  first construction: 4.080 ms, 412,784 B
+  then 50: median 2.083 ms, fastest 1.845 ms, slowest 3.485 ms; allocated median 412,784 B
+one full 16 MiB file of events, window 100,000 (every line is read)
+  files 1, bytes 16,776,837
+  first construction: 293.992 ms, 36,549,064 B
+  then 10: median 195.935 ms, fastest 120.517 ms, slowest 294.374 ms; allocated median 36,542,872 B
+one 16 MiB file of NUL bytes, default window
+  files 1, bytes 16,777,216
+  first construction: 0.954 ms, 76,376 B
+  then 50: median 0.210 ms, fastest 0.165 ms, slowest 0.350 ms; allocated median 76,376 B
+one 16 MiB file of lines the event constructor refuses, default window
+  files 1, bytes 16,777,125
+  first construction: 41.102 ms, 6,655,408 B
+  then 50: median 35.976 ms, fastest 33.585 ms, slowest 57.599 ms; allocated median 6,655,128 B
+end: 2026-12-30T12:26:10Z  12:26:10 up 1 day,  3:20,  6 users,  load average: 4.73, 4.44, 4.08
+vmstat: mean CPU idle 73 per cent over 5 samples

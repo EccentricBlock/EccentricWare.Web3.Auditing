@@ -33,7 +33,7 @@ The user documentation is self-contained. The design documents behind this packa
 - **Canonical record, encoded size, content fingerprint:** see the [encoded-size model](encoded-size-model.md).
 - **Eviction:** the memory writer dropping its oldest retained events to stay within its bounds. It is counted in the statistics.
 - **JSONL, line:** JSON Lines: one JSON object per line. The [JSONL writer](jsonl-writer.md) writes one canonical record plus `\n` per event.
-- **Recent-key window:** the bounded set of keys the JSONL writer remembers to recognise a retry. Outside it, and after a restart, the file can hold the same event twice.
+- **Recent-key window:** the bounded set of keys the JSONL writer remembers to recognise a retry, read back from the newest files at a restart. Outside it the files can hold the same event twice.
 - **Rotation, quota, expiry:** the JSONL writer starting a new file when the current one is full, then deleting old files by age and then oldest first to stay within the storage quota. Done at a rotation, never by a timer, and counted.
 - **Incomplete tail:** a file whose last line has no newline, left by a write that failed part way. The writer never repairs it and a reader skips it.
 - **Degraded:** the JSONL writer's sticky flag that it found or caused damage to its files. See [JSONL writer](jsonl-writer.md#degraded).

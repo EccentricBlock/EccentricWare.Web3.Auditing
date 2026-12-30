@@ -87,7 +87,8 @@ public sealed class JsonlAuditWriterOptions
 
     /// <summary>
     /// How many of the most recently written event keys the writer remembers to recognise an identical retry and reject a
-    /// conflicting one. Outside this window, and after a restart, the file can contain duplicates. Must be positive.
+    /// conflicting one. Outside this window the file can contain duplicates. The constructor reads the window back from the newest
+    /// files, so it also bounds that work: at most this many files, and at most 4,097 bytes for each key. Must be positive.
     /// </summary>
     public int RecentKeyWindow { get; init; } = DefaultRecentKeyWindow;
 

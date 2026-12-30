@@ -123,6 +123,86 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
     }
 
     [TestMethod]
+    [DataRow(false, DisplayName = "an empty file")]
+    [DataRow(true, DisplayName = "a link to an empty file")]
+    public void AnEmptyNewestFile_DoesNotHideTheTornTailOfTheFileBeforeIt(bool link)
+    {
+        if (link && OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Creating a symbolic link needs a privilege on Windows.");
+        }
+
+        using TempDirectory elsewhere = new(); // declared first, so it outlives the link that leads into it
+        using TempDirectory dir = new();
+        File.WriteAllBytes(dir.Combine("audit-20260101T000000000Z-000000.jsonl"), JsonlHarness.ExpectedLine(TestEvents.Numbered(1))[..30]);
+        string newest = dir.Combine("audit-20260102T000000000Z-000001.jsonl");
+        if (link)
+        {
+            File.WriteAllBytes(elsewhere.Combine("empty"), []);
+            File.CreateSymbolicLink(newest, elsewhere.Combine("empty"));
+        }
+        else
+        {
+            File.WriteAllBytes(newest, []);
+        }
+
+        using JsonlAuditWriter writer = new(Options(dir.Path));
+
+        Assert.AreEqual(1, writer.GetStatistics().IncompleteTailsFound);
+        Assert.IsTrue(writer.GetStatistics().IsDegraded);
+    }
+
+    [TestMethod]
+    [DataRow("removed", DisplayName = "to a file that is not there")]
+    [DataRow("no-such-directory/removed", DisplayName = "into a directory that is not there")]
+    public void ANewestLinkThatLeadsNowhere_DoesNotHideTheTornTailOfTheFileBeforeIt(string target)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Creating a symbolic link needs a privilege on Windows.");
+        }
+
+        using TempDirectory dir = new();
+        File.WriteAllBytes(dir.Combine("audit-20260101T000000000Z-000000.jsonl"), JsonlHarness.ExpectedLine(TestEvents.Numbered(1))[..30]);
+        string link = dir.Combine("audit-20260102T000000000Z-000001.jsonl");
+        File.CreateSymbolicLink(link, dir.Combine(target));
+        try
+        {
+            using JsonlAuditWriter writer = new(Options(dir.Path));
+
+            Assert.AreEqual(1, writer.GetStatistics().IncompleteTailsFound);
+            Assert.IsTrue(writer.GetStatistics().IsDegraded);
+        }
+        finally
+        {
+            File.Delete(link); // the directory's cleanup cannot set the mode of a link to nothing
+        }
+    }
+
+    // A link is listed with the length of its own text, not of the file it leads to.
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    public void ANewestLinkToACompleteFile_IsNotAnIncompleteTail_WhateverItsLength(int lines)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Creating a symbolic link needs a privilege on Windows.");
+        }
+
+        using TempDirectory elsewhere = new(); // declared first, so it outlives the link that leads into it
+        using TempDirectory dir = new();
+        string target = elsewhere.Combine("kept");
+        File.WriteAllBytes(target, [.. Enumerable.Range(1, lines).SelectMany(n => JsonlHarness.ExpectedLine(TestEvents.Numbered(n)))]);
+        File.CreateSymbolicLink(dir.Combine("audit-20260101T000000000Z-000000.jsonl"), target);
+
+        using JsonlAuditWriter writer = new(Options(dir.Path));
+
+        Assert.AreEqual(0, writer.GetStatistics().IncompleteTailsFound);
+        Assert.IsFalse(writer.GetStatistics().IsDegraded);
+    }
+
+    [TestMethod]
     public void OnlyTheNewestFileIsInspected_AnOlderIncompleteFileDoesNotDegradeTheWriter()
     {
         using TempDirectory dir = new();

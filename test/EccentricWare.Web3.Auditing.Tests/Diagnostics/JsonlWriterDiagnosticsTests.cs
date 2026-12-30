@@ -162,16 +162,10 @@ public sealed class JsonlWriterDiagnosticsTests
         CapturingLogger log = new();
         using JsonlHarness harness = Harness(log, configure: OneFileQuota);
 
-        // The same canary event every time, with no window to answer it, so every deleted file held canaries.
-        async Task WriteCanaryAsync()
-        {
-            _ = harness.Restart(path => OneFileQuota(new JsonlAuditWriterOptions { DirectoryPath = path, WriterId = "jsonl:diag", Logger = log }));
-            Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(DiagnosticAssertions.Canary(), CancellationToken.None)).Reason);
-        }
-
-        await WriteCanaryAsync();
+        // The file the quota deletes holds the canaries.
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(DiagnosticAssertions.Canary(), CancellationToken.None)).Reason);
         Assert.IsEmpty(log.Entries, "nothing is deleted yet");
-        await WriteCanaryAsync();
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None)).Reason);
 
         CapturedEntry entry = Assert.ContainsSingle(log.Entries);
         Assert.AreEqual((2003, "JsonlQuotaDeleted"), (entry.Id.Id, entry.Id.Name));
@@ -480,7 +474,7 @@ public sealed class JsonlWriterDiagnosticsTests
         CapturingLogger silent = new() { MinimumLevel = LogLevel.Error };
         using TempDirectory directory = new();
         JsonlAuditWriter Refusing(string name, ILogger? logger) =>
-            new(new JsonlAuditWriterOptions { DirectoryPath = directory.Combine(name), Logger = logger }, new ManualClock(DateTimeOffset.UnixEpoch), _ => throw failure, null);
+            new(new JsonlAuditWriterOptions { DirectoryPath = directory.Combine(name), Logger = logger }, new ManualClock(DateTimeOffset.UnixEpoch), (_, _) => throw failure, null);
 
         using (JsonlAuditWriter quiet = Refusing("silent", silent))
         {

@@ -111,34 +111,185 @@ public sealed class JsonlAuditWriterPersistentFailureTests
         Assert.IsTrue(JsonlHarness.ExpectedLine(TestEvents.Numbered(1)).AsSpan().SequenceEqual(harness.Files().Single().Bytes), "the line may be the only copy of the event, so the file stays");
     }
 
-    [TestMethod]
-    public async Task AnEmptyAbandonedFileThatCannotBeRemoved_StaysAndIsCountedAsADeletionFailure_AndTheReceiptIsStillUnknown()
+    // A deletion that fails, and the first `failures` writes.
+    private static FaultInjector NothingDeletes(int failures)
     {
-        using FaultInjector faults = new();
-        faults.FailDelete = _ => true;
-        for (int i = 1; i <= 3; i++)
+        FaultInjector faults = new() { FailDelete = _ => true };
+        for (int i = 1; i <= failures; i++)
         {
             faults.FaultWrite(i, StreamFault.ThrowBeforeWrite);
         }
 
+        return faults;
+    }
+
+    [TestMethod]
+    public async Task WhileDeletionFails_TheEmptyFileIsWrittenToAgain_SoThereIsOneHoweverManyWritesFail()
+    {
+        using FaultInjector faults = NothingDeletes(failures: 300);
         using JsonlHarness harness = Create(faults);
-        for (int i = 1; i <= 3; i++)
+        for (int i = 1; i <= 300; i++)
         {
             Assert.AreEqual(AuditReceiptStatus.Unknown, (await harness.Writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None)).Status);
         }
 
-        // shortcut: if the empty file cannot be deleted too, each failed attempt leaves one empty file, counted in DeletionFailures; upgrade if a host needs a hard bound for that double failure
-        Assert.HasCount(3, AuditFiles(harness), "an empty file that cannot be deleted stays: it holds no evidence, and each one is counted");
-        Assert.AreEqual(3, harness.Writer.GetStatistics().DeletionFailures);
-        Assert.AreEqual(3, harness.Writer.GetStatistics().UnknownWrites);
+        string only = Assert.ContainsSingle(AuditFiles(harness));
+        Assert.AreEqual(0, new FileInfo(only).Length);
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual((300L, 300L, 1L), (s.UnknownWrites, s.DeletionFailures, s.FilesCreated), "each failed attempt tried the deletion, and one file was created");
+        Assert.IsTrue(s.IsDegraded);
     }
 
     [TestMethod]
-    public async Task AnEmptyFileThatCouldNotBeRemoved_IsExpiredByAgeLikeAnyOtherFile_OnceDeletionWorks()
+    public async Task TheFileThatCouldNotBeDeleted_TakesTheNextLines_UnderItsName()
     {
-        using FaultInjector faults = new();
-        faults.FailDelete = _ => true;
-        faults.FaultWrite(1, StreamFault.ThrowBeforeWrite);
+        using FaultInjector faults = NothingDeletes(failures: 2);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+        string left = Assert.ContainsSingle(AuditFiles(harness));
+        // A file another program adds is counted only if the directory is listed again.
+        File.WriteAllBytes(harness.Directory.Combine("audit-99990101T000000000Z-000000.jsonl"), new byte[5]);
+
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None)).Reason);
+        Assert.AreEqual(AuditReceiptReason.Retained, (await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None)).Reason);
+
+        CollectionAssert.AreEqual(
+            (byte[])[.. JsonlHarness.ExpectedLine(TestEvents.Numbered(1)), .. JsonlHarness.ExpectedLine(TestEvents.Numbered(2))],
+            JsonlHarness.ReadShared(left));
+        JsonlAuditWriterStatistics s = harness.Writer.GetStatistics();
+        Assert.AreEqual((0L, 1L), (s.OpenFilesChanged, s.FilesCreated));
+        Assert.AreEqual(2L * Line, s.CurrentFileBytes);
+        Assert.AreEqual(2L * Line, s.TotalBytesOnDisk, "nothing but its lines changed, so the directory was not listed again");
+    }
+
+    [TestMethod]
+    public async Task APartialLineInTheFileWrittenToAgain_IsKept_AndTheNextWriteStartsANewFile()
+    {
+        using FaultInjector faults = NothingDeletes(failures: 1);
+        faults.FaultWrite(2, StreamFault.PartialWriteThenThrow);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+
+        await harness.Writer.WriteAsync(TestEvents.Numbered(3), CancellationToken.None);
+
+        IReadOnlyList<AuditFileView> files = harness.Files();
+        Assert.HasCount(2, files);
+        CollectionAssert.AreEqual(JsonlHarness.ExpectedLine(TestEvents.Numbered(2))[..(Line / 2)], files[0].Bytes);
+        CollectionAssert.AreEqual(JsonlHarness.ExpectedLine(TestEvents.Numbered(3)), files[1].Bytes);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("removed")]
+    [DataRow("given bytes")]
+    [DataRow("replaced by a link")]
+    [DataRow("replaced by a pipe")]
+    [DataRow("made readable by its group")]
+    public async Task AFileLeftBehindThatIsNoLongerAsItWasLeft_IsNotWrittenTo(string change)
+    {
+        if (OperatingSystem.IsWindows() && (change.StartsWith("replaced", StringComparison.Ordinal) || change.StartsWith("made", StringComparison.Ordinal)))
+        {
+            Assert.Inconclusive("Needs Unix links, pipes and modes.");
+        }
+
+        using TempDirectory elsewhere = new(); // declared first, so it outlives the link that leads into it
+        using FaultInjector faults = NothingDeletes(failures: 1);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string left = Assert.ContainsSingle(AuditFiles(harness));
+        string target = elsewhere.Combine("target");
+        switch (change)
+        {
+            case "removed":
+                File.Delete(left);
+                break;
+            case "given bytes":
+                File.WriteAllText(left, "another program's");
+                break;
+            case "made readable by its group":
+                UnixModes.Set(left, UnixModes.OwnerReadWrite | UnixFileMode.GroupRead);
+                break;
+            case "replaced by a link":
+                File.WriteAllBytes(target, []);
+                File.Delete(left);
+                File.CreateSymbolicLink(left, target);
+                break;
+            default:
+                File.Delete(left);
+                using (System.Diagnostics.Process mkfifo = System.Diagnostics.Process.Start("mkfifo", [left]))
+                {
+                    await mkfifo.WaitForExitAsync();
+                    Assert.AreEqual(0, mkfifo.ExitCode);
+                }
+
+                break;
+        }
+
+        AuditReceipt receipt = await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
+        Assert.AreEqual(2, harness.Writer.GetStatistics().FilesCreated, "a new file took the line");
+        string current = faults.OpenedPaths[^1];
+        Assert.AreNotEqual(left, current);
+        CollectionAssert.AreEqual(JsonlHarness.ExpectedLine(TestEvents.Numbered(2)), JsonlHarness.ReadShared(current));
+        if (change == "given bytes")
+        {
+            Assert.AreEqual("another program's", File.ReadAllText(left), "not one byte of it was overwritten");
+        }
+        else if (change == "replaced by a link")
+        {
+            Assert.AreEqual(0, new FileInfo(target).Length, "nothing was written through the link");
+        }
+        else if (change == "made readable by its group")
+        {
+            Assert.AreEqual(0, new FileInfo(left).Length, "no line went into a file that others may read");
+        }
+    }
+
+    // Some mounts give every file one mode, whatever mode it is created with (CIFS does). That mode is then the writer's own.
+    [TestMethod]
+    public async Task WhereEveryNewFileHasAWiderMode_TheEmptyFileIsStillWrittenToAgain()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Needs Unix modes.");
+        }
+
+        using FaultInjector faults = NothingDeletes(failures: 3);
+        faults.NewFileMode = UnixModes.OwnerReadWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+        using JsonlHarness harness = Create(faults);
+        for (int i = 1; i <= 4; i++)
+        {
+            await harness.Writer.WriteAsync(TestEvents.Numbered(i), CancellationToken.None);
+        }
+
+        Assert.ContainsSingle(AuditFiles(harness));
+        Assert.AreEqual(1, harness.Writer.GetStatistics().FilesCreated);
+    }
+
+    [TestMethod]
+    public async Task WhenNoFileCanBeOpened_TheOneLeftBehindIsStillTriedNextTime()
+    {
+        using FaultInjector faults = NothingDeletes(failures: 1);
+        using JsonlHarness harness = Create(faults);
+        await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+        string left = Assert.ContainsSingle(AuditFiles(harness));
+        faults.FailNextOpens(2); // the file left behind, and a new one
+
+        AuditReceipt refused = await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+        AuditReceipt retained = await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable), (refused.Status, refused.Reason));
+        Assert.AreEqual(AuditReceiptReason.Retained, retained.Reason);
+        Assert.AreEqual(left, Assert.ContainsSingle(AuditFiles(harness)));
+    }
+
+    [TestMethod]
+    public async Task AnEmptyFileThatCouldNotBeRemoved_IsExpiredByAgeLikeAnyOtherFile_AfterARestartOnceDeletionWorks()
+    {
+        using FaultInjector faults = NothingDeletes(failures: 1);
         using JsonlHarness harness = Create(faults);
         await harness.Writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
         string empty = Assert.ContainsSingle(AuditFiles(harness));
@@ -146,11 +297,12 @@ public sealed class JsonlAuditWriterPersistentFailureTests
 
         faults.FailDelete = null;
         harness.Clock.Advance(TimeSpan.FromDays(JsonlAuditWriterOptions.DefaultMaxFileAgeDays + 1));
-        await harness.Writer.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
+        JsonlAuditWriter second = harness.Restart(); // a new writer writes to no file of an earlier run
+        await second.WriteAsync(TestEvents.Numbered(2), CancellationToken.None);
 
         Assert.IsFalse(File.Exists(empty));
-        Assert.AreEqual(1, harness.Writer.GetStatistics().ExpiredFiles);
-        Assert.AreEqual(0, harness.Writer.GetStatistics().ExpiredBytes);
+        Assert.AreEqual(1, second.GetStatistics().ExpiredFiles);
+        Assert.AreEqual(0, second.GetStatistics().ExpiredBytes);
     }
 
     [TestMethod]

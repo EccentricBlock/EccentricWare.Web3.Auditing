@@ -166,22 +166,6 @@ public sealed class JsonlAuditWriterOutcomeTests
     }
 
     [TestMethod]
-    public async Task AfterARestart_TheWindowIsEmpty_SoTheFileCanHoldADuplicate()
-    {
-        using JsonlHarness harness = JsonlHarness.Create();
-        Web3AuditEvent a = TestEvents.Numbered(1);
-        await harness.Writer.WriteAsync(a, CancellationToken.None);
-
-        JsonlAuditWriter restarted = harness.Restart();
-        AuditReceipt receipt = await restarted.WriteAsync(a, CancellationToken.None);
-
-        Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
-        Assert.HasCount(2, harness.Files(), "a restart starts a new file");
-        Assert.HasCount(2, harness.AllLines());
-        Assert.AreEqual(harness.AllLines()[0], harness.AllLines()[1], "the same line twice: a reader collapses by scope and event ID");
-    }
-
-    [TestMethod]
     public async Task AnEventOverTheLimit_IsFailedAsEventTooLarge_WithNothingWritten_AndTheBoundaryIsExact()
     {
         Web3AuditEvent small = TestEvents.Numbered(1);

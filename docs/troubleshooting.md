@@ -72,7 +72,7 @@ The [JSONL writer page](jsonl-writer.md) owns the behaviour. Short answers:
 
 ### Why is my JSONL writer degraded?
 
-`IsDegraded` means the writer found or caused damage to its files, or could not tell or tidy them: the newest file ended without a newline when it started (`IncompleteTailsFound`) or could not be read; a write failed during or after the write call (`UnknownWrites`); a file would not close; another program removed or changed the open file (`OpenFilesChanged`); or a deletion or a listing of the directory failed (`DeletionFailures`). Read the counters to see which. An unreadable newest file and a failed close have none: with a `Logger`, [warning 2000 (`JsonlWriterDegraded`)](logging.md#warnings-from-the-writers-and-the-reader) names the cause. It never clears for the life of the writer, because the damage stays in the files. Deal with the cause, then create a new writer. The writer keeps writing while degraded. See [Degraded](jsonl-writer.md#degraded).
+`IsDegraded` means the writer found or caused damage to its files, or could not tell or tidy them: the newest file that is not empty ended without a newline when it started (`IncompleteTailsFound`) or could not be read; a write failed during or after the write call (`UnknownWrites`); a file would not close; another program removed or changed the open file (`OpenFilesChanged`); or a deletion or a listing of the directory failed (`DeletionFailures`). Read the counters to see which. An unreadable newest file and a failed close have none: with a `Logger`, [warning 2000 (`JsonlWriterDegraded`)](logging.md#warnings-from-the-writers-and-the-reader) names the cause. It never clears for the life of the writer, because the damage stays in the files. Deal with the cause, then create a new writer. The writer keeps writing while degraded. See [Degraded](jsonl-writer.md#degraded).
 
 ### Why FAILED / `Saturated` from the JSONL writer?
 
@@ -92,7 +92,7 @@ Another program truncated the file while the writer was writing to it, or, with 
 
 ### Why does the file hold the same event twice?
 
-Deduplication covers only the last `RecentKeyWindow` keys and ends at a restart, and a retry of an `Unknown` write is written again. A reader collapses duplicates by scope and event ID. See [Deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits).
+Deduplication covers only the last `RecentKeyWindow` keys, and a retry of an `Unknown` write is written again. After a restart the writer [reads recent keys back from the files](jsonl-writer.md#the-window-after-a-restart), as far as its bounds reach (0.1.0 starts with none). A reader collapses duplicates by scope and event ID. See [Deduplication and its limits](jsonl-writer.md#deduplication-and-its-limits).
 
 ### Why does my health check hang, or shutdown stall, with the JSONL writer?
 
