@@ -920,7 +920,7 @@ No item blocks work. The maintainer answered the 18 items listed here before on 
    - [Audit corrections](#decided-during-implementation-second-increment-audit-corrections): the corrections to earlier rows and to the EF page, the threading scan, the JSONL operating guidance, the SQLite durability PRAGMAs carrying the command timeout, the added mutation and failure-path tests, the documentation tests and the allocation test.
    - [Measurement and Native AOT re-run](#measurement-and-native-aot-re-run): all its rows.
    - [CI and release workflows](#decided-during-implementation-second-increment-ci-and-release-workflows): what a CI run includes and leaves out.
-   - Made after the answers: [how a Hangul filler is refused](#decided-during-implementation-020-how-a-hangul-filler-is-refused).
+   - Made after the answers: [how a Hangul filler is refused](#decided-during-implementation-020-how-a-hangul-filler-is-refused), [the JSONL shortcuts](#decided-during-implementation-020-the-jsonl-shortcuts) and [the refusals of the JSONL writer](#decided-during-implementation-020-the-refusals-of-the-jsonl-writer).
 
 ## Open follow-ups (what is left to build)
 
@@ -1057,3 +1057,38 @@ The maintainer decided on 30 December 2026 that identifiers reject `U+115F`, `U+
 | Decision | Reason | Status |
 | --- | --- | --- |
 | A filler is refused like any other character outside the allowlist: the same `ArgumentException`, message and parameter name, from the one identifier rule. No path, the read of stored rows included, gets a lenient form of the rule. | One rule has one owner, and the message already names no value. A lenient read would return events that cannot be built, written or compared through the public constructor. | Awaiting confirmation |
+
+## Decided during implementation (0.2.0: the JSONL shortcuts)
+
+The maintainer decided on 30 December 2026 to "fix the JSONL shortcuts" ([item 6 of their answers](#decided-by-the-maintainer-the-answers-of-30-december-2026)). This section covers four of the six; the window rebuild ([R-26](roadmap.md#other-items)) and the bound on unremovable empty files ([R-27](roadmap.md#other-items)) are separate. That instruction is the maintainer's; every choice below is an implementation choice, **awaiting confirmation**. It supersedes the ordering, statistics and open-file parts of the [shortcut rows of the JSONL writer](#decided-during-implementation-second-increment-jsonl-writer) and the sentence there that a sequence starts again for a new timestamp.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| Files are ordered by the sequence as a number, then by the timestamp. Each new file is numbered one above the greatest present at start or used since, whatever its timestamp. The name format is unchanged (the maintainer confirmed it). | The number is already persisted in the name, so no new state or file is needed. Files 0.1.0 wrote start at 0 for each timestamp, so the timestamp still orders them; two it wrote in one millisecond sort as newer than its other files, which is stated on the page. | Awaiting confirmation |
+| A sequence too great to count past (it fits no `long`, or is `long.MaxValue`) makes every write that needs a new file `StorageUnavailable` until that file is removed. While blocked, the running writer lists the directory again at each attempt, so it recovers without being replaced. | The writer cannot name a newer file, and guessing would reorder deletion. It cannot reach such a number itself. Before, only files of the same timestamp were blocked. Listing costs only a writer that is already refusing writes. | Awaiting confirmation |
+| `GetStatistics` reads a copy of the counters published under a second lock after the start, each write and `Dispose`; no I/O happens under that lock. The two counters of refused writes stay live. | All values of one moment with no allocation per write. An immutable object per write would allocate, and publishing inside a retention pass would need several partial states. | Awaiting confirmation |
+| On Unix, before each write and in `Dispose`, the name must exist, with a length equal to the bytes written and a modification time equal to that of the open handle. No check on Windows, where the handle shares neither deletion nor writing. | One look at the name and one at the handle, no allocation and no native interop. The name and the length catch deletion, renaming (also with a new file at the name) and truncation; the time catches a same-length replacement such as `sed -i`. A check of the handle's length and of the name's existence alone would miss a rename followed by a new file. The blind spot (same length and time) is stated as a shortcut. So is a truncation that lands between the check and the write, which no later check can see: the write extends the file back to the expected length, the line sits behind NUL bytes, earlier lines are lost, their keys are kept and nothing is reported (a test holds this). | Awaiting confirmation |
+| A changed file is closed and left as it is, its keys are forgotten, the writer is degraded, counts `OpenFilesChanged` and warns (`JsonlWriterDegraded`, new cause `OpenFileChanged`), and the write goes to a new file. A state that cannot be read counts as changed. | A retry of an event whose line may be gone must write it again, as after a retention deletion. A new cause needs no new event ID. Failing closed costs at most a new file. | Awaiting confirmation |
+| What an existing directory is refused for, and what allows group write, are the maintainer's: see [what the JSONL writer refuses](#decided-by-the-maintainer-what-the-jsonl-writer-refuses-in-a-log-directory). | | Decided by the maintainer |
+| One additive property, `JsonlAuditWriterStatistics.OpenFilesChanged`. The internal open seam returns the stream and its handle. | The loss is visible without a logger. | Awaiting confirmation |
+
+## Decided by the maintainer: what the JSONL writer refuses in a log directory
+
+Binding. The maintainer's answer of 30 December 2026, verbatim: "Stay strict, both with an opt-out.  make any error message meaningful on the permission problem and location so they can remediate". The question was what the JSONL writer refuses in an existing log directory, and the option chosen was: it refuses a directory that the group or others can write to, and a new setting allows group write.
+
+| Decision | Effect |
+| --- | --- |
+| A directory that the group or others may write to is refused. | On Unix the constructor throws `IOException` before anything is created in it. 0.1.0 uses such a directory. |
+| A setting allows group write. | `JsonlAuditWriterOptions.AllowGroupWritableDirectory`, `false` by default. It does not allow a directory that others may write to. |
+| An error message about a permission says what is wrong and where, so that it can be put right. | The constructor's messages name the full path and the remedy ([what a refusal says](../jsonl-writer.md#what-a-refusal-says)). |
+
+## Decided during implementation (0.2.0: the refusals of the JSONL writer)
+
+Choices made within the maintainer's decision above, **awaiting confirmation**.
+
+| Decision | Reason | Status |
+| --- | --- | --- |
+| The setting is named `AllowGroupWritableDirectory`. Sticky makes no difference, read and execute stay allowed, the check follows a link and also covers a directory the writer has just created, and on Windows the setting does nothing. Ownership, ACLs, parent directories and later mode changes are not checked. | A sticky directory still lets others plant files and pipes. A created directory has the mount's mode where the mount options fix modes. | Awaiting confirmation |
+| The messages hold the full path, the mode in octal where it can be read, and name the setting only when the group alone may write. The writer's log entries stay without paths. | The maintainer asked for the location. A setting that would not help is not offered. Logs keep their contract; a host that logs the exception logs the path, which the pages say. | Awaiting confirmation |
+| The exception types stay as documented and a .NET exception that was the cause is the inner one. The refusals are made for `UnauthorizedAccessException`, for the errno of a read-only file system (30, Linux and macOS) at creating the directory or opening the lock file, and for a file that cannot be sought. Other failures, a lock already held among them, keep the .NET message. Windows keeps the .NET messages. | Code that catches the types is unaffected. The .NET message for a held lock already names the file. Windows permissions cannot be tested here. | Awaiting confirmation |
+| A directory that may not be written but holds a lock file the process can open is still accepted: each write is `StorageUnavailable`. | Unchanged behaviour: a write probe in the constructor would be a new refusal nobody asked for, and could not rule out a later change. | Awaiting confirmation |

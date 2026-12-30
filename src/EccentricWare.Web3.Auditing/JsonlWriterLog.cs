@@ -9,6 +9,7 @@ internal struct JsonlFaults
     public JsonlFault WriteFailed;
     public JsonlFault CloseFailed;
     public JsonlFault RetentionFailed;
+    public JsonlFault OpenFileChanged; // by another program: it comes with no exception
     public JsonlFault StorageUnavailable;
     public JsonlFault QuotaDeleted; // the quota working, not damage: it comes with no exception
 }
@@ -33,6 +34,7 @@ internal enum JsonlDamage
     WriteFailed,
     CloseFailed,
     TailUnreadable,
+    OpenFileChanged,
 }
 
 /// <summary>The JSONL writer's diagnostics. The writers' event IDs are 2000 to 2999: the JSONL writer's start at 2000.</summary>
@@ -41,6 +43,7 @@ internal sealed partial class JsonlWriterLog(ILogger logger, TimeProvider time, 
     private readonly LogSignal _incompleteTail = new(time);
     private readonly LogSignal _writeFailed = new(time);
     private readonly LogSignal _closeFailed = new(time);
+    private readonly LogSignal _openFileChanged = new(time);
     private readonly LogSignal _retentionFailed = new(time);
     private readonly LogSignal _storageUnavailable = new(time);
     private readonly LogSignal _quotaDeleted = new(time);
@@ -52,6 +55,7 @@ internal sealed partial class JsonlWriterLog(ILogger logger, TimeProvider time, 
         Damaged(_incompleteTail, faults.IncompleteTail.Error is null ? JsonlDamage.IncompleteTail : JsonlDamage.TailUnreadable, faults.IncompleteTail);
         Damaged(_writeFailed, JsonlDamage.WriteFailed, faults.WriteFailed);
         Damaged(_closeFailed, JsonlDamage.CloseFailed, faults.CloseFailed);
+        Damaged(_openFileChanged, JsonlDamage.OpenFileChanged, faults.OpenFileChanged);
         if (faults.RetentionFailed.Count > 0)
         {
             _retentionFailed.Raise(

@@ -31,8 +31,19 @@ public sealed class JsonlAuditWriterOptions
     /// <summary>
     /// The directory that holds the audit files. Required. It is created if it does not exist (with Unix mode 0700 on Unix). A
     /// relative path is resolved against the current directory once, when the writer is created. One writer owns the directory.
+    /// On Unix a directory that its group or others may write to is refused with an <see cref="IOException"/> that says why and
+    /// what to do (<see cref="AllowGroupWritableDirectory"/> allows the group's permission).
     /// </summary>
     public required string DirectoryPath { get; init; }
+
+    /// <summary>
+    /// On Unix, whether the writer uses a directory that its group may write to. The default is <see langword="false"/>. Whoever
+    /// may write to the directory may remove, replace or add audit files, whatever the files' own modes, so set it only when every
+    /// member of the group may be trusted with them. A directory that others may write to is refused whatever this says. Where the
+    /// directory has a POSIX access control list, its group bits are the list's mask, so the refusal and this setting cover every
+    /// user and group that the list lets write. It has no effect on Windows.
+    /// </summary>
+    public bool AllowGroupWritableDirectory { get; init; }
 
     /// <summary>
     /// The writer identity stamped on receipts, validated like an event identifier. <see langword="null"/> generates

@@ -138,5 +138,5 @@ One list, one line each. The page named in each bullet owns the detail.
 - **The content checks are a typo guard, not a security control.** They miss encoded secrets, and letters of different scripts that look alike are not told apart ([privacy and data handling](privacy-and-data-handling.md#the-sensitive-input-backstop), [event reference: identifiers](event-reference.md#identifiers)).
 - **A parent or an evidence reference is not checked to exist** ([event reference](event-reference.md#fields)).
 - **The package does not decide which routes need durable evidence, or make a decision single-use** ([requiring durable evidence](durable-evidence.md#what-this-package-does-not-do-for-you)).
-- **Retention order follows the file-name clock, and several processes writing one SQLite file through the EF writer are untested** ([JSONL writer: known limits](jsonl-writer.md#known-limits), [EF Core writer: known limits](ef-writer.md#known-limits)).
+- **JSONL age expiry follows the clock, and several processes writing one SQLite file through the EF writer are untested** ([JSONL writer: known limits](jsonl-writer.md#known-limits), [EF Core writer: known limits](ef-writer.md#known-limits)).
 - **The measured costs come from one shared machine** and are not a guarantee ([performance](performance.md#limits-of-these-measurements)).

@@ -105,7 +105,7 @@ A warning reports a condition and never one write or read. Every entry is a `War
 
 | Event ID | Name | Level | Logged by | When | Fields |
 | --- | --- | --- | --- | --- | --- |
-| 2000 | `JsonlWriterDegraded` | `Warning` | JSONL writer | A write failed during or after the call, a file could not be closed, or, when the writer started, the newest file ended in an incomplete line or its end could not be read. | `WriterId`, `Cause`, `ExceptionType`, `Suppressed` |
+| 2000 | `JsonlWriterDegraded` | `Warning` | JSONL writer | A write failed during or after the call, a file could not be closed, another program removed, renamed, truncated or replaced the open file, or, when the writer started, the newest file ended in an incomplete line or its end could not be read. | `WriterId`, `Cause`, `ExceptionType`, `Suppressed` |
 | 2001 | `JsonlRetentionFailed` | `Warning` | JSONL writer | A file could not be deleted, or the files could not be listed: the directory can exceed its quota. | `WriterId`, `ExceptionType`, `Suppressed` |
 | 2002 | `JsonlWriterUnavailable` | `Warning` | JSONL writer | It returned FAILED / `StorageUnavailable`: a new file could not be opened, so nothing was written. | `WriterId`, `ExceptionType`, `Suppressed` |
 | 2003 | `JsonlQuotaDeleted` | `Warning` | JSONL writer | The quota deleted a file at a rotation ([quota deletion](#quota-deletion)). Not in 0.1.0. | `WriterId`, `Suppressed` |

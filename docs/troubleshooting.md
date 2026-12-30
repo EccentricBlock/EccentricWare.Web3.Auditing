@@ -72,7 +72,7 @@ The [JSONL writer page](jsonl-writer.md) owns the behaviour. Short answers:
 
 ### Why is my JSONL writer degraded?
 
-`IsDegraded` means the writer found or caused damage to its files, or could not tell or tidy them: the newest file ended without a newline when it started (`IncompleteTailsFound`) or could not be read; a write failed during or after the write call (`UnknownWrites`); a file would not close; or a deletion or a listing of the directory failed (`DeletionFailures`). Read the counters to see which. An unreadable newest file and a failed close have none: with a `Logger`, [warning 2000 (`JsonlWriterDegraded`)](logging.md#warnings-from-the-writers-and-the-reader) names the cause. It never clears for the life of the writer, because the damage stays in the files. Deal with the cause, then create a new writer. The writer keeps writing while degraded. See [Degraded](jsonl-writer.md#degraded).
+`IsDegraded` means the writer found or caused damage to its files, or could not tell or tidy them: the newest file ended without a newline when it started (`IncompleteTailsFound`) or could not be read; a write failed during or after the write call (`UnknownWrites`); a file would not close; another program removed or changed the open file (`OpenFilesChanged`); or a deletion or a listing of the directory failed (`DeletionFailures`). Read the counters to see which. An unreadable newest file and a failed close have none: with a `Logger`, [warning 2000 (`JsonlWriterDegraded`)](logging.md#warnings-from-the-writers-and-the-reader) names the cause. It never clears for the life of the writer, because the damage stays in the files. Deal with the cause, then create a new writer. The writer keeps writing while degraded. See [Degraded](jsonl-writer.md#degraded).
 
 ### Why FAILED / `Saturated` from the JSONL writer?
 
@@ -88,7 +88,7 @@ An incomplete last line is left by a write that failed part way. The writer neve
 
 ### Why does a line start with NUL bytes, or not parse?
 
-Another program truncated the file while the writer had it open, as logrotate's `copytruncate` does. The writer goes on writing at its own position, so a run of NUL bytes comes before the next line, and what was in the file before is gone from it. Stop the tool from touching these files ([known limits](jsonl-writer.md#known-limits)); the [reader sample](jsonl-writer.md#reading-the-files) reports such a line and reads on.
+Another program truncated the file while the writer was writing to it, or, with 0.1.0, at any time while it had the file open, as logrotate's `copytruncate` does: the writer writes at its own position, so a run of NUL bytes comes before the next line. From version 0.2.0 the writer [notices a truncation before its next write](jsonl-writer.md#a-file-changed-under-the-writer) and starts a new file, but what was in the truncated file is gone all the same; one that lands during a write, after that check, is never reported. Stop the tool from touching these files; the [reader sample](jsonl-writer.md#reading-the-files) reports such a line and reads on.
 
 ### Why does the file hold the same event twice?
 
@@ -96,15 +96,19 @@ Deduplication covers only the last `RecentKeyWindow` keys and ends at a restart,
 
 ### Why does my health check hang, or shutdown stall, with the JSONL writer?
 
-`GetStatistics` and `Dispose` take the writer's lock, which a write in progress holds, so a write stuck on a slow disk or a network file system blocks them too. Read the counters on a thread you can afford to lose or from a cached copy. See [Known limits](jsonl-writer.md#known-limits).
+`Dispose` waits for a write in progress, so a write stuck on a slow disk or a network file system stalls shutdown. From version 0.2.0 `GetStatistics` does not wait; in 0.1.0 it does, so a health check that reads it stalls too. See [Counters](jsonl-writer.md#counters).
 
 ### Why did retention delete a newer file before an older one, or the wrong file look newest?
 
-Retention orders files by their name, which carries the clock at creation. A clock that stepped backwards (a time correction, a restored virtual machine) breaks the order. See [Known limits](jsonl-writer.md#known-limits).
+0.1.0 orders files by the timestamp in their names, so a clock that stepped backwards (a time correction, a restored virtual machine) breaks the order. From version 0.2.0 [the sequence in the name](jsonl-writer.md#the-file-format) orders them. Age expiry still follows the clock and the file modification times.
 
 ### My writer says ACCEPTED but I cannot find the file
 
-Something deleted the open file or its directory. The writer does not notice until its next rotation, and until then, on Unix, it writes into the unlinked file (on Windows the open file cannot be deleted). See [Known limits](jsonl-writer.md#known-limits).
+Something deleted, moved or renamed the open file or its directory. From version 0.2.0 the writer notices before its next write, writes that one to a new file and reports `IsDegraded` and `OpenFilesChanged` ([A file changed under the writer](jsonl-writer.md#a-file-changed-under-the-writer)); the lines of the old file may be lost. 0.1.0 does not notice until its next rotation, and until then, on Unix, it writes into the unlinked file. Also check that you are looking in the directory the writer was given: a relative path is resolved against the current directory once.
+
+### Why does the JSONL writer's constructor say that the directory may be written to by others?
+
+From version 0.2.0, on Unix, a directory with the others write bit is refused, and so is one with the group write bit unless `AllowGroupWritableDirectory` is set. The message names the directory and its mode. Run `chmod go-w` on it (a directory made under a umask of `0002` or `0007` has the group bit), or give a subdirectory that does not exist yet for the writer to create. Where the mount options fix the modes (SMB/CIFS, vfat, NTFS, WSL `/mnt`), `chmod` has no effect and a new subdirectory gets the same mode, so the mount options must remove the write bits. See [Permissions](jsonl-writer.md#permissions).
 
 ### Why did constructing a second JSONL writer throw `IOException`?
 

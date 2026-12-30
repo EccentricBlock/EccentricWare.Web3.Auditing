@@ -1,3 +1,5 @@
+using Microsoft.Win32.SafeHandles;
+
 namespace EccentricWare.Web3.Auditing.Tests.TestSupport;
 
 /// <summary>What a stream does to one write.</summary>
@@ -64,7 +66,7 @@ internal sealed class FaultInjector : IDisposable
     /// <summary>The <paramref name="ordinal"/>th write (1-based, counted over every file) suffers <paramref name="fault"/>.</summary>
     public void FaultWrite(int ordinal, StreamFault fault) => _writeFaults[ordinal] = fault;
 
-    public Stream Open(string path)
+    public (Stream Stream, SafeFileHandle Handle) Open(string path)
     {
         Interlocked.Increment(ref _opens);
         if (Volatile.Read(ref _failNextOpens) > 0)
@@ -79,7 +81,7 @@ internal sealed class FaultInjector : IDisposable
             OpenedPaths.Add(path);
         }
 
-        return new FaultyStream(this, inner);
+        return (new FaultyStream(this, inner), inner.SafeFileHandle);
     }
 
     public void Delete(string path)

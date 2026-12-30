@@ -13,7 +13,15 @@ internal sealed class BenchDirectory : IDisposable
     {
         string parent = Environment.GetEnvironmentVariable(VariableName) is { Length: > 0 } configured ? configured : Path.GetTempPath();
         FullPath = Path.Combine(parent, prefix + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(FullPath);
+        // Owner only, whatever the umask: the JSONL writer refuses a directory that its group or others may write to.
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(FullPath);
+        }
+        else
+        {
+            Directory.CreateDirectory(FullPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     /// <summary>The full path of the scratch directory.</summary>

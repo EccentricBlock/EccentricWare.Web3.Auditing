@@ -265,7 +265,10 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
         UnixModes.Set(dir.Path, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => new JsonlAuditWriter(Options(dir.Path)));
+            UnauthorizedAccessException error = Assert.ThrowsExactly<UnauthorizedAccessException>(() => new JsonlAuditWriter(Options(dir.Path)));
+            Assert.Contains($"'{dir.Path}' (mode 0300) could not be listed", error.Message);
+            Assert.Contains("chmod u+rx", error.Message);
+            Assert.IsNotNull(error.InnerException);
         }
         finally
         {
@@ -274,6 +277,118 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
 
         using JsonlAuditWriter afterwards = new(Options(dir.Path));
         Assert.IsNotNull(afterwards, "the lock taken by the failed construction was released");
+    }
+
+    // ---- what a refusal for lack of permission says ----
+
+    private static void RequireDeniedAccess()
+    {
+        if (!UnixModes.CanTestDeniedAccess)
+        {
+            Assert.Inconclusive("Needs Unix permissions and a process that does not bypass them.");
+        }
+    }
+
+    // The constructor with the mode of one path taken away, and the mode given back whatever happens.
+    private static UnauthorizedAccessException Denied(string path, UnixFileMode mode, string directory)
+    {
+        UnixFileMode before = UnixModes.Get(path);
+        UnixModes.Set(path, mode);
+        try
+        {
+            return Assert.ThrowsExactly<UnauthorizedAccessException>(() => new JsonlAuditWriter(Options(directory)));
+        }
+        finally
+        {
+            UnixModes.Set(path, before);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(UnixFileMode.UserRead, "0400")]
+    [DataRow(UnixFileMode.None, "0000")]
+    public void ALockFileThatMayNotBeReadAndWritten_IsNamedWithItsModeAndTheRemedy(UnixFileMode mode, string octal)
+    {
+        RequireDeniedAccess();
+        using TempDirectory dir = new();
+        new JsonlAuditWriter(Options(dir.Path)).Dispose();
+        string lockFile = dir.Combine(JsonlAuditWriter.LockFileName);
+
+        UnauthorizedAccessException error = Denied(lockFile, mode, dir.Path);
+
+        Assert.Contains($"'{lockFile}' (mode {octal})", error.Message);
+        Assert.Contains("reading and writing", error.Message);
+        Assert.Contains("chmod u+rw", error.Message);
+        Assert.IsNotNull(error.InnerException);
+    }
+
+    [TestMethod]
+    [DataRow(UnixFileMode.UserRead | UnixFileMode.UserExecute, "0500", false, DisplayName = "not writable, no lock file")]
+    [DataRow(UnixFileMode.UserRead | UnixFileMode.UserWrite, "0600", true, DisplayName = "not searchable")]
+    public void ADirectoryThatMayNotBeUsed_IsNamedWithItsModeAndTheRemedy(UnixFileMode mode, string octal, bool withLockFile)
+    {
+        RequireDeniedAccess();
+        using TempDirectory dir = new();
+        if (withLockFile)
+        {
+            new JsonlAuditWriter(Options(dir.Path)).Dispose();
+        }
+
+        UnauthorizedAccessException error = Denied(dir.Path, mode, dir.Path);
+
+        Assert.Contains($"'{dir.Combine(JsonlAuditWriter.LockFileName)}'", error.Message);
+        Assert.Contains($"'{dir.Path}' (mode {octal})", error.Message);
+        Assert.Contains("chmod u+rwx", error.Message);
+    }
+
+    [TestMethod]
+    [DataRow(UnixFileMode.UserRead | UnixFileMode.UserExecute, false, DisplayName = "to be created in a directory that is not writable")]
+    [DataRow(UnixFileMode.UserRead | UnixFileMode.UserWrite, true, DisplayName = "behind a directory that is not searchable")]
+    public void ADirectoryThatCannotBeCreatedOrReached_IsNamedWithTheRemedy(UnixFileMode parentMode, bool exists)
+    {
+        RequireDeniedAccess();
+        using TempDirectory dir = new();
+        string path = dir.Combine("audit-out");
+        if (exists)
+        {
+            new JsonlAuditWriter(Options(path)).Dispose();
+        }
+
+        UnauthorizedAccessException error = Denied(dir.Path, parentMode, path);
+
+        Assert.Contains($"'{path}' could not be created or reached", error.Message);
+        Assert.Contains("search (x) permission", error.Message);
+        Assert.IsNotNull(error.InnerException);
+    }
+
+    // A squashfs mount is read-only for everyone, so this needs no privilege. Nothing can be written there by mistake.
+    [TestMethod]
+    [DataRow(false, DisplayName = "the lock file")]
+    [DataRow(true, DisplayName = "a new subdirectory")]
+    public void AReadOnlyFileSystem_IsNamedAsTheReason(bool subdirectory)
+    {
+        string? mount = null;
+        if (OperatingSystem.IsLinux())
+        {
+            mount = File.ReadLines("/proc/self/mounts")
+                .Select(line => line.Split(' '))
+                .Where(fields => fields[2] == "squashfs" && fields[3].Split(',').Contains("ro"))
+                .Select(fields => fields[1])
+                .FirstOrDefault(path => Directory.Exists(path) && (UnixModes.Get(path) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0);
+        }
+
+        if (mount is null)
+        {
+            Assert.Inconclusive("Needs a read-only file system that is already mounted (Linux, squashfs).");
+        }
+
+        string directory = subdirectory ? Path.Combine(mount, "eccentricware-jsonl-test") : mount;
+
+        IOException error = Assert.ThrowsExactly<IOException>(() => new JsonlAuditWriter(Options(directory)));
+
+        Assert.Contains($"'{directory}'", error.Message);
+        Assert.Contains("read-only file system", error.Message);
+        Assert.IsNotNull(error.InnerException);
     }
 
     // ---- permissions (Unix) ----
@@ -370,7 +485,6 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
     [TestMethod]
     public void AnExistingDirectorysMode_IsLeftAlone()
     {
-        // shortcut: existing directory permissions are not checked or changed; upgrade when a host needs enforcement.
         RequireUnix();
         using TempDirectory dir = new();
         UnixFileMode open = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
@@ -380,6 +494,85 @@ public sealed class JsonlAuditWriterTailAndOwnershipTests
         writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).ResultBlocking();
 
         Assert.AreEqual(open, UnixModes.Get(dir.Path), "the writer does not tighten a directory it did not create");
+    }
+
+    [TestMethod]
+    [DataRow(UnixFileMode.GroupWrite, false, "0720", DisplayName = "writable by the group")]
+    [DataRow(UnixFileMode.OtherWrite, false, "0702", DisplayName = "writable by others")]
+    [DataRow(UnixFileMode.GroupWrite | UnixFileMode.OtherWrite, false, "0722", DisplayName = "writable by the group and others")]
+    [DataRow(UnixFileMode.OtherWrite | UnixFileMode.StickyBit, false, "1702", DisplayName = "writable by others, sticky")]
+    [DataRow(UnixFileMode.OtherWrite, true, "0702", DisplayName = "writable by others, the group allowed")]
+    [DataRow(UnixFileMode.GroupWrite | UnixFileMode.OtherWrite, true, "0722", DisplayName = "writable by the group and others, the group allowed")]
+    public void AnExistingDirectoryThatOthersMayWriteTo_IsRefused_WithAMessageThatSaysWhereAndWhatToDo(UnixFileMode extra, bool allowGroup, string octal)
+    {
+        RequireUnix();
+        using TempDirectory dir = new();
+        UnixModes.Set(dir.Path, UnixModes.OwnerAll | extra);
+
+        IOException error = Assert.ThrowsExactly<IOException>(() => new JsonlAuditWriter(new JsonlAuditWriterOptions { DirectoryPath = dir.Path, AllowGroupWritableDirectory = allowGroup }));
+
+        Assert.Contains($"'{dir.Path}'", error.Message);
+        Assert.Contains($"mode {octal}", error.Message);
+        Assert.Contains((extra & UnixFileMode.OtherWrite) == 0 ? "its group may write" : "every other user", error.Message);
+        Assert.Contains("remove or replace", error.Message);
+        // Where the group is allowed, the remedy leaves its permission alone.
+        Assert.Contains(allowGroup ? "chmod o-w" : "chmod go-w", error.Message);
+        Assert.Contains("subdirectory", error.Message);
+        Assert.Contains("mount options", error.Message);
+        // The setting is offered only where it would help.
+        Assert.AreEqual((extra & UnixFileMode.OtherWrite) == 0, error.Message.Contains(nameof(JsonlAuditWriterOptions.AllowGroupWritableDirectory), StringComparison.Ordinal), error.Message);
+        Assert.IsEmpty(Directory.GetFileSystemEntries(dir.Path), "not even the lock file");
+    }
+
+    [TestMethod]
+    public async Task WithTheGroupAllowed_ADirectoryItsGroupMayWriteTo_IsUsed_AndItsModeIsLeftAlone()
+    {
+        RequireUnix();
+        using TempDirectory dir = new();
+        UnixFileMode shared = UnixModes.OwnerAll | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute | UnixFileMode.SetGroup;
+        UnixModes.Set(dir.Path, shared);
+
+        using JsonlAuditWriter writer = new(new JsonlAuditWriterOptions { DirectoryPath = dir.Path, AllowGroupWritableDirectory = true });
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual(AuditReceiptReason.Retained, receipt.Reason);
+        Assert.AreEqual(shared, UnixModes.Get(dir.Path));
+        Assert.AreEqual(UnixModes.OwnerReadWrite, UnixModes.Get(Directory.GetFiles(dir.Path, "audit-*.jsonl").Single()), "a file is still its owner's alone");
+    }
+
+    [TestMethod]
+    public void ALinkToADirectory_IsJudgedByTheModeOfTheDirectory()
+    {
+        RequireUnix();
+        using TempDirectory dir = new();
+        string target = Path.Combine(dir.Path, "target");
+        string link = Path.Combine(dir.Path, "link");
+        Directory.CreateDirectory(target);
+        UnixModes.Set(target, UnixModes.OwnerAll);
+        Directory.CreateSymbolicLink(link, target);
+
+        using (JsonlAuditWriter writer = new(Options(link)))
+        {
+        }
+
+        UnixModes.Set(target, UnixModes.OwnerAll | UnixFileMode.GroupWrite);
+
+        IOException error = Assert.ThrowsExactly<IOException>(() => new JsonlAuditWriter(Options(link)));
+
+        Assert.Contains($"'{link}'", error.Message, "the path the host gave");
+    }
+
+    [TestMethod]
+    public void ASubdirectoryOfADirectoryThatOthersMayWriteTo_IsCreatedAndUsed()
+    {
+        RequireUnix();
+        using TempDirectory dir = new();
+        UnixModes.Set(dir.Path, UnixModes.OwnerAll | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);
+        string created = Path.Combine(dir.Path, "audit-out");
+
+        using JsonlAuditWriter writer = new(Options(created));
+
+        Assert.AreEqual(UnixModes.OwnerAll, UnixModes.Get(created));
     }
 
     [TestMethod]

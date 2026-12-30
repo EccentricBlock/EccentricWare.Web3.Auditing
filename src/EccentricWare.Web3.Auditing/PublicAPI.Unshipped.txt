@@ -1,3 +1,6 @@
 #nullable enable
 EccentricWare.Web3.Auditing.EntityFrameworkCore.EfAuditReader<TContext>.IntegrityViolations.get -> long
 EccentricWare.Web3.Auditing.LogMirrorAuditWriter.LoggingFailures.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterStatistics.OpenFilesChanged.get -> long
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.AllowGroupWritableDirectory.get -> bool
+EccentricWare.Web3.Auditing.JsonlAuditWriterOptions.AllowGroupWritableDirectory.init -> void

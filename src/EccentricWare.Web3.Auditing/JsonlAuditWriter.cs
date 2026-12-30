@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32.SafeHandles;
 
 namespace EccentricWare.Web3.Auditing;
 
@@ -21,6 +22,14 @@ namespace EccentricWare.Web3.Auditing;
 /// <see cref="Dispose"/>, so a second writer on the same directory fails with an <see cref="IOException"/>. The lock is advisory
 /// on Unix and does not stop other programs from writing to the files. Never delete the lock file: it is never stale, and on Unix,
 /// once it is gone, a second writer starts on the same directory and the two writers' retention deletes each other's files.
+/// On Unix a directory that its group or others may write to is refused, because they could remove or replace the files;
+/// <see cref="JsonlAuditWriterOptions.AllowGroupWritableDirectory"/> allows the group's permission. Ownership, access control lists
+/// and the directories above it are not checked, and neither are Windows permissions.
+/// </para>
+/// <para>
+/// The number that ends a file name, not the timestamp before it, orders the files: each new file gets one above the greatest that
+/// the writer found at start or has used, so the quota deletes and the start-up check reads by the order of writing even when the
+/// system clock has stepped backwards. Age expiry compares file modification times with the clock, and so relies on it.
 /// </para>
 /// <para>
 /// A write is synchronous. It takes one lock, writes one line and returns an already completed <see cref="ValueTask{TResult}"/>. There is no queue, no
@@ -39,13 +48,21 @@ namespace EccentricWare.Web3.Auditing;
 /// The file is never modified once written. A reader skips an incomplete last line and collapses duplicate lines by scope and
 /// event ID, because deduplication covers only a bounded window of recent keys and ends at a restart. A key leaves the window when
 /// retention deletes the file that holds its line, so a retry of an event whose only copy was deleted is a new write.
-/// Never truncate a file (as logrotate's <c>copytruncate</c> does): the writer writes at its own position, so the next line lands
-/// behind a run of NUL bytes and does not parse.
+/// </para>
+/// <para>
+/// On Unix each write first checks that the open file is still at its name, with the length the writer gave it. If another program
+/// has removed, renamed, truncated or replaced it, the writer closes it, leaves it as it is, forgets the keys of its lines, reports
+/// <see cref="JsonlAuditWriterStatistics.IsDegraded"/> and <see cref="JsonlAuditWriterStatistics.OpenFilesChanged"/>, and writes
+/// to a new file. The lines of the old file may be lost, and a change made while a write is in progress can lose that write's line.
+/// A truncation that lands between the check and the write is never detected: the write extends the file back to the length
+/// expected, so the line sits behind NUL bytes, the earlier lines are lost, their keys are kept and nothing is reported.
+/// Keep rotation and clean-up tools away from the files all the same. On Windows the writer shares the open file for reading only
+/// and makes no such check.
 /// </para>
 /// <para>
 /// With <see cref="JsonlAuditWriterOptions.Logger"/> set, it logs a warning when a write or a close fails or it starts over an
 /// incomplete or unreadable tail (each degrades it, and being degraded is not warned about again), when retention fails, when the
-/// quota deletes a file (not when a file expires by age) and when a write is refused as
+/// quota deletes a file (not when a file expires by age), when it finds its open file changed and when a write is refused as
 /// <see cref="AuditReceiptReason.StorageUnavailable"/>: at once, then at most once a minute for each, after its lock is released,
 /// on the calling thread. A failing logger changes nothing.
 /// </para>
@@ -65,6 +82,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private static readonly UnixFileMode PrivateDirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private readonly Lock _gate = new();
+
+    // Guards _published alone, and no I/O happens under it, so statistics can be read while a write is stuck under _gate.
+    private readonly Lock _publishedGate = new();
     private readonly string _directory;
     private readonly int _maxEventBytes;
     private readonly long _maxFileBytes;
@@ -72,7 +92,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private readonly TimeSpan _maxFileAge;
     private readonly int _recentKeyWindow;
     private readonly TimeProvider _time;
-    private readonly Func<string, Stream> _openFile;
+    private readonly Func<string, (Stream Stream, SafeFileHandle Handle)> _openFile;
     private readonly Action<string> _deleteFile;
     private readonly byte[] _line;
     private readonly FileStream _lockFile;
@@ -83,16 +103,14 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private readonly JsonlWriterLog? _log;
 
     private Stream? _current;
+    private FileInfo? _currentFile; // the open file's name, asked about it before each write
+    private SafeFileHandle? _currentHandle; // and the open file itself
     private string? _currentPath;
     private string? _currentName;
-    private long _currentBytes;
-    private long _totalBytes;
-    private string? _lastStamp;
-    private long _lastSequence;
+    private long _lastSequence = -1; // the greatest number in a file name, found at start or used since
     private bool _retentionIsCurrent;
     private DateTime _oldestKeptWriteUtc; // of the files the last pass kept, so the first that can expire
     private bool _disposed;
-    private bool _degraded;
     private JsonlFaults _faults;
 
     // Used without the lock, as are the next two counters: those writes are refused before they need it. It holds the one write
@@ -101,29 +119,17 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private long _saturatedWrites;
     private long _cancelledWrites;
 
-    // Under the lock.
-    private long _rejectedOversized;
-    private long _appendedEvents;
-    private long _appendedBytes;
-    private long _duplicateRetries;
-    private long _rejectedConflicts;
-    private long _storageUnavailableWrites;
-    private long _unknownWrites;
-    private long _filesCreated;
-    private long _expiredFiles;
-    private long _expiredBytes;
-    private long _quotaDeletedFiles;
-    private long _quotaDeletedBytes;
-    private long _deletionFailures;
-    private long _incompleteTailsFound;
+    private JsonlCounters _counters; // under _gate
+    private JsonlCounters _published; // under _publishedGate: _counters as the last operation that finished left them
 
     /// <summary>Creates a writer that owns <see cref="JsonlAuditWriterOptions.DirectoryPath"/>. The options are validated and copied.</summary>
     /// <param name="options">The directory, limits and identity.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A limit is out of range: <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> below <see cref="MemoryAuditWriterOptions.MinimumEventBytes"/>, <see cref="JsonlAuditWriterOptions.MaxFileBytes"/> below <see cref="JsonlAuditWriterOptions.MaxEventBytes"/> plus one, <see cref="JsonlAuditWriterOptions.MaxTotalBytes"/> below <see cref="JsonlAuditWriterOptions.MaxFileBytes"/>, a non-positive <see cref="JsonlAuditWriterOptions.MaxFileAge"/> or <see cref="JsonlAuditWriterOptions.RecentKeyWindow"/>, or a negative <see cref="JsonlAuditWriterOptions.MaxWaitingWrites"/>.</exception>
     /// <exception cref="ArgumentException"><see cref="JsonlAuditWriterOptions.DirectoryPath"/> is empty or white space, or <see cref="JsonlAuditWriterOptions.WriterId"/> violates the identifier allowlist.</exception>
-    /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read, or the lock file, or a link under the newest audit name, is or leads to a named pipe or another file that cannot be sought.</exception>
-    /// <exception cref="UnauthorizedAccessException">The process may not use the directory, or may not both read and write an existing lock file, or a named pipe or a link to one at its name.</exception>
+    /// <exception cref="IOException">Another writer owns the directory, or the directory or its lock file could not be created or read (on a read-only file system, for one), or on Unix others may write to the directory, or its group may and <see cref="JsonlAuditWriterOptions.AllowGroupWritableDirectory"/> is <see langword="false"/>, or the lock file, or a link under the newest audit name, is or leads to a named pipe or another file that cannot be sought.</exception>
+    /// <exception cref="UnauthorizedAccessException">The process may not reach, create, use or list the directory, or may not both read and write an existing lock file, or a named pipe or a link to one at its name.</exception>
+    /// <remarks>On Unix, the message of an exception for a permission, a read-only file system or a pipe holds the full path concerned and says what to do.</remarks>
     public JsonlAuditWriter(JsonlAuditWriterOptions options)
         : this(options, TimeProvider.System, null, null)
     {
@@ -131,7 +137,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     // The two delegates are test seams: a test replaces how a file is opened or deleted to make a write fail after it began, which
     // a real file system cannot do on demand. Production passes null and gets FileStream and File.Delete.
-    internal JsonlAuditWriter(JsonlAuditWriterOptions options, TimeProvider timeProvider, Func<string, Stream>? openFile, Action<string>? deleteFile)
+    internal JsonlAuditWriter(JsonlAuditWriterOptions options, TimeProvider timeProvider, Func<string, (Stream Stream, SafeFileHandle Handle)>? openFile, Action<string>? deleteFile)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -146,6 +152,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         int recentKeyWindow = options.RecentKeyWindow;
         string? writerId = options.WriterId;
         ILogger? logger = options.Logger;
+        bool allowGroupWritable = options.AllowGroupWritableDirectory;
 
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath, nameof(options.DirectoryPath));
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEventBytes, MemoryAuditWriterOptions.MinimumEventBytes, nameof(options.MaxEventBytes));
@@ -178,28 +185,31 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
         if (!Directory.Exists(_directory))
         {
-            if (OperatingSystem.IsWindows())
+            CreateDirectory();
+        }
+
+        // Whoever may write to the directory may remove or replace the files in it, whatever the files' own modes.
+        if (!OperatingSystem.IsWindows())
+        {
+            UnixFileMode mode = File.GetUnixFileMode(_directory);
+            UnixFileMode refused = allowGroupWritable ? UnixFileMode.OtherWrite : UnixFileMode.OtherWrite | UnixFileMode.GroupWrite;
+            if ((mode & refused) != 0)
             {
-                Directory.CreateDirectory(_directory);
-            }
-            else
-            {
-                Directory.CreateDirectory(_directory, PrivateDirectoryMode);
+                throw JsonlRefusals.WritableDirectory(_directory, mode, options.AllowGroupWritableDirectory);
             }
         }
 
-        // The exclusive lock for the life of the writer. FileShare.None makes a second open of this file fail with an IOException.
-        // Read and write, so that the open returns at once if the name is a pipe: for writing alone it waits for a reader.
-        _lockFile = new FileStream(Path.Combine(_directory, LockFileName), PrivateFileOptions(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 0));
+        _lockFile = OpenLockFile();
 
         try
         {
             if (!_lockFile.CanSeek)
             {
-                throw NotARegularFile(LockFileName);
+                throw JsonlRefusals.NotARegularFile(Path.Combine(_directory, LockFileName));
             }
 
             InspectExistingFiles();
+            Publish();
         }
         catch
         {
@@ -285,6 +295,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
                         else
                         {
                             (status, reason) = Append(entry, size);
+                            Publish();
                             faults = TakeFaults();
                         }
                     }
@@ -301,37 +312,27 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         return ValueTask.FromResult(AuditReceipt.ForValidated(status, reason, WriterId, entry));
     }
 
-    /// <summary>Returns a snapshot of the counters. It stays available after <see cref="Dispose"/>.</summary>
+    /// <summary>
+    /// Returns a snapshot of the counters. It does not wait for a write or a retention pass, however long its file I/O takes: the
+    /// values are those the last operation that finished left, all of one moment, except <see cref="JsonlAuditWriterStatistics.SaturatedWrites"/>
+    /// and <see cref="JsonlAuditWriterStatistics.CancelledWrites"/>, which are current. It reads no file, and it stays available
+    /// after <see cref="Dispose"/>.
+    /// </summary>
     public JsonlAuditWriterStatistics GetStatistics()
     {
-        lock (_gate)
+        JsonlCounters counters;
+        lock (_publishedGate)
         {
-            return new JsonlAuditWriterStatistics(
-                _appendedEvents,
-                _appendedBytes,
-                _duplicateRetries,
-                _rejectedConflicts,
-                _rejectedOversized,
-                Interlocked.Read(ref _saturatedWrites),
-                Interlocked.Read(ref _cancelledWrites),
-                _storageUnavailableWrites,
-                _unknownWrites,
-                _filesCreated,
-                _expiredFiles,
-                _expiredBytes,
-                _quotaDeletedFiles,
-                _quotaDeletedBytes,
-                _deletionFailures,
-                _incompleteTailsFound,
-                _currentBytes,
-                _totalBytes,
-                _degraded);
+            counters = _published;
         }
+
+        return new JsonlAuditWriterStatistics(counters, Interlocked.Read(ref _saturatedWrites), Interlocked.Read(ref _cancelledWrites));
     }
 
     /// <summary>
     /// Waits for a write in progress, closes the current file and releases the directory lock. Further writes throw
-    /// <see cref="ObjectDisposedException"/>. Calling it again does nothing. It never modifies a file.
+    /// <see cref="ObjectDisposedException"/>. Calling it again does nothing. It never modifies a file. On Unix it first checks
+    /// the open file as a write does, so a file that another program removed or changed after the last write is still reported.
     /// </summary>
     public void Dispose()
     {
@@ -344,12 +345,27 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             }
 
             Volatile.Write(ref _disposed, true);
+            if (_current is not null && !OpenFileIsInPlace())
+            {
+                LeaveChangedFile();
+            }
+
             CloseCurrent();
             _lockFile.Dispose();
+            Publish();
             faults = TakeFaults();
         }
 
         _log?.Report(faults);
+    }
+
+    // Caller holds _gate (or is the constructor). A copy, and nothing that can block.
+    private void Publish()
+    {
+        lock (_publishedGate)
+        {
+            _published = _counters;
+        }
     }
 
     // Caller holds _gate (or is the constructor).
@@ -363,7 +379,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     // Caller holds _gate (or is the constructor). Marks the writer degraded and notes why, for the log.
     private void Degrade(ref JsonlFault fault, Exception? error)
     {
-        _degraded = true;
+        _counters.IsDegraded = true;
         if (_log is not null)
         {
             fault.Add(error);
@@ -373,33 +389,39 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     // Caller holds _gate.
     private (AuditReceiptStatus Status, AuditReceiptReason Reason) Append(Web3AuditEvent entry, int size)
     {
+        // Before anything is answered from the recent-key window: a key whose line was in a file that is gone is forgotten first.
+        if (_current is not null && !OpenFileIsInPlace())
+        {
+            LeaveChangedFile();
+        }
+
         if (_windowIndex.TryGetValue(entry, out WindowEntry remembered))
         {
             if (remembered.Event.Equals(entry))
             {
-                _duplicateRetries++;
+                _counters.DuplicateRetries++;
                 return (AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry);
             }
 
-            _rejectedConflicts++;
+            _counters.RejectedConflicts++;
             return (AuditReceiptStatus.Failed, AuditReceiptReason.Conflict);
         }
 
         // The key is looked up first, then the size, as in the memory writer: an oversized event whose key was written is a conflict.
         if (size > _maxEventBytes)
         {
-            _rejectedOversized++;
+            _counters.RejectedOversized++;
             return (AuditReceiptStatus.Failed, AuditReceiptReason.EventTooLarge);
         }
 
         int lineLength = size + 1;
-        // _currentBytes never exceeds _maxFileBytes, so the subtraction cannot overflow (the sum could, near long.MaxValue).
-        if (_current is null || lineLength > _maxFileBytes - _currentBytes)
+        // CurrentBytes never exceeds _maxFileBytes, so the subtraction cannot overflow (the sum could, near long.MaxValue).
+        if (_current is null || lineLength > _maxFileBytes - _counters.CurrentBytes)
         {
             if (!TryRotate())
             {
                 // The new file could not be opened, so no byte of this line was written.
-                _storageUnavailableWrites++;
+                _counters.StorageUnavailableWrites++;
                 return (AuditReceiptStatus.Failed, AuditReceiptReason.StorageUnavailable);
             }
         }
@@ -417,18 +439,56 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         {
             // Never retry on the same file and never trust it again: a partial line stays at the end of a closed file.
             AbandonCurrent();
-            _unknownWrites++;
+            _counters.UnknownWrites++;
             Degrade(ref _faults.WriteFailed, ex);
             return (AuditReceiptStatus.Unknown, AuditReceiptReason.None);
         }
 
-        _currentBytes += lineLength;
-        _totalBytes += lineLength;
+        _counters.CurrentBytes += lineLength;
+        _counters.TotalBytes += lineLength;
         _retentionIsCurrent = false; // the file now holds a line, so closing it changes the closed files
-        _appendedEvents++;
-        _appendedBytes += lineLength;
+        _counters.AppendedEvents++;
+        _counters.AppendedBytes += lineLength;
         Remember(entry);
         return (AuditReceiptStatus.Accepted, AuditReceiptReason.Retained);
+    }
+
+    // Caller holds _gate (the file is open). False when the name no longer leads to the file this writer has open, with the bytes
+    // it wrote there: another program removed, renamed, truncated, extended or replaced it, or that cannot be told. One look at the
+    // name and one at the handle, and no allocation. On Windows the handle shares neither deletion nor writing.
+    // shortcut: a file put at the name with the same length and modification time (a copy that kept the time) passes for the open
+    // one, upgrade when .NET can tell whether a name and a handle are one file.
+    // shortcut: a truncation between this look and the write is never seen, because the write extends the file back to the length
+    // expected, upgrade when a host needs truncation by another program reported.
+    private bool OpenFileIsInPlace()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        try
+        {
+            _currentFile!.Refresh();
+            return _currentFile.Exists
+                && _currentFile.Length == _counters.CurrentBytes
+                && _currentFile.LastWriteTimeUtc == File.GetLastWriteTimeUtc(_currentHandle!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
+    // Caller holds _gate. The file is not written to again and is left as it is. Its lines may be gone, so their keys are forgotten
+    // and a retry writes them again. It holds a line, so the next rotation reads the directory again.
+    private void LeaveChangedFile()
+    {
+        HashSet<string> name = new(StringComparer.Ordinal) { _currentName! };
+        CloseCurrent();
+        ForgetKeysIn(name);
+        _counters.OpenFilesChanged++;
+        Degrade(ref _faults.OpenFileChanged, null);
     }
 
     // Caller holds _gate. A key enters the window only after its line was written, and it is remembered with the file that holds the
@@ -471,10 +531,11 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
         string path;
         Stream stream;
+        SafeFileHandle handle;
         try
         {
             path = NextFilePath();
-            stream = _openFile(path);
+            (stream, handle) = _openFile(path);
         }
 #pragma warning disable CA1031 // Nothing has been written, so every failure to open a file means the same thing: storage is unavailable.
         catch (Exception ex)
@@ -490,10 +551,12 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         _current = stream;
+        _currentHandle = handle;
+        _currentFile = new FileInfo(path);
         _currentPath = path;
         _currentName = Path.GetFileName(path);
-        _currentBytes = 0;
-        _filesCreated++;
+        _counters.CurrentBytes = 0;
+        _counters.FilesCreated++;
 
         // The closed files are as the last complete pass left them when the file before this one held no byte and was removed (a
         // failed write abandons its file, so a persistent failure would otherwise list the directory on every attempt). One of
@@ -517,7 +580,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _deletionFailures++;
+            _counters.DeletionFailures++;
             Degrade(ref _faults.RetentionFailed, ex);
             return;
         }
@@ -538,8 +601,8 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
                     gone.Add(file.Name);
                     if (deletion == Deletion.Deleted)
                     {
-                        _expiredFiles++;
-                        _expiredBytes += file.Length;
+                        _counters.ExpiredFiles++;
+                        _counters.ExpiredBytes += file.Length;
                     }
 
                     continue;
@@ -569,8 +632,8 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             gone.Add(kept[next].Name);
             if (deletion == Deletion.Deleted)
             {
-                _quotaDeletedFiles++;
-                _quotaDeletedBytes += kept[next].Length;
+                _counters.QuotaDeletedFiles++;
+                _counters.QuotaDeletedBytes += kept[next].Length;
                 if (_log is not null)
                 {
                     _faults.QuotaDeleted.Add(null);
@@ -595,7 +658,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             }
         }
 
-        _totalBytes = keptBytes;
+        _counters.TotalBytes = keptBytes;
         _retentionIsCurrent = complete;
     }
 
@@ -616,7 +679,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _deletionFailures++;
+            _counters.DeletionFailures++;
             Degrade(ref _faults.RetentionFailed, ex);
             return Deletion.Failed;
         }
@@ -656,9 +719,11 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     {
         Stream? stream = _current;
         _current = null;
+        _currentFile = null;
+        _currentHandle = null;
         _currentPath = null;
         _currentName = null;
-        _currentBytes = 0;
+        _counters.CurrentBytes = 0;
         if (stream is null)
         {
             return;
@@ -676,20 +741,71 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
     }
 
+    // The constructor. A missing parent is created with the system default mode; only the directory itself is restricted.
+    private void CreateDirectory()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(_directory);
+            }
+            else
+            {
+                Directory.CreateDirectory(_directory, PrivateDirectoryMode);
+            }
+        }
+        catch (UnauthorizedAccessException ex) when (!OperatingSystem.IsWindows())
+        {
+            throw JsonlRefusals.DirectoryNotReached(_directory, ex);
+        }
+        catch (IOException ex) when (JsonlRefusals.IsReadOnlyFileSystem(ex))
+        {
+            throw JsonlRefusals.ReadOnlyDirectory(_directory, ex);
+        }
+    }
+
+    // The constructor: the exclusive lock for the life of the writer. FileShare.None makes a second open of this file fail with an
+    // IOException. Read and write, so that the open returns at once if the name is a pipe: for writing alone it waits for a reader.
+    private FileStream OpenLockFile()
+    {
+        string path = Path.Combine(_directory, LockFileName);
+        try
+        {
+            return new FileStream(path, PrivateFileOptions(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 0));
+        }
+        catch (UnauthorizedAccessException ex) when (!OperatingSystem.IsWindows())
+        {
+            throw JsonlRefusals.LockFileDenied(_directory, path, ex);
+        }
+        catch (IOException ex) when (JsonlRefusals.IsReadOnlyFileSystem(ex))
+        {
+            throw JsonlRefusals.ReadOnlyLockFile(_directory, path, ex);
+        }
+    }
+
     // The constructor: report an incomplete tail on the newest file, never touch it, and count what is on disk.
     private void InspectExistingFiles()
     {
-        List<OwnFile> files = ListOwnFiles(null);
-        _totalBytes = files.Sum(f => f.Length);
+        List<OwnFile> files;
+        try
+        {
+            files = ListOwnFiles(null);
+        }
+        catch (UnauthorizedAccessException ex) when (!OperatingSystem.IsWindows())
+        {
+            throw JsonlRefusals.NotListed(_directory, ex);
+        }
+
+        _counters.TotalBytes = files.Sum(f => f.Length);
         if (files.Count == 0)
         {
             return;
         }
 
-        // New files at the same timestamp take suffixes above the highest one that exists, so a suffix retention freed is not reused.
+        // New files take numbers above the greatest one that exists, whatever its timestamp.
         OwnFile newest = files[^1];
-        _lastStamp = newest.Stamp;
-        _lastSequence = long.TryParse(newest.Sequence, NumberStyles.None, CultureInfo.InvariantCulture, out long sequence) ? sequence : long.MaxValue;
+        _lastSequence = GreatestSequence(files);
         if (newest.Length == 0)
         {
             return;
@@ -701,14 +817,14 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             complete = EndsWithNewline(newest.Path, newest.Length);
             if (complete == false)
             {
-                _incompleteTailsFound++;
+                _counters.IncompleteTailsFound++;
                 Degrade(ref _faults.IncompleteTail, null);
             }
         }
         catch (FileNotFoundException)
         {
             // Removed by another program since it was listed: left out, as the listing leaves such a file out.
-            _totalBytes -= newest.Length;
+            _counters.TotalBytes -= newest.Length;
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -720,9 +836,15 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
         if (complete is null)
         {
-            throw NotARegularFile(newest.Name);
+            throw JsonlRefusals.NotARegularFile(newest.Path);
         }
     }
+
+    // Of files in the order ListOwnFiles gives. long.MaxValue also stands for a number too great to count past, and -1 for none.
+    private static long GreatestSequence(List<OwnFile> files) =>
+        files.Count == 0 ? -1
+        : long.TryParse(files[^1].Sequence, NumberStyles.None, CultureInfo.InvariantCulture, out long sequence) ? sequence
+        : long.MaxValue;
 
     // True when the file ends with a newline, false when it does not and null when it cannot be sought: a pipe or another special
     // file. Opening a pipe for reading waits for a writer, for ever if none comes. A pipe under an audit name is listed with no
@@ -743,11 +865,8 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         return RandomAccess.Read(stream.SafeFileHandle, last, length - 1) == 1 && last[0] == (byte)'\n';
     }
 
-    private static IOException NotARegularFile(string name) =>
-        new($"'{name}' in the audit directory is, or leads to, a named pipe or another file that cannot be sought, so the writer does not use the directory.");
-
-    // The audit files this writer recognises by name, oldest first: by the UTC creation time in the name, then by the sequence number
-    // as a number (so a seven-digit suffix follows a six-digit one).
+    // The audit files this writer recognises by name, oldest first: by the sequence number as a number (so a seven-digit suffix
+    // follows a six-digit one), then by the UTC creation time in the name. The clock can step backwards; the sequence does not.
     private List<OwnFile> ListOwnFiles(string? exclude)
     {
         List<OwnFile> files = [];
@@ -787,12 +906,6 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
 
     private static int CompareOwnFiles(OwnFile a, OwnFile b)
     {
-        int byStamp = string.CompareOrdinal(a.Stamp, b.Stamp);
-        if (byStamp != 0)
-        {
-            return byStamp;
-        }
-
         // The sequences are digits, so compare them as numbers without parsing (any length): fewer digits after the leading zeros is
         // smaller. The same number with different padding falls back to the text, so the order is total.
         ReadOnlySpan<char> x = a.Sequence.AsSpan().TrimStart('0');
@@ -804,48 +917,48 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         }
 
         int byValue = x.SequenceCompareTo(y);
-        return byValue != 0 ? byValue : string.CompareOrdinal(a.Sequence, b.Sequence);
+        if (byValue != 0)
+        {
+            return byValue;
+        }
+
+        // One number twice: files of version 0.1.0, which started at zero for every timestamp.
+        int byStamp = string.CompareOrdinal(a.Stamp, b.Stamp);
+        return byStamp != 0 ? byStamp : string.CompareOrdinal(a.Sequence, b.Sequence);
     }
 
-    // Caller holds _gate. The sequence number keeps files started in the same millisecond apart, and ordered, including those of a
-    // later writer: within one timestamp it starts above the highest suffix that exists, so retention deleting the oldest file by name
-    // never deletes a newer file first. A different timestamp starts again at zero.
+    // Caller holds _gate. The number is one above the greatest found at start or used since, so it orders the files whatever the
+    // clock does: retention deleting the oldest file by name never deletes a newer one first.
     private string NextFilePath()
     {
         string stamp = _time.GetUtcNow().UtcDateTime.ToString(FileNameFormat, CultureInfo.InvariantCulture);
-        long sequence = 0;
-        if (string.Equals(stamp, _lastStamp, StringComparison.Ordinal))
-        {
-            if (_lastSequence == long.MaxValue)
-            {
-                throw new IOException("No unused audit file name was found.");
-            }
 
-            sequence = _lastSequence + 1;
+        // No number can follow this one. The file that had it may have been removed since, so look again.
+        if (_lastSequence == long.MaxValue)
+        {
+            _lastSequence = GreatestSequence(ListOwnFiles(null));
         }
 
-        for (int attempt = 0; attempt < 1000; attempt++)
+        long sequence = _lastSequence;
+        for (int attempt = 0; attempt < 1000 && sequence < long.MaxValue; attempt++)
         {
+            sequence++;
             string path = Path.Combine(_directory, string.Create(CultureInfo.InvariantCulture, $"audit-{stamp}-{sequence:D6}.jsonl"));
             if (!File.Exists(path))
             {
-                _lastStamp = stamp;
                 _lastSequence = sequence;
                 return path;
             }
-
-            if (sequence == long.MaxValue)
-            {
-                break;
-            }
-
-            sequence++;
         }
 
         throw new IOException("No unused audit file name was found.");
     }
 
-    private static FileStream OpenFileStream(string path) => new(path, PrivateFileOptions(FileMode.CreateNew, FileAccess.Write, FileShare.Read, bufferSize: 4096));
+    private static (Stream Stream, SafeFileHandle Handle) OpenFileStream(string path)
+    {
+        FileStream stream = new(path, PrivateFileOptions(FileMode.CreateNew, FileAccess.Write, FileShare.Read, bufferSize: 4096));
+        return (stream, stream.SafeFileHandle);
+    }
 
     // A file this writer creates is readable and writable by its owner only on Unix. On Windows it inherits the directory's ACL.
     private static FileStreamOptions PrivateFileOptions(FileMode mode, FileAccess access, FileShare share, int bufferSize)

@@ -31,7 +31,8 @@ public sealed class JsonlAuditWriterSpecialFileTests
         Exception? error = Construct(Options(dir.Path), pipe);
 
         Assert.IsInstanceOfType<IOException>(error);
-        StringAssert.Contains(error.Message, JsonlAuditWriter.LockFileName);
+        Assert.Contains($"'{lockFile}'", error.Message);
+        Assert.Contains("Remove it", error.Message);
     }
 
     [TestMethod]
@@ -49,7 +50,8 @@ public sealed class JsonlAuditWriterSpecialFileTests
         Exception? error = Construct(Options(dir.Path), pipe);
 
         Assert.IsInstanceOfType<IOException>(error);
-        StringAssert.Contains(error.Message, Newest);
+        Assert.Contains($"'{link}'", error.Message);
+        Assert.Contains("Remove it", error.Message);
         File.Delete(link);
         using JsonlAuditWriter afterwards = new(Options(dir.Path));
         Assert.IsFalse(afterwards.GetStatistics().IsDegraded);
@@ -112,6 +114,8 @@ public sealed class JsonlAuditWriterSpecialFileTests
         Exception? error = Construct(Options(dir.Path), pipe);
 
         Assert.IsInstanceOfType<UnauthorizedAccessException>(error);
+        Assert.Contains($"'{pipe}' (mode {Convert.ToString((int)mode, 8).PadLeft(4, '0')})", error.Message);
+        Assert.Contains("named pipe", error.Message);
     }
 
     // Only a link is opened for writing too: a newest file that was made read-only is still inspected.

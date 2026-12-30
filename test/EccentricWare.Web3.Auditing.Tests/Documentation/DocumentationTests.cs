@@ -417,7 +417,7 @@ public sealed partial class DocumentationTests
         {
             PropertyInfo property = typeof(JsonlAuditWriterOptions).GetProperty(row[0].Trim('`'))!;
             NullabilityState nullability = new NullabilityInfoContext().Create(property).ReadState;
-            string typeName = (property.PropertyType == typeof(string) ? "string" : property.PropertyType == typeof(int) ? "int" : property.PropertyType == typeof(long) ? "long" : property.PropertyType.Name)
+            string typeName = (property.PropertyType == typeof(string) ? "string" : property.PropertyType == typeof(int) ? "int" : property.PropertyType == typeof(long) ? "long" : property.PropertyType == typeof(bool) ? "bool" : property.PropertyType.Name)
                 + (nullability == NullabilityState.Nullable ? "?" : string.Empty);
             Assert.AreEqual(typeName, row[1].Trim('`'), $"the documented type of {property.Name}");
 
@@ -430,6 +430,10 @@ public sealed partial class DocumentationTests
             else if (cell == "`null`")
             {
                 Assert.IsNull(actual, $"{property.Name} defaults to null");
+            }
+            else if (cell == "`false`")
+            {
+                Assert.IsFalse((bool)actual!, $"{property.Name} defaults to false");
             }
             else
             {

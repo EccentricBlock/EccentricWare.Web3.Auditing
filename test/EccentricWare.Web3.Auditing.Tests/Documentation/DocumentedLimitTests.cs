@@ -237,7 +237,7 @@ public sealed class DocumentedLimitTests
 
     [TestMethod]
     [Timeout(60_000)]
-    public async Task RemovingTheLockFile_LetsASecondWriterStart_WhoseRetentionDeletesTheFirstOnesLiveFile()
+    public async Task RemovingTheLockFile_LetsASecondWriterStart_WhoseRetentionDeletesTheFirstOnesLiveFile_WhichTheFirstReports()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -258,48 +258,11 @@ public sealed class DocumentedLimitTests
         Assert.AreEqual(AuditReceiptStatus.Accepted, (await second.WriteAsync(theirs, CancellationToken.None)).Status);
         AuditReceipt retry = await first.WriteAsync(mine, CancellationToken.None);
 
-        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.DuplicateRetry), (retry.Status, retry.Reason));
-        string onDisk = string.Concat(Directory.GetFiles(directory.Path, "*.jsonl").Select(File.ReadAllText));
-        Assert.DoesNotContain(mine.EventId, onDisk, "the line the retry answers for is in no file");
-        Assert.Contains(theirs.EventId, onDisk);
-    }
-
-    [TestMethod]
-    [Timeout(60_000)]
-    public async Task TruncatingTheOpenFile_LeavesNulBytesBeforeTheNextLine_WhichTheReaderSampleReports()
-    {
-        using JsonlHarness harness = JsonlHarness.Create();
-        Web3AuditEvent a = TestEvents.Numbered(1);
-        Web3AuditEvent b = TestEvents.Numbered(2);
-        Web3AuditEvent c = TestEvents.Numbered(3);
-        await harness.Writer.WriteAsync(a, CancellationToken.None);
-        string path = harness.Files().Single().Path;
-
-        // What copytruncate does once it has copied the file.
-        using (FileStream other = new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
-        {
-            other.SetLength(0);
-        }
-
-        Assert.AreEqual(AuditReceiptStatus.Accepted, (await harness.Writer.WriteAsync(b, CancellationToken.None)).Status);
-        Assert.AreEqual(AuditReceiptStatus.Accepted, (await harness.Writer.WriteAsync(c, CancellationToken.None)).Status);
-
-        byte[] bytes;
-        using (FileStream reading = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-        {
-            using MemoryStream copy = new();
-            reading.CopyTo(copy);
-            bytes = copy.ToArray();
-        }
-
-        int hole = JsonlHarness.ExpectedLine(a).Length;
-        Assert.AreEqual(-1, bytes.AsSpan(0, hole).IndexOfAnyExcept((byte)0), "the writer wrote at its own offset, so only NUL bytes come before it");
-        CollectionAssert.AreEqual(JsonlHarness.ExpectedLine(b), bytes.AsSpan(hole, JsonlHarness.ExpectedLine(b).Length).ToArray());
-
-        (List<(string Scope, string EventId)> keys, List<int> unreadable) = DocSamples.ReadAuditKeys(path);
-
-        CollectionAssert.AreEqual(new[] { 1 }, unreadable, "the line that holds the NUL bytes and b");
-        CollectionAssert.AreEqual(new[] { (c.Scope, c.EventId) }, keys, "the lines after it are still read");
+        Assert.AreEqual((AuditReceiptStatus.Accepted, AuditReceiptReason.Retained), (retry.Status, retry.Reason), "written again: its first line went with the file");
+        Assert.IsTrue(first.GetStatistics().IsDegraded);
+        Assert.AreEqual(1, first.GetStatistics().OpenFilesChanged);
+        string onDisk = string.Concat(Directory.GetFiles(directory.Path, "*.jsonl").Select(path => Encoding.UTF8.GetString(JsonlHarness.ReadShared(path))));
+        Assert.Contains(mine.EventId, onDisk);
     }
 
     [TestMethod]
@@ -308,13 +271,13 @@ public sealed class DocumentedLimitTests
         using TempDirectory directory = new();
         string path = directory.Combine("audit-20260101T000000000Z-000000.jsonl");
         Web3AuditEvent entry = TestEvents.Numbered(1);
-        // Not JSON; JSON with no scope; JSON that is not an object; a scope that is not a string; a null scope; a null event ID; then a
-        // good line.
-        File.WriteAllBytes(path, [.. Encoding.UTF8.GetBytes("{\"scope\"\n{}\n7\n{\"scope\":7,\"eventId\":\"e\"}\n{\"scope\":null,\"eventId\":\"e\"}\n{\"scope\":\"s\",\"eventId\":null}\n"), .. JsonlHarness.ExpectedLine(entry)]);
+        // Not JSON; JSON with no scope; JSON that is not an object; a scope that is not a string; a null scope; a null event ID; a
+        // record behind the NUL bytes that a truncation leaves; then a good line.
+        File.WriteAllBytes(path, [.. Encoding.UTF8.GetBytes("{\"scope\"\n{}\n7\n{\"scope\":7,\"eventId\":\"e\"}\n{\"scope\":null,\"eventId\":\"e\"}\n{\"scope\":\"s\",\"eventId\":null}\n"), 0, 0, 0, .. JsonlHarness.ExpectedLine(TestEvents.Numbered(2)), .. JsonlHarness.ExpectedLine(entry)]);
 
         (List<(string Scope, string EventId)> keys, List<int> unreadable) = DocSamples.ReadAuditKeys(path);
 
-        CollectionAssert.AreEqual(new[] { 1, 2, 3, 4, 5, 6 }, unreadable);
+        CollectionAssert.AreEqual(new[] { 1, 2, 3, 4, 5, 6, 7 }, unreadable);
         CollectionAssert.AreEqual(new[] { (entry.Scope, entry.EventId) }, keys);
     }
 }

@@ -4,7 +4,7 @@ What each version of `EccentricWare.Web3.Auditing` changes, newest first. nuget.
 
 ## 0.2.0
 
-The canonical record, the schema version and the audit table are those of 0.1.0, and the public API only gains two read-only properties, so upgrading is a new package reference, with no migration. What else changes is behaviour, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
+The canonical record, the schema version and the audit table are those of 0.1.0, and the public API only gains three read-only properties and one setting, so upgrading is a new package reference, with no migration of data. What else changes is behaviour, most of it in the EF Core writer and reader. [Compatibility and versioning](docs/compatibility-and-versioning.md#in-020) describes each change in full.
 
 ### What a host must do
 
@@ -20,6 +20,8 @@ The canonical record, the schema version and the audit table are those of 0.1.0,
 - **Check `CommandTimeout` if your context sets `AutoTransactionBehavior.Always`.** A write of the audit row alone that outlasts it is now ended there, where it could succeed later.
 - **Check the connection string's timeout if your context sets `AutoTransactionBehavior.Never` and your code adds rows to the audit save.** EF Core now puts that save in a transaction of its own, and `Default Timeout` (SQLite) or `Command Timeout` (Npgsql), not `CommandTimeout`, bounds its `COMMIT`, and on SQLite its `BEGIN`; with the strict PostgreSQL check the writer times the `COMMIT` itself. Without the strict check, 0.1.0 bounded such a save by `CommandTimeout`, but on SQLite, and on PostgreSQL once the rows needed more than one batch, it could store one row without another; now they are stored together or not at all. With the default setting the connection string's bound was already so in 0.1.0 ([known limits](docs/ef-writer.md#known-limits)).
 - **Make sure the process can read an existing JSONL lock file.** The JSONL writer now opens `.audit.lock` for reading and writing, and its constructor throws `UnauthorizedAccessException` for one that the process may not read.
+- **On Unix, give the JSONL writer a directory that others may not write to.** Its constructor now throws `IOException` for a directory that others may write to, and for one that its group may write to unless you set `AllowGroupWritableDirectory`: run `chmod go-w` on it (a directory made under a umask of `0002` or `0007` has the group bit), or give a subdirectory of a world-writable mount for the writer to create. Where the mount options fix the modes (SMB/CIFS, vfat, NTFS, WSL `/mnt`), change the mount options instead ([permissions](docs/jsonl-writer.md#permissions)).
+- **Read JSONL files in sequence order.** The number at the end of the name, not the timestamp before it, now gives the order of writing ([the file format](docs/jsonl-writer.md#the-file-format)).
 - **Expect a new warning if you alert on warnings.** With a `Logger` set, the JSONL writer logs `JsonlQuotaDeleted` (2003) when its quota deletes a file, which is routine where the quota is the retention policy ([Logging](docs/logging.md#quota-deletion)).
 - **Check log sinks that read a list field of the log mirror.** At the `Full` level the three list fields are no longer `ImmutableArray<string>`.
 
@@ -27,10 +29,17 @@ The canonical record, the schema version and the audit table are those of 0.1.0,
 
 - `EfAuditReader<TContext>.IntegrityViolations`: how many reads met, among the rows they would return, one that does not match the request ([scope isolation](docs/reads.md#scope-isolation)).
 - `LogMirrorAuditWriter.LoggingFailures`: how many writes the logger or a provider threw in, each answered UNKNOWN ([Logging](docs/logging.md#receipts)).
+- `JsonlAuditWriterStatistics.OpenFilesChanged`: how often the JSONL writer found its open file removed or changed by another program ([a file changed under the writer](docs/jsonl-writer.md#a-file-changed-under-the-writer)).
+- `JsonlAuditWriterOptions.AllowGroupWritableDirectory`, `false` by default: on Unix, use a directory that its group may write to ([permissions](docs/jsonl-writer.md#permissions)).
 
 ### Changed
 
 - Identifiers reject the four Hangul fillers `U+115F`, `U+1160`, `U+3164` and `U+FFA0`, letters that look blank, which 0.1.0 accepts. This applies to events, to `WriterId` and `AuditReceipt`, to the arguments of the EF Core reader and, through its validated reads, to stored rows.
+- The JSONL writer orders its files by the sequence in their names, and then by the timestamp, and numbers each new file above the greatest one present, so a system clock that steps backwards no longer makes the quota delete a newer file first. The shape of the names is unchanged. Age expiry still uses the clock.
+- `JsonlAuditWriter.GetStatistics` no longer waits for a write in progress: it returns the values left by the last operation that finished.
+- On Unix the JSONL writer refuses a directory that others may write to, and one that its group may write to unless `AllowGroupWritableDirectory` is set.
+- On Unix the JSONL constructor's message for a permission failure, a read-only file system or a pipe names the full path and what to do. The exception types are as before.
+- On Unix the JSONL writer checks before each write, and in `Dispose`, that its open file is still at its name. This adds two looks at file metadata to every write ([measured cost](docs/performance.md#the-jsonl-open-file-check)).
 - A refused page of the EF Core reader can no longer be read as an empty result: its members that describe results throw `InvalidOperationException`. `Status` and `Dispose` work, the read call itself still throws for no run-time failure, and a successful page that matched nothing is as before. This breaks code that read a refused page's contents.
 - The reader's integrity warning, `EfReaderIntegrity` (3001), has a `Query` field and names the query in its message.
 - The EF Core writer no longer returns COMMITTED or ACCEPTED for a save that reports no row written: it reads the row, and returns UNKNOWN unless it is there. This tightens when COMMITTED is returned. The message of its `EfWriterUnknown` warning (2100) now says "The save threw" where it said "The save failed with", and `ExceptionType` is null when the save returned.
@@ -48,6 +57,7 @@ The canonical record, the schema version and the audit table are those of 0.1.0,
 
 ### Fixed
 
+- A JSONL write after another program deleted, renamed, truncated or replaced the open file goes to a new file, and the writer reports itself degraded and warns (`JsonlWriterDegraded`, cause `OpenFileChanged`). With 0.1.0 such a write is ACCEPTED into a file that no reader finds, or behind NUL bytes. A truncation that lands between the writer's check and its write is still not detected.
 - The JSONL writer expires files that are older than `MaxFileAge` while every write fails with nothing written, as on a full disk. With 0.1.0 such a writer does not free the space its own files take.
 - The JSONL writer leaves out an audit file that another program removes while it lists its directory, instead of failing the constructor or a retention pass.
 - The JSONL writer no longer reports itself degraded when another program removes the newest file after the writer listed it, and no longer counts a file removed that way as expired or as deleted for the quota.
