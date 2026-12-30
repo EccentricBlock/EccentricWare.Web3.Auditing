@@ -10,6 +10,7 @@ The public API, the canonical record, the schema version and the audit table are
 
 - **On a SQLite database in `delete` journal mode, switch to `wal` or set `synchronous=EXTRA`.** Otherwise a route that requires durable evidence withholds. This reaches a database that existed before the audit table was added and one built with the SQL script; a new file that EF Core creates is already in `wal`. On Windows switch to `wal`. Both remedies work with 0.1.0, so apply one before upgrading ([how](docs/ef-writer.md#getting-committed-on-a-database-in-delete-mode)).
 - **On SQLite, keep the audit table in the main database of the audit context's connection.** A write to a table that is only in an attached database is ACCEPTED, whatever that database's settings: open that file as the main database instead.
+- **Return a context with no unsaved changes from your factory.** A write through a context that tracks an added, modified or deleted entity now throws `InvalidOperationException`; 0.1.0 committed those changes with the audit row. A new or pooled context for every call has none.
 - **Do not enlist the audit context in a `System.Transactions` transaction.** A write through a context that EF Core reports as enlisted now throws `InvalidOperationException`. Return a context on a connection of its own from the factory.
 - **Handle a receipt or a status where you caught an exception.** Most failures of your `OnConfiguring` or `OnModelCreating` at a context's first use no longer escape `WriteAsync` or a read.
 - **Check the model of the reader's context.** If the reader now throws `InvalidOperationException` for it, give the reader a context that maps `Web3AuditRecord` with no value conversion on the columns it reads ([Reading the audit table](docs/reads.md#outcomes-and-errors)).
@@ -18,6 +19,7 @@ The public API, the canonical record, the schema version and the audit table are
 
 ### Changed
 
+- The EF Core writer refuses a context that has changes that are not saved, before anything is added, where 0.1.0 committed them with the audit row.
 - The EF Core writer refuses a context that EF Core reports as enlisted in a `System.Transactions` transaction, and sends no INSERT. With 0.1.0 such a write on PostgreSQL could be COMMITTED (with `AssertDurableCommit`) and its row removed by a rollback. This tightens when COMMITTED is returned.
 - The EF Core writer sets `Database.AutoTransactionBehavior` to `WhenNeeded` on the context it saves with, so that `CommandTimeout` bounds the write. This tightens when COMMITTED is returned.
 - The read with which the EF Core writer resolves a failed save ignores the model's query filters. A retry that was UNKNOWN can now be COMMITTED, and a conflicting event is now reported as a conflict. This widens when COMMITTED is returned.

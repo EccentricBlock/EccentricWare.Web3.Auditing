@@ -701,6 +701,114 @@ public sealed class EfAuditWriterReceiptTests
         Assert.AreEqual(AuditReceiptStatus.Committed, receipt.Status);
     }
 
+    // The audit save writes everything the context tracks as changed, so what the factory left unsaved would be committed with the row.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("added")]
+    [DataRow("modified")]
+    [DataRow("changed and not yet detected")]
+    [DataRow("deleted")]
+    public async Task AContextWithChangesThatAreNotSaved_IsDisposedAndRejected_BeforeAnythingIsStored(string change)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        file.Execute("INSERT INTO business_rows (Id, Name) VALUES (1, 'kept')");
+        List<AuditTestContext> created = [];
+        TestContextFactory factory = file.NewFactory();
+        factory.OnCreated = context =>
+        {
+            switch (change)
+            {
+                case "added":
+                    context.Add(new BusinessRow { Id = 2, Name = "new" });
+                    break;
+                case "modified":
+                    BusinessRow modified = context.Set<BusinessRow>().Single();
+                    modified.Name = "other";
+                    context.Entry(modified).State = EntityState.Modified;
+                    break;
+                case "changed and not yet detected":
+                    context.Set<BusinessRow>().Single().Name = "other";
+                    break;
+                default:
+                    context.Remove(context.Set<BusinessRow>().Single());
+                    break;
+            }
+
+            created.Add(context);
+        };
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None).AsTask());
+
+        Assert.Contains("not saved", error.Message);
+        Assert.HasCount(1, created, "no resolution read follows a misconfiguration");
+        Assert.ThrowsExactly<ObjectDisposedException>(() => created[0].ChangeTracker.Entries().ToList(), "the writer disposed the context it rejected");
+        Assert.AreEqual(0, file.RowCount());
+        AssertOnlyTheKeptBusinessRow(file);
+        Assert.AreEqual(0, writer.InFlightWrites, "the slot is returned even though the write threw");
+    }
+
+    // Tracking alone is harmless: the save writes nothing for an entity that has not changed. With change detection off, the save
+    // does not write a change that nothing detected, so that passes too.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("tracked and unchanged")]
+    [DataRow("changed, with change detection off")]
+    public async Task AContextThatOnlyTracksWhatTheSaveWouldNotWrite_IsUsed(string what)
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        file.Execute("INSERT INTO business_rows (Id, Name) VALUES (1, 'kept')");
+        TestContextFactory factory = file.NewFactory();
+        factory.OnCreated = context =>
+        {
+            BusinessRow row = context.Set<BusinessRow>().Single();
+            if (what == "changed, with change detection off")
+            {
+                context.ChangeTracker.AutoDetectChangesEnabled = false;
+                row.Name = "other";
+            }
+        };
+        EfAuditWriter<AuditTestContext> writer = NewWriter(factory);
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(1, file.RowCount());
+        AssertOnlyTheKeptBusinessRow(file);
+    }
+
+    private sealed class AddsABusinessRow : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            eventData.Context!.Add(new BusinessRow { Id = 1, Name = "outbox" });
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    // The check is of what the factory handed over. What a host's interceptor adds during the save is saved with the audit row.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task WhatASaveInterceptorOfTheHostsAdds_IsNotRefused_AndIsSavedWithTheAuditRow()
+    {
+        using SqliteFile file = new SqliteFile().CreateSchema();
+        EfAuditWriter<AuditTestContext> writer = NewWriter(file.NewFactory(b => b.AddInterceptors(new AddsABusinessRow())));
+
+        AuditReceipt receipt = await writer.WriteAsync(TestEvents.Numbered(1), CancellationToken.None);
+
+        Assert.AreEqual((AuditReceiptStatus.Committed, AuditReceiptReason.Retained), (receipt.Status, receipt.Reason));
+        Assert.AreEqual(1, file.RowCount());
+        using AuditTestContext context = file.NewFactory().CreateDbContext();
+        Assert.AreEqual("outbox", Assert.ContainsSingle(context.Set<BusinessRow>().ToList()).Name);
+    }
+
+    private static void AssertOnlyTheKeptBusinessRow(SqliteFile file)
+    {
+        using AuditTestContext context = file.NewFactory().CreateDbContext();
+        BusinessRow row = Assert.ContainsSingle(context.Set<BusinessRow>().ToList());
+        Assert.AreEqual((1, "kept"), (row.Id, row.Name), "the audit write wrote no business data");
+    }
+
     [TestMethod]
     [Timeout(60_000)]
     public async Task AContextWhoseModelLacksTheAuditEntity_IsRejectedLoudly_NotReportedAsStorageUnavailable()

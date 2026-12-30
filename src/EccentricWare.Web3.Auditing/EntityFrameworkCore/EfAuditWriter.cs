@@ -76,6 +76,8 @@ namespace EccentricWare.Web3.Auditing.EntityFrameworkCore;
 /// <para>
 /// <b>Misconfiguration throws.</b> An ambient <see cref="Transaction.Current"/> throws <see cref="InvalidOperationException"/>
 /// synchronously from <see cref="WriteAsync"/>, before anything is returned. A context from the factory that already has a transaction, a
+/// context with changes that are not saved (<c>ChangeTracker.HasChanges()</c>: the audit save would write them too; tracked entities
+/// that are unchanged are not changes, and what an interceptor adds later is not looked at), a
 /// context that EF Core reports as enlisted in a <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>, looked at
 /// after the connection is opened and before the save), a
 /// context whose model lacks <see cref="Web3AuditRecord"/> and a context with no provider configured throw
@@ -211,7 +213,7 @@ public sealed class EfAuditWriter<
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// An ambient <see cref="Transaction.Current"/> exists: thrown synchronously, before anything is returned. Also, through the returned
-    /// task: the factory returned a context that already has a transaction, or is one that EF Core reports as enlisted in a
+    /// task: the factory returned a context that already has a transaction, or has changes that are not saved, or is one that EF Core reports as enlisted in a
     /// <c>System.Transactions</c> transaction (<c>Database.EnlistTransaction</c>), the context's model lacks <see cref="Web3AuditRecord"/>, or the context has no provider configured. Nothing was stored.
     /// </exception>
     /// <exception cref="MissingMemberException">Through the returned task: the first use of the context raised it, as it can in a trimmed application with no compiled model. Nothing was stored.</exception>
@@ -332,6 +334,13 @@ public sealed class EfAuditWriter<
                 if (context.Model.FindEntityType(typeof(Web3AuditRecord)) is null)
                 {
                     throw new InvalidOperationException("The context's model does not include Web3AuditRecord. Call modelBuilder.AddWeb3Auditing() in OnModelCreating.");
+                }
+
+                // The audit save writes whatever the context tracks as changed, so a factory's unsaved changes would be committed with
+                // the row. HasChanges detects changes first exactly when the save would; a context that only tracks unchanged entities passes.
+                if (context.ChangeTracker.HasChanges())
+                {
+                    throw new InvalidOperationException("The context from the factory has changes that are not saved, which the audit save would write with the audit row. An independent audit write needs a clean context: return a new or pooled one for every call.");
                 }
             }
             catch (Exception ex) when (ex is not (InvalidOperationException or MissingMemberException))

@@ -330,6 +330,10 @@ Checked on 29 December 2026, one edit to the writer at a time, against `EfAuditW
 | the name `web3_audit_events` in place of the model's | the main row of `ARenamedTable_IsLookedUpByTheNameInTheModel`, `ATableWhoseNameDiffersFromTheModelOnlyInCase_IsTheSameTable` |
 | the file not required | `ATemporarySqliteDatabase_WhoseSettingsBothCount_IsNeverCommitted_BecauseItHasNoFile` |
 
+### Unsaved changes on the factory's context
+
+Checked on 29 December 2026. On the writer without the check, the four rows of `AContextWithChangesThatAreNotSaved_IsDisposedAndRejected_BeforeAnythingIsStored` (added, modified, not yet detected, deleted) failed: no exception, and the change was committed. The two rows of `AContextThatOnlyTracksWhatTheSaveWouldNotWrite_IsUsed` hold behaviour that does not change: they fail for a check that refuses any tracked entity, or one that detects changes although the save would not.
+
 ### Canonical encoder mutation, audit-correction pass
 
 | Mutation | Edits | Killed by |
