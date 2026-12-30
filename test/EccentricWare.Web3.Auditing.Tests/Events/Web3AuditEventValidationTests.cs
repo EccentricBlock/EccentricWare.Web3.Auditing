@@ -670,6 +670,19 @@ public sealed class Web3AuditEventValidationTests
     }
 
     [TestMethod]
+    public void Lists_KeepEntriesThatDifferOnlyInCase_BecauseEntriesAreComparedOrdinally()
+    {
+        string[] codes = ["tx-01", "TX-01"];
+        string[] references = ["ref:a", "REF:A"];
+
+        Web3AuditEvent e = (EventSpec.Decision() with { FindingCodes = codes, GapCodes = codes, EvidenceReferences = references }).Build();
+
+        CollectionAssert.AreEqual(codes, e.FindingCodes.ToArray());
+        CollectionAssert.AreEqual(codes, e.GapCodes.ToArray());
+        CollectionAssert.AreEqual(references, e.EvidenceReferences.ToArray());
+    }
+
+    [TestMethod]
     public void UnknownCodes_AreKeptVerbatimAndInOrder()
     {
         string[] codes = ["NEW_CODE_FROM_A_FUTURE_PACK", "AA", "TX-01"];
