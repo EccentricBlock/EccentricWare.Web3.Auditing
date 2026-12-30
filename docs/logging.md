@@ -83,7 +83,7 @@ Each level is one entry per event at `Information`, with its own event ID and na
 
 ## Cost
 
-With `Information` disabled for the category, or at `Outcome` or `Keys`, a write allocates its receipt and nothing else in the package; what your providers allocate to format and keep an entry is theirs. `Full` also builds the record text and the fingerprint text on every write. No latency or throughput is claimed: it is the cost of your logger.
+With `Information` disabled for the category, or at `Outcome` or `Keys`, a write allocates its receipt and nothing else in the package; what your providers allocate to format and keep an entry is theirs. `Full` also allocates, on every write, the canonical record as bytes and as text, the fingerprint's text and the three list fields. No latency or throughput is claimed: it is the cost of your logger.
 
 ## Warnings from the writers and the reader
 
@@ -133,7 +133,7 @@ A directory that has filled its quota deletes at its rotations from then on. If 
 
 ### What warnings cost
 
-Without a logger, or with `Warning` disabled, a write or read allocates what it did before. With `Warning` enabled:
+Without a logger, or with `Warning` disabled, the warnings add no allocation to a write or read. With `Warning` enabled:
 
 - a write whose save succeeds allocates no more;
 - a write whose save fails, a duplicate retry and a conflict among them, also keeps the exception for the log (one small object, 32 bytes on SQLite in one measurement);

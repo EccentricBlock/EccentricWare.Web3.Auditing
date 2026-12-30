@@ -122,11 +122,14 @@ public sealed class EfAuditReader<
     }
 
     /// <summary>
-    /// The reads in which the database returned a row that does not match the request exactly, since this reader was created. Each
-    /// such read is refused as <see cref="AuditReadStatus.IntegrityViolation"/>. A value above zero means that a column's collation
-    /// equates strings that differ, or that something changed a stored row: look into it. It is counted with or without
-    /// <see cref="EfAuditReaderOptions.Logger"/>, every time and not once a minute as the warning is. No other refusal is counted.
-    /// The count belongs to this instance, only grows, and may be read from any thread.
+    /// The reads that met a row the database returned and that does not match the request exactly, since this reader was created.
+    /// None of them returns a row or an event. The status is <see cref="AuditReadStatus.IntegrityViolation"/>, unless disposing the
+    /// database reader or command then fails too: it is then <see cref="AuditReadStatus.StorageUnavailable"/>,
+    /// <see cref="AuditReadStatus.Timeout"/> or <see cref="AuditReadStatus.Cancelled"/>, and the read is counted all the same. The
+    /// row read past a full page, to tell whether there is more, is not checked; the next page meets it. A value above zero means
+    /// that a column's collation equates strings that differ, or that something changed a stored row: look into it. It is counted
+    /// with or without <see cref="EfAuditReaderOptions.Logger"/>, every time and not once a minute as the warning is. No other
+    /// refusal is counted. The count belongs to this instance, only grows, and may be read from any thread.
     /// </summary>
     public long IntegrityViolations => Interlocked.Read(ref _integrityViolations);
 

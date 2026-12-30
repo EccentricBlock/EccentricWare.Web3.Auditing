@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Text;
@@ -256,6 +257,76 @@ public sealed class EfAuditReaderPageTests
 
         Assert.AreEqual(AuditReadStatus.StorageUnavailable, page.Status);
         AssertGivenBackCleared(primed);
+    }
+
+    // What the reads page says of the count where it and the rows, or the status, could be taken to differ.
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task IntegrityViolations_CountsOnlyARowAPageWouldReturn_AndCountsItThoughTheDisposalThenFails()
+    {
+        await using SqliteReadHost host = new(script => script.Replace("\"scope\" TEXT NOT NULL", "\"scope\" TEXT NOT NULL COLLATE NOCASE", StringComparison.Ordinal));
+        await host.SeedAsync([ReadEvents.Decision("acme", "evt-1", at: 1), ReadEvents.Decision("ACME", "evt-2", at: 2)], TestContext.CancellationToken);
+        EfAuditReader<AuditTestContext> reader = host.Reader();
+        DateTimeOffset from = ReadEvents.At(0);
+        DateTimeOffset to = ReadEvents.At(100);
+
+        // The other spelling's row is the one read past the page: it is not checked until the page that would return it.
+        AuditEventPage events = await reader.ReadEventsByTimeAsync("acme", from, to, 1, cancellationToken: TestContext.CancellationToken);
+        Assert.AreEqual((AuditReadStatus.Success, true), (events.Status, events.HasMore));
+        using (AuditRowPage first = await reader.ReadRowsByTimeAsync("acme", from, to, 1, cancellationToken: TestContext.CancellationToken))
+        {
+            Assert.AreEqual((AuditReadStatus.Success, true, 0L), (first.Status, first.HasMore, reader.IntegrityViolations));
+            using AuditRowPage second = await reader.ReadRowsByTimeAsync("acme", from, to, 1, first.NextCursor, TestContext.CancellationToken);
+            Assert.AreEqual((AuditReadStatus.IntegrityViolation, 1L), (second.Status, reader.IntegrityViolations));
+        }
+
+        CapturingLogger log = new();
+        using SqliteConnection connection = new CommandDisposalFails(host.ConnectionString);
+        EfAuditReader<AuditTestContext> failing = ReadHost.Reader(new TestContextFactory(b => b.UseSqlite(connection)), new EfAuditReaderOptions { Logger = log });
+        using AuditRowPage refused = await failing.ReadRowAsync("Acme", "evt-1", TestContext.CancellationToken);
+
+        Assert.AreEqual((AuditReadStatus.StorageUnavailable, 1L), (refused.Status, failing.IntegrityViolations));
+        Assert.AreEqual(3000, Assert.ContainsSingle(log.Entries).Id.Id);
+    }
+
+    // SQLite runs a statement to its next row without looking at the token, and the reader looks again before each row.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(false, AuditReadStatus.Cancelled)]
+    [DataRow(true, AuditReadStatus.Timeout)]
+    public async Task OnSqlite_ACancellationOrTimeoutAfterTheStatementStarted_IsSeenBeforeARowIsTaken(bool timesOut, AuditReadStatus expected)
+    {
+        await using SqliteReadHost host = await TwoEventsAsync();
+        using CancellationTokenSource caller = new();
+        using SqliteConnection connection = new AfterTheStatementStarted(
+            // The timeout row waits for the read's own token, so it does not depend on how soon a busy machine fires the timer.
+            host.ConnectionString, timesOut ? token => token.WaitHandle.WaitOne(TimeSpan.FromSeconds(30)) : _ => caller.Cancel());
+        EfAuditReader<AuditTestContext> reader = ReadHost.Reader(
+            new TestContextFactory(b => b.UseSqlite(connection)), new EfAuditReaderOptions { ReadTimeout = TimeSpan.FromSeconds(timesOut ? 1 : 30) });
+
+        using AuditRowPage page = await reader.ReadRowsByTimeAsync("tenant-a", ReadEvents.At(0), ReadEvents.At(10), cancellationToken: caller.Token);
+
+        Assert.AreEqual(expected, page.Status);
+    }
+
+    // A connection that runs something once a statement over the audit table has reached its first row.
+    private sealed class AfterTheStatementStarted(string connectionString, Action<CancellationToken> then) : SqliteConnection(connectionString)
+    {
+        protected override DbCommand CreateDbCommand() => new Command(then) { Connection = this };
+
+        private sealed class Command(Action<CancellationToken> then) : SqliteCommand
+        {
+            protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+            {
+                DbDataReader reader = await base.ExecuteDbDataReaderAsync(behavior, cancellationToken);
+                if (CommandText.Contains("web3_audit_events", StringComparison.Ordinal))
+                {
+                    then(cancellationToken);
+                }
+
+                return reader;
+            }
+        }
     }
 
     // A connection whose commands over the audit table fail as they are disposed.

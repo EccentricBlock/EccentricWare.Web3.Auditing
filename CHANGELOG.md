@@ -24,7 +24,7 @@ The canonical record, the schema version and the audit table are those of 0.1.0,
 
 ### Added
 
-- `EfAuditReader<TContext>.IntegrityViolations`: how many reads the database answered with a row that does not match the request ([scope isolation](docs/reads.md#scope-isolation)).
+- `EfAuditReader<TContext>.IntegrityViolations`: how many reads met, among the rows they would return, one that does not match the request ([scope isolation](docs/reads.md#scope-isolation)).
 - `LogMirrorAuditWriter.LoggingFailures`: how many writes the logger or a provider threw in, each answered UNKNOWN ([Logging](docs/logging.md#receipts)).
 
 ### Changed

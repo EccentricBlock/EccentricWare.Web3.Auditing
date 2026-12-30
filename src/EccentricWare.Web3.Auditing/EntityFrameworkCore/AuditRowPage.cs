@@ -40,8 +40,9 @@ internal readonly record struct AuditReadFilter(string Scope)
 /// </para>
 /// <para>
 /// The scope, and the event ID or operation ID that the query asked for, are compared with each stored row. <b>Every other value is
-/// stored text that nothing has validated</b>: whoever can update the table chooses it. A value that no row of this package can hold
-/// (a name outside its vocabulary, a number out of range, an identifier over 64 bytes) fails the read instead.
+/// stored text that nothing has validated</b>: whoever can update the table chooses it. Only its shape is checked: a name outside
+/// its vocabulary, a number out of range or an identifier that is empty or over 64 bytes, for example, fails the read instead. Which
+/// characters an identifier holds, and whether the values of a row go together, are not checked.
 /// </para>
 /// </remarks>
 public sealed class AuditRowPage : IDisposable, IAuditReadOutcome

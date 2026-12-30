@@ -84,13 +84,13 @@ The paged methods take `pageSize` and `cursor` first among their optional argume
 
 ## Rows and validated events
 
-**Rows** (`AuditRowPage`) carry every column except `record`. Use them to list and filter. The page compares the scope, and the event ID or operation ID asked for, with each stored row. **It does not validate the other values**: they are stored text, and whoever can update the table chooses them. A value that no row of this package can hold (a NULL where the table forbids one, a name outside its vocabulary, a number out of range, an identifier over 64 UTF-8 bytes, a fingerprint that is not 16 lower-case hexadecimal digits, a BLOB or `bytea` where text belongs, and on SQLite anything but an integer in a number column) fails the read as `CorruptRecord`.
+**Rows** (`AuditRowPage`) carry every column except `record`. Use them to list and filter. The page compares the scope, and the event ID or operation ID asked for, with each stored row. **It does not validate the other values**: they are stored text, and whoever can update the table chooses them. Only their shape is checked: a NULL where the table forbids one, a name outside its vocabulary, a number out of range, an identifier that is empty or over 64 UTF-8 bytes, a fingerprint that is not 16 lower-case hexadecimal digits, a BLOB or `bytea` where text belongs, or on SQLite anything but an integer in a number column, fails the read as `CorruptRecord` (a later schema version as `UnsupportedSchemaVersion`). Which characters an identifier holds, and whether the values go together, are not checked: a producer can hold a line break, and a decision can have no disposition.
 
 **Validated events** (`AuditEventPage`) are `Web3AuditEvent` objects rebuilt from `record`. The record must be exactly the bytes the package writes for that event, and every column, the fingerprint and the schema version included, must agree with it; otherwise the read is `CorruptRecord`. This detects damage, not tampering: a person who can update a row can write a consistent one. A record is about 130 to 3,300 bytes per row, so these pages are smaller.
 
 ### A page of rows and its lifetime
 
-A page keeps the identifiers as UTF-8 in one buffer from a shared pool, so that on PostgreSQL a further row allocates nothing. That has a cost the host must respect.
+A page keeps the identifiers as UTF-8 in one buffer from a shared pool, so that on PostgreSQL decoding a further row allocates nothing. That has a cost the host must respect.
 
 - **Dispose every page.** Disposal clears the buffer and returns it to the pool. A second disposal does nothing.
 - **Do not keep a span.** Reading a row after disposal throws `ObjectDisposedException`, but a `ReadOnlySpan<byte>` taken before is not revoked, and the buffer then holds other data, possibly another scope's. Copy what you keep, or call the methods that return strings.
@@ -145,7 +145,7 @@ A number outside its bounds throws `ArgumentOutOfRangeException` before any cont
 | `MaxConcurrentReads` | `int` | `DefaultMaxConcurrentReads` (8) | 1 to the largest. |
 | `MaxWaitingReads` | `int` | `DefaultMaxWaitingReads` (64) | 0 to the largest. A read beyond both is `Saturated`, having created no context. |
 | `ReadTimeout` | `TimeSpan` | `DefaultTimeoutSeconds` (5 seconds) | Positive, at most the largest. It covers the whole call, waiting included, and is, rounded up to whole seconds, the command timeout. |
-| `Logger` | `ILogger?` | `null` | Where the reader warns of refused reads (`StorageUnavailable` among them), integrity violations and reads over a second ([Logging](logging.md#warnings-from-the-writers-and-the-reader)). `null` logs nothing. |
+| `Logger` | `ILogger?` | `null` | Where the reader warns of refused reads (`StorageUnavailable` among them, not those the caller cancelled), integrity violations and reads over a second ([Logging](logging.md#warnings-from-the-writers-and-the-reader)). `null` logs nothing. |
 
 ## Outcomes and errors
 
@@ -173,9 +173,9 @@ A read returns no receipt. It shows what its statement saw. It proves neither du
 
 **The scope is the host's authorisation decision.** Derive it from the authenticated principal. Never take it from request input.
 
-The reader does not trust the database's string comparison. A case-insensitive column (SQLite `NOCASE`, a PostgreSQL non-deterministic collation) can equate `acme` with `Acme` or with fullwidth letters. The writer fails closed there ([collation](ef-writer.md#the-schema)), but a `WHERE scope = ...` would return another tenant's rows. So the reader compares the scope of every returned row, and the event ID or operation ID the query filtered on, byte for byte with the requested value, and checks that time and item ordinal lie in the requested range. A row that differs is never returned: the whole read is `IntegrityViolation`. An absent event under such a column can therefore show as `IntegrityViolation` when another scope or key has an equated one.
+The reader does not trust the database's string comparison. A case-insensitive column (SQLite `NOCASE`, a PostgreSQL non-deterministic collation) can equate `acme` with `Acme` or with fullwidth letters. The writer fails closed there ([collation](ef-writer.md#the-schema)), but a `WHERE scope = ...` would return another tenant's rows. So the reader compares the scope of every row that it would return, and the event ID or operation ID the query filtered on, byte for byte with the requested value, and checks that time and item ordinal lie in the requested range. A row that differs is never returned: the whole read is `IntegrityViolation`. An absent event under such a column can therefore show as `IntegrityViolation` when another scope or key has an equated one.
 
-**Count the violations.** `EfAuditReader<TContext>.IntegrityViolations` is the number of reads in which the database returned such a row, since the reader was created; every such read is refused as `IntegrityViolation`. Watch it, or the warning [3001](logging.md#warnings-from-the-writers-and-the-reader): a value above zero needs looking into. The property is there from version 0.2.0 and needs no `Logger`; unlike the warning it counts every read. No other refusal is counted. The count belongs to one reader instance and starts at zero, so keep the reader for the life of the application, and add the counts up if you have several.
+**Count the violations.** `EfAuditReader<TContext>.IntegrityViolations` is the number of reads that met such a row, since the reader was created. None of them returns a row or an event. The status is `IntegrityViolation`, unless disposing the database reader or command then fails too: it is then `StorageUnavailable`, `Timeout` or `Cancelled`, the read is counted all the same, and its warning, if it has one, is 3000 and not 3001. The one row read past a full page, to tell whether there is more, is not checked; the next page meets it. Watch the count, or the warning [3001](logging.md#warnings-from-the-writers-and-the-reader): a value above zero needs looking into. The property is there from version 0.2.0 and needs no `Logger`; unlike the warning it counts each of these reads. No other refusal is counted. The count belongs to one reader instance and starts at zero, so keep the reader for the life of the application, and add the counts up if you have several.
 
 Every value goes to the database as a parameter. A command's text is built from constants and from the table and column names of the host's EF model, delimited by the provider, so a model that puts the table in a PostgreSQL schema (with `HasDefaultSchema`, or `ToTable`) is followed. A factory may hand out contexts with different models, for example one schema per tenant: each model has its own texts.
 
@@ -184,7 +184,7 @@ Every value goes to the database as a parameter. A command's text is built from 
 ## Behaviour by provider
 
 - **PostgreSQL** honours cancellation and the read timeout while a statement is in the server (tested with a locked table).
-- **SQLite** runs the async calls synchronously: a read blocks its calling thread, the token is checked when a command starts, and the command timeout bounds only the wait for a lock. A token cancelled before the call returns `Cancelled` without a context. Use it for development, tests and single-process hosts.
+- **SQLite** runs the async calls synchronously: a read blocks its calling thread, and the command timeout bounds only the wait for a lock. The token and `ReadTimeout` are looked at when a command starts and before each row, not while SQLite is working: a running statement is not interrupted, so a read can outlast `ReadTimeout`, and ends as `Timeout` if a row is still to be asked for. A token cancelled before the call returns `Cancelled` without a context. Use it for development, tests and single-process hosts.
 
 ## Running it under load
 
@@ -193,11 +193,11 @@ Every value goes to the database as a parameter. A command's text is built from 
 - **Rate-limit per scope.** The admission limit is per reader, so one tenant can fill every slot.
 - **What the package does not set:** it holds no connection-string option. Npgsql's `Max Auto Prepare` is the host's choice; behind a transaction-mode pooler it needed [`No Reset On Close=true`](ef-writer.md#a-transaction-mode-pooler) too in the setup tried.
 - **What EF Core does not see.** Every read, of rows or of validated events, is the reader's own command on the context's connection. EF Core's command interceptors, command logging and execution-strategy retries do not apply to it; connection interceptors do.
-- **No statistics type or tracing** of reads is built; the one count is of [integrity violations](#scope-isolation). With a `Logger` set, refused reads, integrity violations and slow reads are [logged as warnings](logging.md#warnings-from-the-writers-and-the-reader); a successful read is not.
+- **No statistics type or tracing** of reads is built; the one count is of [integrity violations](#scope-isolation). With a `Logger` set, refused reads (not those the caller cancelled), integrity violations and slow reads are [logged as warnings](logging.md#warnings-from-the-writers-and-the-reader); a successful read is logged only if it is slow.
 
 The reader keeps no thread, timer or queue of its own, apart from the runtime's timer behind the read timeout.
 
-What a read allocates and how long it took on one machine, against the approved budgets, is on [the performance page](performance.md#reads-and-the-ef-write-on-postgresql).
+What a read allocates and how long it took on one machine, against the approved budgets, is on [the performance page](performance.md#reads-and-the-ef-write-on-postgresql). The allocation budgets are of PostgreSQL with a pooled factory and were measured on loopback: a read whose rows arrive in pieces allocates more, so over a real network they may not be met. The test suite holds only some of them.
 
 ## Compiled models, trimming and Native AOT
 
