@@ -133,7 +133,6 @@ public sealed class EfAuditWriter<
     private readonly IDbContextFactory<TContext> _factory;
     private readonly SemaphoreSlim _running;
     private readonly int _maxEventBytes;
-    private readonly int _maxInFlight;
     private readonly int _commandTimeoutSeconds;
     private readonly int _resolutionTimeoutSeconds;
     private readonly TimeSpan _resolutionTimeout;
@@ -146,7 +145,8 @@ public sealed class EfAuditWriter<
     // Null without a logger.
     private readonly EfWriterLog? _log;
 
-    private int _inFlight;
+    // The running writes and the waiting ones.
+    private AdmissionGate _admission;
 
     // The provider of the last context a durability check looked at, kept only for the log.
     private string? _provider;
@@ -183,7 +183,7 @@ public sealed class EfAuditWriter<
 
         _factory = contextFactory;
         _maxEventBytes = maxEventBytes;
-        _maxInFlight = (int)Math.Min((long)maxConcurrentWrites + maxWaitingWrites, int.MaxValue);
+        _admission = new AdmissionGate((int)Math.Min((long)maxConcurrentWrites + maxWaitingWrites, int.MaxValue));
         _running = new SemaphoreSlim(maxConcurrentWrites, maxConcurrentWrites);
         _commandTimeoutSeconds = WholeSeconds(commandTimeout);
         _resolutionTimeoutSeconds = WholeSeconds(resolutionTimeout);
@@ -209,7 +209,7 @@ public sealed class EfAuditWriter<
     public AuditWriterDurability Durability => AuditWriterDurability.Durable;
 
     // The number of writes admitted and not finished. Tests read it to know that every waiter has arrived.
-    internal int InFlightWrites => Volatile.Read(ref _inFlight);
+    internal int InFlightWrites => _admission.Inside;
 
     /// <summary>
     /// Stores the event as one row, unless an identical row is already stored, and returns one receipt. The receipt rules are on the
@@ -255,7 +255,7 @@ public sealed class EfAuditWriter<
         }
 
         // Admission costs one compare-and-swap: a refused write builds nothing and touches no database.
-        if (!TryAdmit())
+        if (!_admission.TryEnter())
         {
             _log?.Saturated();
             return Receipt(AuditReceiptStatus.Failed, AuditReceiptReason.Saturated, entry);
@@ -284,7 +284,7 @@ public sealed class EfAuditWriter<
         }
         finally
         {
-            Interlocked.Decrement(ref _inFlight);
+            _admission.Leave();
         }
 
         // Logged once the write has given its places back, so that a stuck sink holds up this caller and no other write. This
@@ -452,11 +452,8 @@ public sealed class EfAuditWriter<
         }
         finally
         {
-            // The opening above is matched by a closing. EF Core counts openings, and a pooled context returned asynchronously keeps the
-            // count, so an unmatched one would keep that context's connection open after every later query. Closing a connection that
-            // was never opened does nothing.
-            await CloseConnectionQuietlyAsync(context).ConfigureAwait(false);
-            await DisposeQuietlyAsync(context).ConfigureAwait(false);
+            // The opening above is matched by a closing.
+            await AuditContextRelease.ReleaseQuietlyAsync(context, closeConnection: true).ConfigureAwait(false);
         }
 
         // One portable rule resolves every exception from the save, and a save that reported no row written. The save's context and its
@@ -481,7 +478,8 @@ public sealed class EfAuditWriter<
             }
             finally
             {
-                await DisposeQuietlyAsync(read).ConfigureAwait(false);
+                // This context was never opened here: EF Core opens and closes it around the query.
+                await AuditContextRelease.ReleaseQuietlyAsync(read, closeConnection: false).ConfigureAwait(false);
             }
 
             if (stored is null)
@@ -580,49 +578,6 @@ public sealed class EfAuditWriter<
 
     private AuditReceipt Receipt(AuditReceiptStatus status, AuditReceiptReason reason, Web3AuditEvent entry) =>
         AuditReceipt.ForValidated(status, reason, WriterId, entry);
-
-    // The receipt is already decided. A failure to close or dispose must not change it or escape.
-    private static async ValueTask CloseConnectionQuietlyAsync(TContext context)
-    {
-        try
-        {
-            await context.Database.CloseConnectionAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-    }
-
-    private static async ValueTask DisposeQuietlyAsync(TContext context)
-    {
-        try
-        {
-            await context.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-    }
-
-    // True when the write may proceed: at most _maxInFlight writes (the running ones plus the waiting ones) are inside at once.
-    private bool TryAdmit()
-    {
-        int current = Volatile.Read(ref _inFlight);
-        while (current < _maxInFlight)
-        {
-            int seen = Interlocked.CompareExchange(ref _inFlight, current + 1, current);
-            if (seen == current)
-            {
-                return true;
-            }
-
-            current = seen;
-        }
-
-        return false;
-    }
 
     // A save that threw, for the resolution read and the log. One that returned and wrote nothing has no error: the row alone.
     private sealed record FailedSave(Web3AuditRecord Row, Exception Error);

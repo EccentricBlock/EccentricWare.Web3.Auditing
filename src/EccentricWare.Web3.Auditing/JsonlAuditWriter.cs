@@ -70,7 +70,6 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private readonly long _maxFileBytes;
     private readonly long _maxTotalBytes;
     private readonly TimeSpan _maxFileAge;
-    private readonly int _maxInFlight;
     private readonly int _recentKeyWindow;
     private readonly TimeProvider _time;
     private readonly Func<string, Stream> _openFile;
@@ -96,8 +95,9 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     private bool _degraded;
     private JsonlFaults _faults;
 
-    // Incremented without the lock: those writes are refused before they need it.
-    private int _inFlight;
+    // Used without the lock, as are the next two counters: those writes are refused before they need it. It holds the one write
+    // that is writing and the ones that wait for it.
+    private AdmissionGate _admission;
     private long _saturatedWrites;
     private long _cancelledWrites;
 
@@ -163,7 +163,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         _maxFileBytes = maxFileBytes;
         _maxTotalBytes = maxTotalBytes;
         _maxFileAge = maxFileAge;
-        _maxInFlight = (int)Math.Min((long)maxWaitingWrites + 1, int.MaxValue);
+        _admission = new AdmissionGate((int)Math.Min((long)maxWaitingWrites + 1, int.MaxValue));
         _recentKeyWindow = recentKeyWindow;
         _time = timeProvider;
         _openFile = openFile ?? OpenFileStream;
@@ -224,7 +224,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
     public AuditWriterDurability Durability => AuditWriterDurability.BestEffortPersistent;
 
     // The number of writes admitted and not finished. Tests read it to know that every waiter has arrived.
-    internal int InFlightWrites => Volatile.Read(ref _inFlight);
+    internal int InFlightWrites => _admission.Inside;
 
     /// <summary>
     /// Appends one line for the event, unless an identical event was written recently, and returns one receipt. The call is
@@ -251,7 +251,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         JsonlFaults faults = default;
 
         // Admission comes first and costs one compare-and-swap: a refused write builds nothing and touches no file.
-        if (!TryAdmit())
+        if (!_admission.TryEnter())
         {
             Interlocked.Increment(ref _saturatedWrites);
             status = AuditReceiptStatus.Failed;
@@ -292,7 +292,7 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
             }
             finally
             {
-                Interlocked.Decrement(ref _inFlight);
+                _admission.Leave();
             }
         }
 
@@ -368,24 +368,6 @@ public sealed partial class JsonlAuditWriter : IAuditWriter, IDisposable
         {
             fault.Add(error);
         }
-    }
-
-    // True when the write may proceed: at most _maxInFlight writes (the one writing plus the waiting ones) are inside at once.
-    private bool TryAdmit()
-    {
-        int current = Volatile.Read(ref _inFlight);
-        while (current < _maxInFlight)
-        {
-            int seen = Interlocked.CompareExchange(ref _inFlight, current + 1, current);
-            if (seen == current)
-            {
-                return true;
-            }
-
-            current = seen;
-        }
-
-        return false;
     }
 
     // Caller holds _gate.

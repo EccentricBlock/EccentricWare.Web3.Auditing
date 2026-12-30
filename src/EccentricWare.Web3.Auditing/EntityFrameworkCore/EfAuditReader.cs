@@ -71,7 +71,6 @@ public sealed class EfAuditReader<
 {
     private readonly IDbContextFactory<TContext> _factory;
     private readonly SemaphoreSlim _running;
-    private readonly int _maxInFlight;
     private readonly TimeSpan _readTimeout;
     private readonly int _commandTimeoutSeconds;
 
@@ -84,7 +83,8 @@ public sealed class EfAuditReader<
     // The provider of the last context a read looked at, a constant, kept only for the log.
     private string? _provider;
 
-    private int _inFlight;
+    // The running reads and the waiting ones.
+    private AdmissionGate _admission;
     private long _integrityViolations;
 
     /// <summary>Creates a reader. The options are validated and copied.</summary>
@@ -112,7 +112,7 @@ public sealed class EfAuditReader<
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout, TimeSpan.FromSeconds(EfAuditReaderOptions.LargestTimeoutSeconds), nameof(options.ReadTimeout));
 
         _factory = contextFactory;
-        _maxInFlight = concurrent + waiting;
+        _admission = new AdmissionGate(concurrent + waiting);
         _running = new SemaphoreSlim(concurrent, concurrent);
         _readTimeout = timeout;
 
@@ -122,7 +122,7 @@ public sealed class EfAuditReader<
     }
 
     // For tests: the reads admitted and not finished, and the rows refused because the database matched them and the bytes did not.
-    internal int InFlightReads => Volatile.Read(ref _inFlight);
+    internal int InFlightReads => _admission.Inside;
 
     internal long IntegrityViolations => Interlocked.Read(ref _integrityViolations);
 
@@ -350,7 +350,7 @@ public sealed class EfAuditReader<
         }
 
         // Admission costs one compare-and-swap: a refused read creates no context and touches no database.
-        if (!TryAdmit())
+        if (!_admission.TryEnter())
         {
             return Ending(logged, Refused<TResult>(AuditReadStatus.Saturated));
         }
@@ -415,7 +415,8 @@ public sealed class EfAuditReader<
                 }
                 finally
                 {
-                    await CloseAndDisposeQuietlyAsync(context).ConfigureAwait(false);
+                    // Closing matches the opening above.
+                    await AuditContextRelease.ReleaseQuietlyAsync(context, closeConnection: true).ConfigureAwait(false);
                 }
             }
             finally
@@ -425,7 +426,7 @@ public sealed class EfAuditReader<
         }
         finally
         {
-            Interlocked.Decrement(ref _inFlight);
+            _admission.Leave();
         }
     }
 
@@ -469,46 +470,6 @@ public sealed class EfAuditReader<
         }
 
         return plan;
-    }
-
-    // The receipt of a read is its status. A failure to close or dispose must not change it or escape.
-    private static async ValueTask CloseAndDisposeQuietlyAsync(TContext context)
-    {
-        try
-        {
-            // Matches the opening, which EF Core counts: a pooled context would otherwise keep its connection.
-            await context.Database.CloseConnectionAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-
-        try
-        {
-            await context.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Deliberately ignored: see above.
-        }
-    }
-
-    private bool TryAdmit()
-    {
-        int current = Volatile.Read(ref _inFlight);
-        while (current < _maxInFlight)
-        {
-            int seen = Interlocked.CompareExchange(ref _inFlight, current + 1, current);
-            if (seen == current)
-            {
-                return true;
-            }
-
-            current = seen;
-        }
-
-        return false;
     }
 
     // ---- the queries ----

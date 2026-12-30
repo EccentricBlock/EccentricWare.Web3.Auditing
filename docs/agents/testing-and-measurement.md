@@ -820,6 +820,19 @@ Checked on 26 December 2026 in a scratch copy, one edit at a time, rebuilt with 
 
 The budget test judges the lowest of seven rounds' medians. With no warm-up beyond one round, its first data row read about 850 B a call higher than its second.
 
+### One admission gate and one context release, for 0.2.0
+
+The three copies of the admission counter are now `AdmissionGate`, and the writer's and the reader's way of giving a context back is `AuditContextRelease`. No behaviour changed. The mutations above that name `TryAdmit` or `DisposeQuietlyAsync` were of the copies. Checked on 30 December 2026 on Linux, one edit at a time, rebuilt with `--no-incremental` after each.
+
+| Mutation | A test that failed |
+| --- | --- |
+| `AdmissionGate.TryEnter` reads the counter and then increments it | `WritesThatArriveTogether_...` (JSONL and EF Core) and `ReadsThatArriveTogether_...`, all three in each of 4 runs on 16 processors and of 4 on 2 |
+| a failure to close the connection escapes | `AConnectionThatFailsToClose_ChangesNoReceiptAndDoesNotEscape` and 8 more |
+| a failure to dispose the context escapes | `AContextThatFailsToDispose_AfterASuccessfulSave_DoesNotChangeTheReceiptOrEscape` and the two resolution-path tests beside it |
+| the connection is not closed | `APooledContextTheWriterUsed_ClosesItsConnectionAfterTheHostsNextQuery`, `APooledContextTheReaderUsed_KeepsNothingForItsNextUser` and 10 more rows |
+
+The last three ran the EF Core and diagnostics tests that need no container.
+
 ### Diagnostics mutations, after review
 
 The review found that the reader and the EF writer logged while they held a place, that the exception of a failed save was kept while warnings were disabled, and that the allocation test could not fail for logging. Checked in the same way on the fixed code, with the filter `Diagnostics` and `LogSignal`; all 18 were killed. The edits of the table above were then run again on the fixed code, moved to where the code now is.
