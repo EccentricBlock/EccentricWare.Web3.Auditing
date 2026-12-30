@@ -130,4 +130,4 @@ Without a logger, or with `Warning` disabled, a write or read allocates what it 
 - a write whose save succeeds allocates no more;
 - a write whose save fails, a duplicate retry and a conflict among them, also keeps the exception for the log (one small object, 32 bytes on SQLite in one measurement);
 - a write refused as `StorageUnavailable` allocates no more, apart from the one that writes an entry (tested with a factory that fails and a file that cannot be opened);
-- each read is also timed and keeps what it threw, in a second asynchronous method: in that measurement about 360 bytes a read on PostgreSQL and 96 on SQLite ([raw output](performance-data/diagnostics-allocations.txt)).
+- each read is also timed and keeps what it threw, in one small object: 64 bytes a read ([figures](performance.md#reads-with-a-logger)). With 0.1.0 it was about 360 bytes a read on PostgreSQL and 96 on SQLite ([raw output](performance-data/diagnostics-allocations.txt)).

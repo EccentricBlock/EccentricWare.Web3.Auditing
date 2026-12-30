@@ -1,0 +1,26 @@
+# The environment of read-path-logger-allocation*.txt, taken on 29 December 2026, 23:31 to 23:56 UTC, on the tree of commit
+# 27fa416 with the logger cases in the benchmarks and a logged read in one method. A shared virtual machine; one-minute load
+# averages of 2 to 5 around the runs.
+# read-path environment 2026-12-29T23:31Z
+# load_before=2.00 3.43 4.95
+runtime=.NET 10.0.16 os=Ubuntu 26.04.1 LTS arch=X64 server_gc=False
+logical_cpus=16 harness_cpus=0-15 cpu_model=Intel(R) Core(TM) Ultra 9 185H
+memory_kib=52331000
+docker_engine=29.10.2
+image=postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+container_limits cpus=4 memory_bytes=4294967296 shm_bytes=1073741824 cpuset=none
+show data_directory=/var/lib/postgresql/18/docker
+show datcollate=en_US.utf8
+show fsync=on
+show full_page_writes=on
+show max_connections=100
+show max_wal_size=1GB
+show server_encoding=UTF8
+show server_version=18.7 (Debian 18.7-1.pgdg13+5)
+show shared_buffers=128MB
+show synchronous_commit=on
+show synchronous_standby_names=
+show wal_sync_method=fdatasync
+data_directory_file_system=ext4 (an anonymous Docker volume)
+connection=loopback TCP through Docker's published port, no TLS, Npgsql pooling with the default Maximum Pool Size (100), no automatic preparation
+# load_after=2.00 3.43 4.95

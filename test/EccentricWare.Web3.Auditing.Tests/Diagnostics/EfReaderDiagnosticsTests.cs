@@ -3,6 +3,7 @@ using EccentricWare.Web3.Auditing.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 
 namespace EccentricWare.Web3.Auditing.Tests.Diagnostics;
@@ -414,6 +415,103 @@ public sealed class EfReaderDiagnosticsTests
         }
 
         Assert.AreEqual(first, await stuck);
+    }
+
+    // Fails at its first use, where EF Core runs the host's configuration.
+    private sealed class FailsAtFirstUse(DbContextOptions<FailsAtFirstUse> options, Exception fault) : DbContext(options)
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => throw fault;
+    }
+
+    private sealed class FailsAtFirstUseFactory(Exception fault) : IDbContextFactory<FailsAtFirstUse>
+    {
+        public FailsAtFirstUse CreateDbContext() => new(new DbContextOptionsBuilder<FailsAtFirstUse>().UseSqlite("Data Source=:memory:").Options, fault);
+    }
+
+    // The exception is kept at each of the three places a read can fail: making the context, its first use and the query.
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow("the factory", "NotSupportedException")]
+    [DataRow("the context's first use", "TimeZoneNotFoundException")]
+    [DataRow("the connection", "FormatException")]
+    public async Task ARefusal_NamesTheExceptionFromWhereverTheReadFailed(string where, string exceptionType)
+    {
+        await using SqliteReadHost host = await SeededAsync();
+        CapturingLogger log = new();
+        AuditReadStatus status;
+        if (where == "the context's first use")
+        {
+            FailsAtFirstUseFactory broken = new(new TimeZoneNotFoundException("injected: " + Scope));
+            EfAuditReader<FailsAtFirstUse> reader = new(broken, new EfAuditReaderOptions { Logger = log });
+            using AuditRowPage page = await reader.ReadRowAsync(Scope, "canary-event-1", Token);
+            status = page.Status;
+        }
+        else
+        {
+            Opening opening = new() { OnOpening = _ => throw new FormatException("injected: " + Scope) };
+            TestContextFactory factory = host.NewFactory(b => b.AddInterceptors(opening));
+            factory.FailCreate = _ => where == "the factory" ? new NotSupportedException("injected: " + Scope) : null;
+            status = await RowAsync(Reader(factory, log));
+        }
+
+        Assert.AreEqual(AuditReadStatus.StorageUnavailable, status);
+        Assert.ContainsSingle(log.Entries);
+        Assert.AreEqual(exceptionType, Refusal(log, "Point", AuditReadStatus.StorageUnavailable, Secrets(host))["ExceptionType"]);
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public async Task AReadThatThrowsForAMisconfiguration_LogsNothing()
+    {
+        CapturingLogger log = new();
+        EfAuditReader<FailsAtFirstUse> reader = new(new FailsAtFirstUseFactory(new InvalidOperationException("injected")), new EfAuditReaderOptions { Logger = log });
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => (await reader.ReadRowAsync(Scope, "canary-event-1", Token)).Dispose());
+
+        Assert.IsEmpty(log.Entries);
+        Assert.AreEqual(0, reader.InFlightReads);
+    }
+
+    // Returns its context on another thread, so that a read suspends before it has one, as a read on a server does.
+    private sealed class Yielding(IDbContextFactory<AuditTestContext> inner) : IDbContextFactory<AuditTestContext>
+    {
+        public AuditTestContext CreateDbContext() => inner.CreateDbContext();
+
+        public async Task<AuditTestContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            return inner.CreateDbContext();
+        }
+    }
+
+    // A read that is logged and has nothing to report keeps one small object for its log: no second state machine around the read,
+    // and no closure for an exception that was not thrown. Either of those costs more than the bound.
+    [TestMethod]
+    [Timeout(120_000)]
+    public async Task ASuccessfulReadWithALogger_AllocatesAtMost96BytesMoreThanWithout()
+    {
+        await using SqliteReadHost host = await SeededAsync();
+        PooledDbContextFactory<AuditTestContext> pooled = new(new DbContextOptionsBuilder<AuditTestContext>().UseSqlite(host.ConnectionString).Options);
+        EfAuditReader<AuditTestContext> silent = Reader(new Yielding(pooled), null);
+        EfAuditReader<AuditTestContext> logged = Reader(new Yielding(pooled), new DiscardingLogger(enabled: true));
+
+        // The smallest difference of the process-wide counter across one call: other work can only add to a difference.
+        long[] smallest = [long.MaxValue, long.MaxValue];
+        for (int i = 0; i < 400; i++)
+        {
+            int which = i % 2;
+            long before = GC.GetTotalAllocatedBytes(precise: true);
+            AuditReadStatus status = await RowAsync(which == 0 ? silent : logged);
+            long bytes = GC.GetTotalAllocatedBytes(precise: true) - before;
+            Assert.AreEqual(AuditReadStatus.Success, status);
+            if (i >= 100)
+            {
+                smallest[which] = Math.Min(smallest[which], bytes);
+            }
+        }
+
+        TestContext.WriteLine($"{smallest[0]} B without a logger, {smallest[1]} B with one");
+        Assert.IsLessThanOrEqualTo(smallest[0] + 96, smallest[1]);
     }
 
     // Every read that logs and the ones beside them, as what the caller got.
